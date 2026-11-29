@@ -1,0 +1,144 @@
+[
+  {
+    "id": "white-plate",
+    "name": "高光白色圆盘",
+    "category": "盘碟",
+    "area": {
+      "x": 0.3,
+      "y": 0.36,
+      "width": 0.4,
+      "height": 0.2
+    },
+    "defaultWidthMm": 50,
+    "maxWidthMm": 70,
+    "maxHeightMm": 25,
+    "placementLabel": "盘面中央",
+    "image": "assets/products/white-plate.jpg",
+    "imageWidth": 550,
+    "imageHeight": 400,
+    "calibrated": false,
+    "notes": "试用模板，实际加工区待标定；毫米参数仅供排版演示。"
+  },
+  {
+    "id": "red-bowl",
+    "name": "红外白内小碗",
+    "category": "碗",
+    "area": {
+      "x": 0.3,
+      "y": 0.12,
+      "width": 0.4,
+      "height": 0.12
+    },
+    "defaultWidthMm": 35,
+    "maxWidthMm": 45,
+    "maxHeightMm": 12,
+    "placementLabel": "碗内后侧上沿",
+    "image": "assets/products/red-bowl.jpg",
+    "imageWidth": 418,
+    "imageHeight": 308,
+    "calibrated": false,
+    "notes": "试用模板，实际加工区待标定；毫米参数仅供排版演示。"
+  },
+  {
+    "id": "green-jug",
+    "name": "木柄保温壶 · 浅绿",
+    "category": "保温壶",
+    "area": {
+      "x": 0.2,
+      "y": 0.45,
+      "width": 0.42,
+      "height": 0.14
+    },
+    "defaultWidthMm": 45,
+    "maxWidthMm": 60,
+    "maxHeightMm": 25,
+    "placementLabel": "壶身正面中部",
+    "image": "assets/products/green-jug.jpg",
+    "imageWidth": 311,
+    "imageHeight": 456,
+    "calibrated": false,
+    "notes": "试用模板，实际加工区待标定；毫米参数仅供排版演示。"
+  },
+  {
+    "id": "white-jug",
+    "name": "木柄保温壶 · 象牙白",
+    "category": "保温壶",
+    "area": {
+      "x": 0.2,
+      "y": 0.45,
+      "width": 0.42,
+      "height": 0.14
+    },
+    "defaultWidthMm": 45,
+    "maxWidthMm": 60,
+    "maxHeightMm": 25,
+    "placementLabel": "壶身正面中部",
+    "image": "assets/products/white-jug.jpg",
+    "imageWidth": 311,
+    "imageHeight": 456,
+    "calibrated": false,
+    "notes": "试用模板，实际加工区待标定；毫米参数仅供排版演示。"
+  },
+  {
+    "id": "long-spoon",
+    "name": "S14 白色加长曲柄勺",
+    "category": "勺",
+    "area": {
+      "x": 0.547,
+      "y": 0.58,
+      "width": 0.269,
+      "height": 0.118,
+      "rotationDeg": -4
+    },
+    "defaultWidthMm": 40,
+    "maxWidthMm": 50,
+    "maxHeightMm": 5,
+    "placementLabel": "勺柄中后段",
+    "image": "assets/products/long-spoon.jpg",
+    "imageWidth": 558,
+    "imageHeight": 93,
+    "calibrated": false,
+    "notes": "试用模板，实际加工区待标定；毫米参数仅供排版演示。"
+  },
+  {
+    "id": "brown-tray",
+    "name": "咖色双耳托盘",
+    "category": "托盘",
+    "area": {
+      "x": 0.34,
+      "y": 0.42,
+      "width": 0.32,
+      "height": 0.18
+    },
+    "defaultWidthMm": 55,
+    "maxWidthMm": 80,
+    "maxHeightMm": 25,
+    "placementLabel": "托盘底面中央",
+    "image": "assets/products/brown-tray.jpg",
+    "imageWidth": 580,
+    "imageHeight": 234,
+    "calibrated": false,
+    "notes": "试用模板，实际加工区待标定；毫米参数仅供排版演示。"
+  },
+  {
+    "id": "steel-tray",
+    "name": "四格不锈钢餐盘",
+    "category": "不锈钢餐盘",
+    "area": {
+      "x": 0.545,
+      "y": 0.48,
+      "width": 0.18,
+      "height": 0.014,
+      "rotationDeg": 21.5
+    },
+    "defaultWidthMm": 25,
+    "maxWidthMm": 35,
+    "maxHeightMm": 3,
+    "placementLabel": "中央分格窄台面（避开材质标识）",
+    "image": "assets/products/steel-tray.jpg",
+    "imageWidth": 567,
+    "imageHeight": 376,
+    "calibrated": false,
+    "notes": "试用模板，实际加工区待标定；毫米参数仅供排版演示。"
+  }
+]

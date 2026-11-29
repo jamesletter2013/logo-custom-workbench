@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#17284b">
+  <meta name="description" content="选择产品、整理客户 LOGO、制作效果图，并记录确认版本及导出生产轮廓。">
+  <title>定制出图工作台</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./app-extras.css">
+</head>
+<body>
+  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-workspace" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-template" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></symbol>
+    <symbol id="i-draft" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 12h5M10 16h5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m4 17 5-5 4 4 3-3 5 5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 7M5 3v5h5"/></symbol>
+  </svg>
+
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <a class="brand" href="#" aria-label="定制出图工作台首页">
+        <span class="brand-mark" aria-hidden="true"><span></span></span>
+        <span class="brand-wordmark">定制出图<span>WORKBENCH</span></span>
+      </a>
+      <div class="sidebar-label">工作空间</div>
+      <nav class="main-nav">
+        <button class="nav-item active" data-view="workspace" type="button" aria-current="page"><svg class="icon"><use href="#i-workspace"/></svg><span>工作台</span></button>
+        <button class="nav-item" data-view="templates" type="button"><svg class="icon"><use href="#i-template"/></svg><span>产品模板</span></button>
+        <button class="nav-item" data-view="drafts" type="button"><svg class="icon"><use href="#i-draft"/></svg><span>本地草稿</span></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <span class="local-indicator"><span></span>当前浏览器工作区</span>
+        <p>整理一次原稿，<br>复用到不同产品。</p>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div class="page-title-group">
+          <p class="eyebrow">CUSTOM LOGO STUDIO</p>
+          <h1 id="projectTitle">定制出图工作台</h1>
+        </div>
+        <div class="topbar-actions">
+          <label class="btn btn-quiet file-button">导入项目<input id="importProjectInput" type="file" accept="application/json,.json" hidden></label>
+          <button id="exportProject" class="btn btn-quiet" type="button">导出项目</button>
+          <button id="newProject" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-plus"/></svg>新建项目</button>
+        </div>
+      </header>
+
+      <section id="workspaceView" class="view workspace-view" aria-label="出图工作台">
+        <div class="project-strip">
+          <div class="project-strip-title"><span class="section-dot"></span><span>当前定制项目</span><span id="revisionLabel" class="revision-tag">V1</span></div>
+          <div class="project-strip-actions"><span id="confirmationStatus" class="status-badge status-pending">尚未确认</span><button id="saveDraft" class="text-button" type="button">保存草稿</button></div>
+        </div>
+
+        <div class="editor-grid">
+          <aside class="catalog-column">
+            <section class="panel logo-panel" aria-labelledby="logo-heading">
+              <div class="panel-heading"><div><span class="section-kicker">素材</span><h2 id="logo-heading">客户 LOGO</h2></div><button id="clearLogo" class="text-button subtle" type="button" disabled>清除</button></div>
+              <label id="logoDropZone" class="logo-drop-zone" for="logoInput" tabindex="0">
+                <input id="logoInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                <img id="logoPreview" class="logo-preview" alt="已上传的客户 LOGO" hidden>
+                <span class="upload-placeholder"><span class="upload-icon"><svg class="icon"><use href="#i-plus"/></svg></span><strong>放入客户 LOGO</strong><span>点击选择或拖拽图片</span><small>PNG、JPG、WebP</small></span>
+              </label>
+              <p id="traceStatus" class="trace-status" role="status">尚未上传 LOGO</p>
+              <details class="trace-settings">
+                <summary>图案整理</summary>
+                <div class="trace-settings-body">
+                  <label class="field range-field" for="traceThreshold"><span class="field-label">黑白阈值</span><input id="traceThreshold" type="range" min="0" max="255" value="196"><span class="field-hint">调整背景与图案的分离效果。</span></label>
+                  <div class="trace-row"><label class="checkbox-label" for="traceInvert"><input id="traceInvert" type="checkbox"><span>反转图案</span></label><label class="compact-number" for="traceSpeckle"><span>杂点过滤</span><input id="traceSpeckle" type="number" min="0" max="100" step="1" value="2"></label></div>
+                </div>
+              </details>
+            </section>
+
+            <section class="panel product-panel" aria-labelledby="product-heading">
+              <div class="panel-heading"><div><span class="section-kicker">底图</span><h2 id="product-heading">选择产品</h2></div></div>
+              <label class="search-input" for="productSearch"><svg class="icon"><use href="#i-search"/></svg><input id="productSearch" type="search" placeholder="搜索产品或型号" autocomplete="off" aria-label="搜索产品或型号"></label>
+              <label class="sr-only" for="productCategory">产品分类</label><select id="productCategory" class="category-select"><option value="all">全部产品</option></select>
+              <div id="productEmpty" class="empty-state compact-empty" hidden><svg class="icon"><use href="#i-image"/></svg><p>没有找到匹配的产品</p><small>试试其他名称，或新增产品模板。</small></div>
+              <div id="productGrid" class="product-grid" aria-label="产品列表"></div>
+            </section>
+          </aside>
+
+          <section class="canvas-column" aria-labelledby="preview-heading">
+            <div class="panel canvas-panel">
+              <div class="canvas-header"><div><span class="section-kicker">效果预览</span><h2 id="preview-heading"><span id="selectedProductName">选择一款产品</span></h2></div><span class="canvas-mode">产品效果</span></div>
+              <div id="printAreaInfo" class="print-area-info">实际尺寸与可加工区域以产品模板为准。</div>
+              <div class="stage-viewport">
+                <div class="stage-board stage-shell">
+                  <canvas id="stageCanvas" width="1200" height="900" aria-label="产品与 LOGO 效果编辑画布"></canvas>
+                  <div id="stageEmpty" class="stage-empty"><span class="stage-empty-icon"><svg class="icon"><use href="#i-image"/></svg></span><h3>从一款产品开始</h3><p>选择产品，放入客户 LOGO，<br>在这里调整大小与位置。</p></div>
+                </div>
+              </div>
+              <div class="canvas-toolbar"><p id="stageCaption">拖动 LOGO 调整位置，使用参数设置实际尺寸。</p><div class="zoom-controls" aria-label="画布缩放"><button id="zoomOut" class="icon-button" type="button" aria-label="缩小预览">−</button><button id="resetPlacement" class="icon-button reset-button" type="button" aria-label="重置 LOGO 位置"><svg class="icon"><use href="#i-reset"/></svg></button><button id="zoomIn" class="icon-button" type="button" aria-label="放大预览">+</button></div></div>
+            </div>
+            <div class="workflow-note"><svg class="icon"><use href="#i-check"/></svg><p>效果图用于核对外观。生产轮廓保留 LOGO 原稿，并按实际毫米尺寸输出。</p></div>
+          </section>
+
+          <aside class="settings-column">
+            <section class="panel placement-panel" aria-labelledby="placement-heading">
+              <div class="panel-heading"><div><span class="section-kicker">排版</span><h2 id="placement-heading">尺寸与位置</h2></div></div>
+              <div class="field-grid two-columns">
+                <label class="field" for="logoWidth"><span class="field-label">宽度 <span>mm</span></span><input id="logoWidth" type="number" min="0.1" step="0.1" value="50" inputmode="decimal"></label>
+                <label class="field" for="logoHeight"><span class="field-label">高度 <span>mm</span></span><input id="logoHeight" type="number" min="0.1" step="0.1" value="20" inputmode="decimal"></label>
+              </div>
+              <label class="checkbox-label ratio-toggle" for="lockRatio"><input id="lockRatio" type="checkbox" checked><span>锁定宽高比例</span></label>
+              <div class="field-grid two-columns">
+                <label class="field" for="posX"><span class="field-label">位置 X <span>mm</span></span><input id="posX" type="number" step="0.1" value="0" inputmode="decimal"></label>
+                <label class="field" for="posY"><span class="field-label">位置 Y <span>mm</span></span><input id="posY" type="number" step="0.1" value="0" inputmode="decimal"></label>
+              </div>
+              <div class="placement-quick-actions"><button id="centerLogo" class="btn btn-secondary" type="button">区域居中</button><button id="fitLogo" class="btn btn-secondary" type="button">适合印区</button></div>
+              <div class="field-grid two-columns appearance-fields">
+                <label class="field" for="logoRotation"><span class="field-label">旋转 <span>°</span></span><input id="logoRotation" type="number" min="-180" max="180" step="1" value="0"></label>
+                <label class="field" for="logoColor"><span class="field-label">效果颜色</span><input id="logoColor" type="color" value="#77787c"></label>
+              </div>
+              <label class="field range-field opacity-field" for="logoOpacity"><span class="field-label">效果深浅</span><input id="logoOpacity" type="range" min="10" max="100" value="85"></label>
+            </section>
+
+            <section class="panel order-panel" aria-labelledby="order-heading">
+              <div class="panel-heading"><div><span class="section-kicker">交接</span><h2 id="order-heading">客户与订单</h2></div></div>
+              <label class="field" for="customerName"><span class="field-label">客户名称</span><input id="customerName" type="text" placeholder="填写客户或店名" autocomplete="off"></label>
+              <label class="field" for="orderNo"><span class="field-label">订单编号</span><input id="orderNo" type="text" placeholder="用于区分本次定制" autocomplete="off"></label>
+              <label class="field" for="orderNote"><span class="field-label">订单备注</span><textarea id="orderNote" rows="2" placeholder="规格、工艺或客户要求"></textarea></label>
+            </section>
+
+            <section class="panel output-panel" aria-labelledby="output-heading">
+              <div class="panel-heading"><div><span class="section-kicker">输出</span><h2 id="output-heading">确认与下载</h2></div></div>
+              <button id="downloadProof" class="btn btn-secondary full-width" type="button" disabled>下载 PNG 效果图</button>
+              <button id="openConfirm" class="btn btn-primary full-width" type="button" disabled><svg class="icon"><use href="#i-check"/></svg>记录客户确认</button>
+              <div class="production-downloads"><button id="downloadPlt" class="btn btn-dark" type="button" disabled>下载 PLT</button><button id="downloadSvg" class="btn btn-secondary" type="button" disabled>下载 SVG</button></div>
+              <p class="field-hint confirmation-hint">确认记录用于记录已取得的客户确认。修改内容后，需要核对新的版本。</p>
+            </section>
+          </aside>
+        </div>
+      </section>
+
+      <section id="templatesView" class="view secondary-view" aria-labelledby="templates-heading" hidden>
+        <div class="view-heading"><div><p class="eyebrow">PRODUCT LIBRARY</p><h2 id="templates-heading">产品模板</h2><p>为不同产品保存底图、实际尺寸与可加工区域。</p></div></div>
+        <div class="template-manager-layout">
+          <section class="panel template-form-panel"><div class="panel-heading"><h3>新增产品模板</h3></div><div id="templateForm" class="template-form"><p class="field-hint">上传无客户 LOGO 的产品图，填写真实尺寸并标定可加工区域。</p></div></section>
+          <section class="panel template-list-panel"><div class="panel-heading"><h3>可用模板</h3></div><div id="templatesEmpty" class="empty-state" hidden><svg class="icon"><use href="#i-template"/></svg><h3>还没有产品模板</h3><p>添加产品照片和实际尺寸，开始建立模板库。</p></div><div id="templatesList" class="templates-list"></div></section>
+        </div>
+      </section>
+
+      <section id="draftsView" class="view secondary-view" aria-labelledby="drafts-heading" hidden>
+        <div class="view-heading"><div><p class="eyebrow">SAVED PROJECTS</p><h2 id="drafts-heading">本地草稿</h2><p>继续编辑已保存的项目，或导出项目文件交给同事。</p></div></div>
+        <div id="draftEmpty" class="panel empty-state draft-empty"><svg class="icon"><use href="#i-draft"/></svg><h3>还没有保存的草稿</h3><p>在工作台中点击“保存草稿”，项目就会出现在这里。</p></div>
+        <div id="draftsList" class="drafts-list"></div>
+      </section>
+
+      <footer class="app-footer"><span>草稿保存在当前浏览器，可导出项目文件交接。</span><span>定制出图工作台 · V1</span></footer>
+    </main>
+  </div>
+
+  <dialog id="confirmDialog" class="confirmation-dialog" aria-labelledby="confirm-title">
+    <div class="dialog-heading"><span class="dialog-mark"><svg class="icon"><use href="#i-check"/></svg></span><p class="section-kicker">确认记录</p><h2 id="confirm-title">保存当前版本的客户确认</h2><p>请在已取得客户确认后填写。本记录关联当前的 LOGO、产品、尺寸与位置。</p></div>
+    <div id="confirmSummary" class="confirm-summary">当前版本的项目摘要</div>
+    <div class="dialog-fields"><label class="field" for="confirmPerson"><span class="field-label">确认对象或联系人</span><input id="confirmPerson" type="text" placeholder="例如：客户姓名或店铺负责人" autocomplete="off"></label><label class="field" for="confirmNote"><span class="field-label">确认说明</span><textarea id="confirmNote" rows="3" placeholder="记录确认渠道、时间或客户原话"></textarea></label><label class="checkbox-label confirm-agreement" for="confirmSize"><input id="confirmSize" type="checkbox" required><span>已核对实际 Logo 尺寸。</span></label><label class="checkbox-label confirm-agreement" for="confirmAgree"><input id="confirmAgree" type="checkbox" required><span>我已取得客户对当前版本效果、尺寸和位置的确认。</span></label></div>
+    <div class="dialog-actions"><button id="confirmCancel" class="btn btn-secondary" type="button">取消</button><button id="confirmSubmit" class="btn btn-primary" type="button">保存确认记录</button></div>
+  </dialog>
+  <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
