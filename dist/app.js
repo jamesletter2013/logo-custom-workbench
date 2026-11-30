@@ -1,7 +1,8 @@
 import {traceRaster,toHPGL,toSVG} from './trace-core.js';
 import {createLogoEditor} from './logo-editor.js?v=64964b8bfc26';
 import {createTextLogoEditor,validateTextRecipe} from './text-logo.js?v=4f92085a332c';
-import {resizeBox} from './transform-core.js?v=a64f6e916996';
+import {resizePickBox} from './transform-core.js?v=51550f37bd35';
+import {pickHandles,drawPickSelection} from './pick-handles.js?v=700357ec09b1';
 import {createArtwork,activeArtwork,hydrateProject} from './project-artwork.js?v=b2e0c07196bd';
 import {composeArtwork} from './artwork-core.js?v=bb06fad87ee3';
 
@@ -350,8 +351,6 @@ function drawLogo(ctx,g,{outline=false,itemTrace=trace,placement=project.placeme
 }
 function drawArtwork(ctx,{outline=false}={}){for(const {object,trace:t}of artworkEntries())if(t)drawLogo(ctx,geometry(object.placement,t),{outline,itemTrace:t,placement:object.placement});}
 function corners(g){const c=Math.cos(g.angle),s=Math.sin(g.angle);return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>({x:g.cx+a*g.width/2*c-b*g.height/2*s,y:g.cy+a*g.width/2*s+b*g.height/2*c}));}
-function handles(g){return [[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]].filter(([x,y])=>(x&&y)||(x?g.height:g.width)*(scene?.scale||1)>=24).map(([x,y])=>({sx:x,sy:y,x:g.cx+x*g.width/2*Math.cos(g.angle)-y*g.height/2*Math.sin(g.angle),y:g.cy+x*g.width/2*Math.sin(g.angle)+y*g.height/2*Math.cos(g.angle)}));}
-function rotationHandle(g){const distance=g.height/2+28/scene.scale;return {x:g.cx+Math.sin(g.angle)*distance,y:g.cy-Math.cos(g.angle)*distance};}
 function renderStage(){
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height||$('workspaceView').hidden)return;
   const dpr=Math.min(devicePixelRatio||1,2),width=Math.max(1,rect.width),height=Math.max(1,rect.height);
@@ -361,31 +360,31 @@ function renderStage(){
   $('stageEmpty').hidden=true;
   const W=productImage.naturalWidth,H=productImage.naturalHeight,scale=Math.min((width-54)/W,(height-54)/H)*zoom,ox=(width-W*scale)/2,oy=(height-H*scale)/2;
   scene={scale,ox,oy,width,height};context.save();context.translate(ox,oy);context.scale(scale,scale);context.drawImage(productImage,0,0,W,H);
-  drawArtwork(context,{outline:outlineView});const g=geometry();if(g){if(objectSelected){const cs=corners(g);context.beginPath();cs.forEach((p,i)=>i?context.lineTo(p.x,p.y):context.moveTo(p.x,p.y));context.closePath();context.setLineDash([]);context.strokeStyle='#b94b15';context.lineWidth=1.5/scale;context.stroke();for(const p of selectionHandles(g)){context.fillStyle='#fff';if(objectTransformMode==='rotate'){context.beginPath();context.arc(p.x,p.y,6/scale,.3,Math.PI*1.85);context.stroke();context.beginPath();context.moveTo(p.x+6/scale,p.y-2/scale);context.lineTo(p.x+2/scale,p.y-2/scale);context.lineTo(p.x+6/scale,p.y+2/scale);context.closePath();context.fillStyle='#b94b15';context.fill();}else{context.fillRect(p.x-4/scale,p.y-4/scale,8/scale,8/scale);context.strokeRect(p.x-4/scale,p.y-4/scale,8/scale,8/scale);}}const handle=rotationHandle(g),top={x:(cs[0].x+cs[1].x)/2,y:(cs[0].y+cs[1].y)/2};context.beginPath();context.moveTo(top.x,top.y);context.lineTo(handle.x,handle.y);context.stroke();context.beginPath();context.arc(handle.x,handle.y,5/scale,0,Math.PI*2);context.fillStyle='#b94b15';context.fill();}}
+  drawArtwork(context,{outline:outlineView});const g=geometry();if(g&&objectSelected)drawPickSelection(context,g,{scale,mode:objectTransformMode});
   context.restore();
 }
 function scenePoint(event){const r=canvas.getBoundingClientRect();return {x:(event.clientX-r.left-scene.ox)/scene.scale,y:(event.clientY-r.top-scene.oy)/scene.scale};}
 function hitArtwork(point){
   return artworkEntries().reverse().find(({object,trace:t})=>{const g=geometry(object.placement,t);if(!g)return false;const dx=point.x-g.cx,dy=point.y-g.cy;return Math.abs(dx*Math.cos(g.angle)+dy*Math.sin(g.angle))<=g.width/2+5/scene.scale&&Math.abs(-dx*Math.sin(g.angle)+dy*Math.cos(g.angle))<=g.height/2+5/scene.scale;});
 }
-function selectionHandles(g){return objectTransformMode==='rotate'?handles(g).filter(h=>h.sx&&h.sy):handles(g);}
-function handleAt(g,p){if(!g||!objectSelected)return null;const dx=p.x-g.cx,dy=p.y-g.cy,lx=dx*Math.cos(g.angle)+dy*Math.sin(g.angle),ly=-dx*Math.sin(g.angle)+dy*Math.cos(g.angle);if(Math.abs(lx)<g.width*.25&&Math.abs(ly)<g.height*.25)return null;return selectionHandles(g).find(h=>Math.hypot(h.x-p.x,h.y-p.y)<8/scene.scale);}
+function selectionHandles(g){return pickHandles(g,{scale:scene?.scale||1,mode:objectTransformMode});}
+function handleAt(g,p){if(!g||!objectSelected)return null;const dx=p.x-g.cx,dy=p.y-g.cy,lx=dx*Math.cos(g.angle)+dy*Math.sin(g.angle),ly=-dx*Math.sin(g.angle)+dy*Math.cos(g.angle);if(Math.abs(lx)<g.width*.25&&Math.abs(ly)<g.height*.25)return null;const candidates=selectionHandles(g).map(h=>({h,d:Math.hypot(h.x-p.x,h.y-p.y)})).sort((a,b)=>a.d-b.d);return candidates[0]?.d<8/scene.scale?candidates[0].h:null;}
 canvas.addEventListener('pointerdown',event=>{
   if(!scene||loading||logoPending||tracePending||productViewPending)return;
   const p=scenePoint(event),priorId=project.activeObjectId,wasSelected=objectSelected;let g=geometry();
   let handle=handleAt(g,p);
-  let rh=g?rotationHandle(g):null,rotate=!!(g&&objectSelected&&((objectTransformMode==='rotate'&&handle)||Math.hypot(rh.x-p.x,rh.y-p.y)<10/scene.scale));
+  let rotate=!!(g&&objectSelected&&objectTransformMode==='rotate'&&handle);
   if(editorTool!=='place'&&!handle&&!rotate){
     const hit=hitArtwork(p);if(!hit){objectSelected=false;renderStage();return;}
     if(hit.object.id!==project.activeObjectId){selectArtwork(hit.object.id).catch(errorToast);g=geometry();handle=null;rotate=false;}
   }
   if(!g)return;let placed=false;
   if(editorTool==='place'){moveLogoTo(p);g=geometry();placed=true;}
-  objectSelected=true;drag={mode:editorTool==='place'?'move':rotate?'rotate':handle?'resize':'move',handle,start:p,grabOffset:handle?{x:p.x-handle.x,y:p.y-handle.y}:{x:0,y:0},startAngle:Math.atan2(p.y-g.cy,p.x-g.cx),placement:clone(project.placement),g,moved:placed,edited:placed,wasSelected:wasSelected&&priorId===project.activeObjectId};
+  objectSelected=true;drag={mode:editorTool==='place'?'move':rotate?'rotate':handle?'resize':'move',handle,start:p,grabOffset:handle?{x:p.x-handle.ax,y:p.y-handle.ay}:{x:0,y:0},startAngle:Math.atan2(p.y-g.cy,p.x-g.cx),placement:clone(project.placement),g,moved:placed,edited:placed,wasSelected:wasSelected&&priorId===project.activeObjectId};
   canvas.focus({preventScroll:true});canvas.setPointerCapture(event.pointerId);event.preventDefault();if(placed)edited('对象位置已调整');syncInputs();syncStatus();renderStage();
 });
 canvas.addEventListener('pointermove',event=>{
-  if(!scene)return;if(!drag){const p=scenePoint(event),g=geometry(),h=handleAt(g,p),rh=g?rotationHandle(g):null;canvas.style.cursor=editorTool==='place'?'crosshair':g&&objectSelected&&(objectTransformMode==='rotate'&&h||Math.hypot(rh.x-p.x,rh.y-p.y)<10/scene.scale)?'crosshair':h?(h.sx&&h.sy?'nwse-resize':h.sx?'ew-resize':'ns-resize'):hitArtwork(p)?'move':'default';return;}const p=scenePoint(event),s=project.placement,g=drag.g,a=g.area;
+  if(!scene)return;if(!drag){const p=scenePoint(event),g=geometry(),h=handleAt(g,p);canvas.style.cursor=editorTool==='place'?'crosshair':h?h.cursor:hitArtwork(p)?'move':'default';return;}const p=scenePoint(event),s=project.placement,g=drag.g,a=g.area;
   if(Math.hypot(p.x-drag.start.x,p.y-drag.start.y)<.25/scene.scale)return;
   drag.moved=true;if(!drag.edited){drag.edited=true;edited('LOGO位置、大小或旋转已调整');}
   if(drag.mode==='move'){
@@ -393,11 +392,10 @@ canvas.addEventListener('pointermove',event=>{
     s.x=drag.placement.x+(dx*Math.cos(a.angle)+dy*Math.sin(a.angle))/a.width*selectedProduct.maxWidthMm;
     s.y=drag.placement.y+(-dx*Math.sin(a.angle)+dy*Math.cos(a.angle))/a.height*selectedProduct.maxHeightMm;
   }else if(drag.mode==='rotate'){
-    const degrees=drag.placement.rotation+(Math.atan2(p.y-g.cy,p.x-g.cx)-drag.startAngle)*180/Math.PI;s.rotation=((degrees+540)%360)-180;
+    let degrees=drag.placement.rotation+(Math.atan2(p.y-g.cy,p.x-g.cx)-drag.startAngle)*180/Math.PI;if(event.ctrlKey)degrees=Math.round(degrees/15)*15;s.rotation=((degrees+540)%360)-180;
   }else{
-    const h=drag.handle,box=resizeBox({box:g,handle:{x:h.sx,y:h.sy},point:{x:p.x-drag.grabOffset.x,y:p.y-drag.grabOffset.y},lockRatio:drag.placement.lockRatio,minWidth:g.width/drag.placement.widthMm*.1,minHeight:g.height/drag.placement.heightMm*.1});
+    const h=drag.handle,box=resizePickBox({box:g,handle:{x:h.sx,y:h.sy},point:{x:p.x-drag.grabOffset.x,y:p.y-drag.grabOffset.y},fromCenter:event.shiftKey,freeCorner:event.altKey,minWidth:g.width/drag.placement.widthMm*.1,minHeight:g.height/drag.placement.heightMm*.1});
     s.widthMm=drag.placement.widthMm*box.width/g.width;s.heightMm=drag.placement.heightMm*box.height/g.height;
-    if(!h.sx||!h.sy)s.lockRatio=false;
     const dx=box.cx-g.cx,dy=box.cy-g.cy;s.x=drag.placement.x+(dx*Math.cos(a.angle)+dy*Math.sin(a.angle))/a.width*selectedProduct.maxWidthMm;s.y=drag.placement.y+(-dx*Math.sin(a.angle)+dy*Math.cos(a.angle))/a.height*selectedProduct.maxHeightMm;
   }
   syncInputs();syncStatus();renderStage();
@@ -576,10 +574,10 @@ function bindControls(){
   $('productSearch').oninput=renderProductGrid;$('productCategory').onchange=renderProductGrid;
   $('productViewSelect').onchange=e=>selectProductView(e.target.value).catch(errorToast);
   for(const [id,key]of [['logoWidth','widthMm'],['logoHeight','heightMm'],['posX','x'],['posY','y'],['logoRotation','rotation']])$(id).addEventListener('change',()=>{
-    const position=displayPosition();let n=number($(id).value,key==='x'||key==='y'?position[key]:project.placement[key]);if(key==='widthMm'||key==='heightMm')n=clamp(n,.1,1000);if(key==='rotation')n=clamp(n,-180,180);if(key==='x'||key==='y'){position[key]=n;setDisplayPosition(position);}else project.placement[key]=n;
-    if(trace&&project.placement.lockRatio){const r=trace.bounds.height/trace.bounds.width;if(key==='widthMm')project.placement.heightMm=n*r;if(key==='heightMm')project.placement.widthMm=n/r;}
+    const position=displayPosition(),ratio=project.placement.heightMm/project.placement.widthMm;let n=number($(id).value,key==='x'||key==='y'?position[key]:project.placement[key]);if(key==='widthMm'||key==='heightMm')n=clamp(n,.1,1000);if(key==='rotation')n=clamp(n,-180,180);if(key==='x'||key==='y'){position[key]=n;setDisplayPosition(position);}else project.placement[key]=n;
+    if(trace&&project.placement.lockRatio){if(key==='widthMm')project.placement.heightMm=n*ratio;if(key==='heightMm')project.placement.widthMm=n/ratio;}
     edited();syncInputs();syncStatus();renderStage();});
-  $('lockRatio').onchange=()=>{project.placement.lockRatio=$('lockRatio').checked;if(trace&&project.placement.lockRatio)project.placement.heightMm=project.placement.widthMm*trace.bounds.height/trace.bounds.width;edited();syncInputs();renderStage();};
+  $('lockRatio').onchange=()=>{project.placement.lockRatio=$('lockRatio').checked;syncInputs();scheduleSave();};
   $('logoColor').oninput=()=>{project.placement.color=$('logoColor').value;edited('预览颜色已调整');renderStage();};
   $('logoOpacity').oninput=()=>{project.placement.opacity=clamp(number($('logoOpacity').value,80)/100,.05,1);setText('opacityValue',Math.round(project.placement.opacity*100)+'%');edited('预览深浅已调整');renderStage();};
   $('fitLogo').onclick=()=>fitLogo();$('centerLogo').onclick=()=>{if(!productImage||!trace)return;moveLogoTo({x:productImage.naturalWidth/2,y:productImage.naturalHeight/2});objectSelected=true;edited('已在画面中居中');syncInputs();renderStage();};

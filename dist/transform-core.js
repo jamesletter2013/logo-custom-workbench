@@ -87,6 +87,56 @@ export function resizeBox(options = {}) {
   return result;
 }
 
+/**
+ * Pick-tool resizing: corners keep the CURRENT box ratio unless freeCorner is
+ * true; edges always change one axis. fromCenter fixes the original centre
+ * instead of the opposite handle. The caller supplies a point with any pointer
+ * grab offset already removed. Numeric-panel lockRatio is intentionally ignored.
+ */
+export function resizePickBox(options = {}) {
+  requireRecord(options, 'options');
+  const { box, handle, point, minWidth = 1, minHeight = 1, fromCenter = false, freeCorner = false } = options;
+  requireRecord(box, 'box');
+  requireRecord(handle, 'handle');
+  if (typeof fromCenter !== 'boolean') throw new TypeError('resizePickBox: fromCenter must be a boolean.');
+  if (typeof freeCorner !== 'boolean') throw new TypeError('resizePickBox: freeCorner must be a boolean.');
+  const lockRatio = handle.x !== 0 && handle.y !== 0 && !freeCorner;
+  if (!fromCenter) return resizeBox({ box, handle, point, minWidth, minHeight, lockRatio });
+
+  // Validate before deriving the half-box so invalid source values cannot be
+  // coerced into otherwise valid geometry. resizeBox validates point/minima.
+  for (const field of ['cx', 'cy', 'angle']) requireFinite(box[field], `box.${field}`);
+  for (const field of ['width', 'height']) requirePositive(box[field], `box.${field}`);
+  requirePositive(minWidth, 'minWidth');
+  requirePositive(minHeight, 'minHeight');
+  for (const axis of ['x', 'y']) {
+    if (![-1, 0, 1].includes(handle[axis])) throw new RangeError(`resizePickBox: handle.${axis} must be -1, 0 or 1.`);
+  }
+  if (handle.x === 0 && handle.y === 0) throw new RangeError('resizePickBox: handle must select an edge or corner.');
+
+  const cos = Math.cos(box.angle), sin = Math.sin(box.angle);
+  const offsetX = handle.x * box.width / 4, offsetY = handle.y * box.height / 4;
+  const halfBox = {
+    ...box,
+    cx: box.cx + cos * offsetX - sin * offsetY,
+    cy: box.cy + sin * offsetX + cos * offsetY,
+    width: handle.x ? box.width / 2 : box.width,
+    height: handle.y ? box.height / 2 : box.height,
+  };
+  const resized = resizeBox({
+    box: halfBox, handle, point, lockRatio,
+    minWidth: handle.x ? minWidth / 2 : minWidth,
+    minHeight: handle.y ? minHeight / 2 : minHeight,
+  });
+  const result = {
+    cx: box.cx, cy: box.cy, angle: box.angle,
+    width: resized.width * (handle.x ? 2 : 1),
+    height: resized.height * (handle.y ? 2 : 1),
+  };
+  requireRepresentable(Object.values(result));
+  return result;
+}
+
 function requireRecord(value, field) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new TypeError(`resizeBox: ${field} must be an object.`);

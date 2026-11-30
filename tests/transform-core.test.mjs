@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resizeBox } from '../dist/transform-core.js';
+import { resizeBox, resizePickBox } from '../dist/transform-core.js';
 
 const close = (actual, expected, message = '') => {
   assert.ok(Math.abs(actual - expected) <= 1e-9 * Math.max(1, Math.abs(expected)), `${message}: ${actual} != ${expected}`);
@@ -163,4 +163,87 @@ test('invalid input fails with descriptive errors instead of returning NaN', () 
   ];
   for (const [options, pattern] of cases) assert.throws(() => resizeBox(options), pattern);
   assert.throws(() => resizeBox({ ...valid, box: { ...valid.box, cx: -Number.MAX_VALUE }, point: { x: Number.MAX_VALUE, y: 70 } }), /numeric range/);
+});
+
+test('pick corners preserve the current shape ratio independently of numeric-panel locking', () => {
+  const original = { cx: 50, cy: 25, width: 100, height: 50, angle: 0 };
+  const stretched = resizePickBox({ box: original, handle: { x: 1, y: 0 }, point: { x: 160, y: 500 }, lockRatio: true });
+  close(stretched.width, 160); close(stretched.height, 50);
+  const result = resizePickBox({ box: stretched, handle: { x: 1, y: 1 }, point: { x: 320, y: 100 }, lockRatio: false });
+  close(result.width, 320); close(result.height, 100); close(result.width / result.height, stretched.width / stretched.height);
+  assertAnchor(stretched, result, { x: 1, y: 1 });
+});
+
+test('pick corners keep rotated opposite anchors fixed for every corner', () => {
+  for (const angle of [0, .37, Math.PI / 2, -.8]) {
+    const box = { cx: 340, cy: -28, width: 120, height: 35, angle };
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      const handle = { x, y }, anchor = opposite(box, handle);
+      const point = worldPoint({ ...box, cx: anchor.x, cy: anchor.y }, x * 225, y * 65.625);
+      const result = resizePickBox({ box, handle, point });
+      close(result.width, 225); close(result.height, 65.625);
+      close(result.width / result.height, box.width / box.height); assertAnchor(box, result, handle);
+    }
+  }
+});
+
+test('pick side handles change only their active axis and keep the opposite edge fixed', () => {
+  const box = { cx: 60, cy: 30, width: 100, height: 40, angle: Math.PI / 6 };
+  for (const handle of [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]) {
+    const anchor = opposite(box, handle);
+    const point = worldPoint({ ...box, cx: anchor.x, cy: anchor.y }, handle.x ? handle.x * 160 : 999, handle.y ? handle.y * 90 : 999);
+    const result = resizePickBox({ box, handle, point });
+    close(result.width, handle.x ? 160 : box.width); close(result.height, handle.y ? 90 : box.height);
+    assertAnchor(box, result, handle);
+  }
+});
+
+test('centre resizing doubles active half-box dimensions and leaves the original centre fixed', () => {
+  const box = { cx: 400, cy: 180, width: 100, height: 50, angle: -.4 };
+  for (const handle of [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]) {
+    const point = worldPoint(box, handle.x ? handle.x * 80 : 999, handle.y ? handle.y * 45 : 999);
+    const result = resizePickBox({ box, handle, point, fromCenter: true });
+    assert.equal(result.cx, box.cx); assert.equal(result.cy, box.cy); assert.equal(result.angle, box.angle);
+    close(result.width, handle.x ? 160 : box.width); close(result.height, handle.y ? 90 : box.height);
+  }
+  for (const x of [-1, 1]) for (const y of [-1, 1]) {
+    const result = resizePickBox({ box, handle: { x, y }, point: worldPoint(box, x * 120, y * 60), fromCenter: true });
+    assert.equal(result.cx, box.cx); assert.equal(result.cy, box.cy);
+    close(result.width, 240); close(result.height, 120);
+  }
+});
+
+test('centre edge minimum is the full requested minimum and inactive small axes stay unchanged', () => {
+  const box = { cx: 10, cy: 20, width: .5, height: 40, angle: Math.PI / 2 };
+  const result = resizePickBox({ box, handle: { x: 0, y: -1 }, point: worldPoint(box, 999, 10), fromCenter: true, minWidth: 10, minHeight: 8 });
+  assert.equal(result.width, .5); close(result.height, 8); assert.equal(result.cx, 10); assert.equal(result.cy, 20);
+  const horizontal = resizePickBox({ box: { ...box, width: 40, height: .5 }, handle: { x: 1, y: 0 }, point: worldPoint(box, -10, 999), fromCenter: true, minWidth: 6, minHeight: 10 });
+  close(horizontal.width, 6); assert.equal(horizontal.height, .5);
+});
+
+test('centre corners clamp both full-size minima proportionally when crossing either centre axis', () => {
+  const box = { cx: 50, cy: 25, width: 100, height: 50, angle: .4 };
+  for (const point of [worldPoint(box, -1, 200), worldPoint(box, 200, -1), worldPoint(box, 0, 0)]) {
+    const result = resizePickBox({ box, handle: { x: 1, y: 1 }, point, fromCenter: true, minWidth: 30, minHeight: 40 });
+    close(result.width, 80); close(result.height, 40); assert.equal(result.cx, box.cx); assert.equal(result.cy, box.cy);
+  }
+});
+
+test('free corners allow independent proportions and the next ordinary corner uses that new ratio', () => {
+  const original = { cx: 50, cy: 25, width: 100, height: 50, angle: 0 }, handle = { x: 1, y: 1 };
+  const free = resizePickBox({ box: original, handle, point: { x: 140, y: 90 }, freeCorner: true });
+  close(free.width, 140); close(free.height, 90); assertAnchor(original, free, handle);
+  const next = resizePickBox({ box: free, handle, point: { x: 280, y: 180 } });
+  close(next.width, 280); close(next.height, 180); close(next.width / next.height, free.width / free.height); assertAnchor(free, next, handle);
+  const centred = resizePickBox({ box: original, handle, point: worldPoint(original, 80, 45), freeCorner: true, fromCenter: true });
+  close(centred.width, 160); close(centred.height, 90); assert.equal(centred.cx, original.cx); assert.equal(centred.cy, original.cy);
+});
+
+test('pick wrapper does not mutate inputs and rejects invalid modifier flags', () => {
+  const options = Object.freeze({ box: Object.freeze({ cx: 50, cy: 25, width: 100, height: 50, angle: 0 }), handle: Object.freeze({ x: 1, y: 1 }), point: Object.freeze({ x: 120, y: 70 }), fromCenter: true });
+  const before = structuredClone(options); resizePickBox(options); assert.deepEqual(options, before);
+  assert.throws(() => resizePickBox({ ...options, fromCenter: 'true' }), /fromCenter/);
+  assert.throws(() => resizePickBox({ ...options, freeCorner: 1 }), /freeCorner/);
+  assert.throws(() => resizePickBox({ ...options, box: { ...options.box, width: '100' } }), /box.width/);
+  assert.throws(() => resizePickBox({ ...options, handle: { x: 0, y: 0 } }), /handle/);
 });

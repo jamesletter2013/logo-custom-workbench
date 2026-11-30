@@ -104,7 +104,7 @@
             <div class="panel canvas-panel">
               <div class="canvas-header"><div><span class="section-kicker">效果预览</span><h2 id="preview-heading"><span id="selectedProductName">选择一款产品</span></h2></div><select id="productViewSelect" class="product-view-select" aria-label="切换产品照片或加工面" hidden></select></div>
               <div id="printAreaInfo" class="print-area-info" hidden>实际尺寸与可加工区域以产品模板为准。</div>
-              <div class="editor-tools" role="group" aria-label="对象编辑工具"><button id="toolSelect" class="editor-tool-button" type="button" aria-pressed="true">选择 / 移动</button><button id="toolPlace" class="editor-tool-button" type="button" aria-pressed="false">点放置</button><button id="transformMode" class="editor-tool-button" type="button" title="再次点击选中对象切换旋转">缩放模式</button><label class="editor-outline-toggle"><input id="outlineView" type="checkbox">轮廓查看</label><span class="editor-tool-help">拖角缩放 · 拖边拉伸</span></div>
+              <div class="editor-tools" role="group" aria-label="对象编辑工具"><button id="toolSelect" class="editor-tool-button" type="button" aria-pressed="true">选择 / 移动</button><button id="toolPlace" class="editor-tool-button" type="button" aria-pressed="false">点放置</button><button id="transformMode" class="editor-tool-button" type="button" title="再次点击选中对象切换旋转">缩放模式</button><label class="editor-outline-toggle"><input id="outlineView" type="checkbox">轮廓查看</label><span class="editor-tool-help">拖角等比 · 拖边拉伸</span></div>
 
               <div class="stage-viewport">
                 <div class="stage-board stage-shell">
@@ -117,7 +117,7 @@
                 <div id="productViewStrip" class="product-view-strip"></div>
                 <p id="productPhotoSource" class="product-photo-source"></p>
               </section>
-              <p class="stage-help">点选文字或图案可拖动；拖角缩放、拖边拉伸。再次点击已选对象切换旋转，再拖角旋转；文字与图案可分别摆放。</p>
+              <p class="stage-help">点选文字或图案可拖动；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。</p>
               <div class="canvas-toolbar"><p id="stageCaption">拖动 LOGO 调整位置，使用参数设置实际尺寸。</p><div class="zoom-controls" aria-label="画布缩放"><button id="zoomOut" class="icon-button" type="button" aria-label="缩小预览">−</button><button id="resetPlacement" class="icon-button reset-button" type="button" aria-label="重置 LOGO 位置"><svg class="icon"><use href="#i-reset"/></svg></button><button id="zoomIn" class="icon-button" type="button" aria-label="放大预览">+</button></div></div>
             </div>
             <div class="workflow-note"><svg class="icon"><use href="#i-check"/></svg><p>效果图用于核对外观。生产轮廓保留 LOGO 原稿，并按实际毫米尺寸输出。</p></div>
@@ -130,7 +130,7 @@
                 <label class="field" for="logoWidth"><span class="field-label">宽度 <span>mm</span></span><input id="logoWidth" type="number" min="0.1" step="0.1" value="50" inputmode="decimal"></label>
                 <label class="field" for="logoHeight"><span class="field-label">高度 <span>mm</span></span><input id="logoHeight" type="number" min="0.1" step="0.1" value="20" inputmode="decimal"></label>
               </div>
-              <label class="checkbox-label ratio-toggle" for="lockRatio"><input id="lockRatio" type="checkbox" checked><span>锁定宽高比例</span></label>
+              <label class="checkbox-label ratio-toggle" for="lockRatio"><input id="lockRatio" type="checkbox" checked><span>数值输入时锁定比例</span></label>
               <label class="checkbox-label free-position-control" for="freePosition" hidden><input id="freePosition" type="checkbox" checked><span>自由摆放</span></label>
               <div class="field-grid two-columns">
                 <label class="field" for="posX"><span class="field-label">水平 X <span>mm</span></span><input id="posX" type="number" step="0.1" value="0" inputmode="decimal"></label>
@@ -187,6 +187,6 @@
     <div class="dialog-actions"><button id="confirmCancel" class="btn btn-secondary" type="button">取消</button><button id="confirmSubmit" class="btn btn-primary" type="button">保存确认记录</button></div>
   </dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=1f8cb2465973"></script>
+  <script type="module" src="./app.js?v=65767070aab4"></script>
 </body>
 </html>
