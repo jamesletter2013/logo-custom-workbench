@@ -36,6 +36,9 @@ async function walk(directory, prefix = '') {
 }
 
 async function main() {
+  const args = process.argv.slice(2);
+  if (args.some(arg => arg !== '--enable-upload') || args.length > 1) throw new Error('Usage: node scripts/build-r2-worker.mjs [--enable-upload]');
+  const uploadEnabled = args.includes('--enable-upload');
   // Check inputs before touching dist, which may still be the original static source.
   if (!(await lstat(source).catch(() => null))?.isDirectory()) throw new Error('Missing web/. Preserve the complete static source there before building the R2 Worker.');
   const hosting = JSON.parse(await readFile(path.join(project, '.openai/hosting.json'), 'utf8'));
@@ -73,10 +76,10 @@ async function main() {
       remote.push({ ...descriptor, bucketKey });
     }
   }
-  const manifest = { version: 1, sourceDirectory: 'web', sourceSha256: treeHash.digest('hex'), defaultEmbeddedImage: starterImage, embedded, remote };
+  const manifest = { version: 1, uploadEnabled, sourceDirectory: 'web', sourceSha256: treeHash.digest('hex'), defaultEmbeddedImage: starterImage, embedded, remote };
   const gatewaySource = await readFile(path.join(project, 'worker/asset-gateway.js'), 'utf8');
   if (/^\s*import\s/m.test(gatewaySource)) throw new Error('The asset gateway must remain dependency-free.');
-  const worker = `${gatewaySource.replace(/^export function createAssetGateway/m, 'function createAssetGateway')}\n// Generated from the unchanged web resources; no credentials are embedded.\nexport default createAssetGateway(${JSON.stringify({ version: 1, assets, blobs })});\n`;
+  const worker = `${gatewaySource.replace(/^export function createAssetGateway/m, 'function createAssetGateway')}\n// Generated from the unchanged web resources; no credentials are embedded.\nexport default createAssetGateway(${JSON.stringify({ version: 1, uploadEnabled, assets, blobs })});\n`;
   if (Buffer.byteLength(worker) > 64 * 1024 * 1024) throw new Error('Generated Worker exceeds the 64MiB Worker bundle limit.');
   // The output intentionally contains no original images, font files, or web tree.
   await rm(output, { recursive: true, force: true });
@@ -85,7 +88,7 @@ async function main() {
   await writeFile(path.join(output, 'server/index.js'), worker);
   await writeFile(path.join(output, '.openai/hosting.json'), `${JSON.stringify(hosting, null, 2)}\n`);
   await writeFile(path.join(project, 'scripts/generated-assets.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log(JSON.stringify({ workerBytes: Buffer.byteLength(worker), embedded: embedded.length, remote: remote.length, remoteBlobs: Object.keys(blobs).length, embeddedGzipBytes: embedded.reduce((sum, row) => sum + row.compressedBytes, 0), remoteBytes: remote.reduce((sum, row) => sum + row.bytes, 0), defaultEmbeddedImage: starterImage, uploadManifest: 'scripts/generated-assets.json', sourceSha256: manifest.sourceSha256 }));
+  console.log(JSON.stringify({ workerBytes: Buffer.byteLength(worker), uploadEnabled, embedded: embedded.length, remote: remote.length, remoteBlobs: Object.keys(blobs).length, embeddedGzipBytes: embedded.reduce((sum, row) => sum + row.compressedBytes, 0), remoteBytes: remote.reduce((sum, row) => sum + row.bytes, 0), defaultEmbeddedImage: starterImage, uploadManifest: 'scripts/generated-assets.json', sourceSha256: manifest.sourceSha256 }));
 }
 
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

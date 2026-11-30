@@ -49,7 +49,7 @@
 
 弧形排版支持三点调整（两端改变范围及旋转，中点调弧度）、切换方向和恢复直排。文字逐字刚性旋转，图片LOGO整体弯曲；同一curveTrace进入画布、PNG、SVG及PLT。逐字轮廓和字体SHA一同保存在项目中，离线重开不需要重新下载字体。照片X/Y比例不同且已有旋转时，编辑弧度仍保持同一弦参考点；实际加工比例仍须实物标定。
 
-部署使用Sites Worker ESM与受管理R2 BUCKET。web/保留完整前端及原资源，scripts/build-r2-worker.mjs确定性生成dist/server/index.js和hosting.json：小资源gzip内嵌，完整字体与其余全图按SHA存入R2，原同源URL和146个字体选项保留。客户LOGO和订单仍仅存在浏览器本地。临时引导上传需要ASSET_UPLOAD_TOKEN secret及发布清单，scripts/upload-r2-assets.py只从stdin读取token；全部资源核对后移除环境token并重新部署，使上传路由返回404。生成发布包小于512MiB，不再把完整字库塞进发布包。
+部署使用Sites Worker ESM与受管理R2 BUCKET。web/保留完整前端及原资源，scripts/build-r2-worker.mjs确定性生成dist/server/index.js和hosting.json：小资源gzip内嵌，完整字体与其余全图按SHA存入R2，原同源URL和146个字体选项保留。客户LOGO和订单仍仅存在浏览器本地。正常发布运行`node scripts/build-r2-worker.mjs`，上传入口在编译时默认关闭，即使平台残留有效token也返回404。维护上传必须显式用`node scripts/build-r2-worker.mjs --enable-upload`构建并部署，同时配置ASSET_UPLOAD_TOKEN secret；上传脚本只从stdin读取token。全部资源核对后重新按默认关闭方式构建并部署，同时移除环境token。生成发布包小于512MiB，不再把完整字库塞进发布包。
 
 维护端上传脚本从stdin读取JSON配置：`origin`为本站HTTPS源（无路径），`root`为`web/`绝对路径，`manifest`指向`scripts/generated-assets.json`，`stateFile`指向源码目录外的进度文件，`token`对应运行时`ASSET_UPLOAD_TOKEN`。平台对命令行请求需要额外认证时，可选传入`dispatchToken`，值来自`get_site`返回的`siwc_bypass_bearer_token`；脚本将其作为`OAI-Sites-Authorization: Bearer …`发送，同时保留Worker上传入口的`Authorization`头。两项凭据仅在会话内存中经stdin传入，不写命令参数、配置文件、源码或日志；进度文件仅保存资源校验与上传结果。请求只发往指定本站源，拒绝重定向，不向其他源转发凭据。
 

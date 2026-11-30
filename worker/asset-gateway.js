@@ -60,6 +60,8 @@ export function createAssetGateway(config) {
 
   async function upload(request, env, pathname) {
     const method = request.method;
+    // Production builds are closed even if the platform retains an old binding.
+    if (config.uploadEnabled !== true) return jsonReply(404, { error: '未找到资源' }, method);
     const token = env?.ASSET_UPLOAD_TOKEN;
     // No runtime token means the entire upload surface is switched off.
     if (typeof token !== 'string' || !token.length) return jsonReply(404, { error: '未找到资源' }, method);

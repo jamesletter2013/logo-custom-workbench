@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "uploadEnabled": false,
   "sourceDirectory": "web",
   "sourceSha256": "4fdca60621eb6a7981db723ed70523176fcc843c2d96d397c9c683ea5902575c",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",

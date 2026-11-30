@@ -9,6 +9,7 @@ const font = Buffer.from('complete-font-bytes');
 const sha = hash(font), key = `blobs/${sha}`;
 const html = Buffer.from('<h1>定制工作台</h1>'), gzip = gzipSync(html);
 const config = {
+  uploadEnabled: true,
   assets: {
     '/index.html': { kind: 'inline', contentType: 'text/html; charset=utf-8', sha256: hash(html), bytes: html.length, compressedBytes: gzip.length, base64: gzip.toString('base64'), etag: '"inline"' },
     '/assets/font.woff2': { kind: 'r2', contentType: 'font/woff2', sha256: sha, bytes: font.length, bucketKey: key },
@@ -103,6 +104,18 @@ test('upload requires a runtime token and Bearer authorization before exposing i
   assert.equal((await gateway.fetch(uploadRequest(font, { authorization: 'Bearer wrong' }), env)).status, 401);
   const unknown = request(`/__asset-upload/${'a'.repeat(64)}`, { method: 'PUT', body: font, headers: { authorization: 'Bearer runtime-only-test-token', 'content-length': String(font.length) } });
   assert.equal((await gateway.fetch(unknown, env)).status, 404);
+});
+
+test('bootstrap defaults closed even when a valid old runtime token and blob remain', async () => {
+  const { env, bucket } = setup(true);
+  for (const uploadEnabled of [undefined, false, 'true', 1]) {
+    const gateway = createAssetGateway({ ...config, uploadEnabled });
+    for (const method of ['HEAD', 'PUT']) {
+      const req = method === 'PUT' ? uploadRequest() : request(`/__asset-upload/${sha}`, { method, headers: { authorization: 'Bearer runtime-only-test-token' } });
+      assert.equal((await gateway.fetch(req, env)).status, 404);
+    }
+  }
+  assert.deepEqual(bucket.calls, []);
 });
 
 test('authorized content-addressed PUT verifies bytes/hash then stores exactly once', async () => {
