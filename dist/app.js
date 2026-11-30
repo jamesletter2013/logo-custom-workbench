@@ -1,5 +1,5 @@
 import {traceRaster,toHPGL,toSVG} from './trace-core.js';
-import {createLogoEditor} from './logo-editor.js';
+import {createLogoEditor} from './logo-editor.js?v=64964b8bfc26';
 
 const $ = id => document.getElementById(id);
 const clone = value => structuredClone(value);
@@ -12,7 +12,7 @@ const now = () => new Date().toISOString();
 const readableDate = s => new Date(s).toLocaleString('zh-CN',{hour12:false});
 const moneylessOrder = () => 'DZ-'+new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).replaceAll('-','')+'-'+Math.random().toString(36).slice(2,6).toUpperCase();
 const blankProject = () => ({schema:'logo-workbench/1',id:uid(),orderNo:moneylessOrder(),customerName:'',note:'',productId:null,logoData:null,logoName:'',traceOptions:{threshold:200,invert:false,speckle:0,maxSize:2400},placement:{widthMm:40,heightMm:10,x:0,y:0,rotation:0,color:'#7b7b7b',opacity:.8,lockRatio:true,freePosition:true},revision:1,confirmed:null,createdAt:now(),updatedAt:now()});
-let project=blankProject(), products=[], customProducts=[], selectedProduct=null, productImage=null, logoImage=null, trace=null;
+let project=blankProject(), products=[], customProducts=[], selectedProduct=null, productImage=null, logoImage=null, trace=null, catalogVersion='', productViewPending=false;
 let zoom=1, scene=null, drag=null, traceGeneration=0, logoUploadGeneration=0, productGeneration=0, saveTimer=null, traceTimer=null, loading=false, logoPending=false, storageErrorShown=false;
 const imageCache=new Map();
 let logoEditor;
@@ -22,6 +22,7 @@ const requestMap=new Map();let traceId=0, worker;
 try { worker=new Worker(new URL('./trace-worker.js',import.meta.url),{type:'module'}); worker.onmessage=({data})=>{const r=requestMap.get(data.id);if(!r)return;requestMap.delete(data.id);data.error?r.reject(new Error(data.error)):r.resolve(data.trace);}; worker.onerror=()=>{for(const r of requestMap.values())r.reject(new Error('轮廓处理未完成，请重新上传'));requestMap.clear();worker?.terminate();worker=null;}; }catch{}
 
 function toast(message,type='info') {
+  for(const prior of $('toastRegion').children)if(prior.textContent===message)prior.remove();
   const el=document.createElement('div');el.className='toast '+type;el.textContent=message;
   $('toastRegion').append(el);setTimeout(()=>el.remove(),4800);
 }
@@ -49,7 +50,8 @@ async function db(action,store,value){
 async function saveProject(show=false){
   clearTimeout(saveTimer);if(loading)return;
   project.updatedAt=now();
-  try {await db('put','projects',clone(project));await db('put','settings',{id:'lastProject',value:project.id});setText('draftSaveStatus','已保存到本机');if(show)toast('草稿已保存到当前浏览器');}
+  const record=clone(project);setText('draftSaveStatus','正在保存…');
+  try {await db('put','projects',record);if(project.id===record.id){await db('put','settings',{id:'lastProject',value:record.id});setText('draftSaveStatus','已保存到本机');}if(show)toast('草稿已保存到当前浏览器');}
   catch(error){setText('draftSaveStatus','保存未成功');if(show||!storageErrorShown){storageErrorShown=true;toast('本机保存失败，请导出项目文件备份。','error');}}
 }
 function scheduleSave(){setText('draftSaveStatus','正在保存…');clearTimeout(saveTimer);saveTimer=setTimeout(()=>saveProject(),700);}
@@ -103,7 +105,7 @@ async function uploadLogo(file){
     traceGeneration++;trace=null;project.logoData=data;project.logoOriginalData=data;project.logoEdit=null;project.logoNeedsCleanup=true;project.logoName=file.name;edited('LOGO已更换');
     $('logoPreview').src=data;$('logoPreview').hidden=false;
     setText('logoFileName',file.name);setText('traceStatus','先抠出需要的图标和文字，再放到产品上');renderStage();await openLogoCleanup();
-  }finally{if(generation===logoUploadGeneration&&project.id===projectId){logoPending=false;syncStatus();}}
+  }finally{if(generation===logoUploadGeneration&&project.id===projectId){logoPending=false;syncStatus();renderStage();}}
 }
 function openLogoCleanup(){
   const source=project.logoOriginalData||project.logoData;if(!source)return;
@@ -116,7 +118,7 @@ async function applyLogoCleanup({source,settings,token,dataUrl}){
   project.traceOptions={...project.traceOptions,invert:false,threshold:200,speckle:0};edited('LOGO抠图已修改');
   $('logoPreview').src=dataUrl;$('logoPreview').hidden=false;
   try{await runTrace();if(generation!==logoUploadGeneration||project.id!==projectId)return;if(first&&trace)fitLogo(false);}
-  finally{if(generation===logoUploadGeneration&&project.id===projectId){logoPending=false;syncStatus();}}
+  finally{if(generation===logoUploadGeneration&&project.id===projectId){logoPending=false;syncStatus();renderStage();}}
   toast('已应用透明背景LOGO，可点击产品任意位置放置或拖动调整');
 }
 function pasteLogo(event){
@@ -135,12 +137,14 @@ function pasteLogo(event){
   uploadLogo(logo).catch(errorToast);
 }
 
-function availableProducts(){return [...customProducts,...products];}
+function availableProducts(){return [...products,...customProducts.filter(p=>p.catalogVersion===catalogVersion)];}
+function catalogSearchText(p){return [p.sku,p.name,p.displayName,p.variant,p.category,p.sourceFile,...(p.views||[]).map(v=>v.sourceFile)].join(' ').toLowerCase();}
 function renderProductGrid(){
   const q=$('productSearch').value.trim().toLowerCase(),cat=$('productCategory').value;
-  const matches=availableProducts().filter(p=>(!q||(p.name+' '+p.category).toLowerCase().includes(q))&&(!cat||cat==='all'||p.category===cat));
+  const matches=availableProducts().filter(p=>(!q||catalogSearchText(p).includes(q))&&(!cat||cat==='all'||p.category===cat));
   $('productGrid').replaceChildren(...matches.map(p=>{const b=document.createElement('button');b.className='product-card'+(selectedProduct?.id===p.id?' selected':'');b.type='button';b.dataset.productId=p.id;b.setAttribute('aria-pressed',String(selectedProduct?.id===p.id));
-    b.innerHTML=`<img src="${escape(p.image)}" alt="${escape(p.name)}" loading="lazy"><span class="product-card-title">${escape(p.name)}</span><span class="product-card-meta">${escape(p.category)}${p.calibrated?' · 已标定':' · 试用模板'}</span>`;b.onclick=()=>selectProduct(p.id);return b;}));
+    b.innerHTML=`<img src="${escape(p.thumbnail||p.image)}" alt="${escape(p.name)}" loading="lazy"><span class="product-card-title">${escape(p.sku||p.name)}</span><span class="product-card-meta">${escape(p.variant||p.category)} · ${(p.views||[]).length||1} 个视角</span>`;b.onclick=()=>selectProduct(p.id);return b;}));
+  setText('catalogSummary',`${products.length} 款商品 · ${products.reduce((sum,p)=>sum+(p.views?.length||1),0)} 张产品图`);
   if($('productEmpty'))$('productEmpty').hidden=matches.length>0;
 }
 function renderCategories(){
@@ -148,22 +152,46 @@ function renderCategories(){
   $('productCategory').innerHTML='<option value="">全部产品</option>'+categories.map(s=>`<option value="${escape(s)}">${escape(s)}</option>`).join('');
   if(categories.includes(old))$('productCategory').value=old;
 }
+function renderProductViews(){
+  const base=products.find(p=>p.id===selectedProduct?.id&&p.catalogVersion===selectedProduct?.catalogVersion),views=base?.views||[];
+  $('productViews').hidden=!views.length;
+  $('productViewSelect').hidden=!views.length;$('productViewSelect').replaceChildren(...views.map(v=>{const option=document.createElement('option');option.value=v.id;option.textContent=v.label;return option;}));$('productViewSelect').value=selectedProduct?.viewId||'';
+  $('productViewStrip').replaceChildren(...views.map(v=>{const b=document.createElement('button');b.type='button';b.className='product-view-button';b.dataset.viewId=v.id;b.setAttribute('aria-pressed',String(selectedProduct?.viewId===v.id));b.title=v.sourceFile;b.innerHTML=`<img class="product-view-image" src="${escape(v.thumbnail||v.image)}" alt="${escape(v.sourceFile)}"><span class="product-view-name">${escape(v.label)}</span>`;b.onclick=()=>selectProductView(v.id).catch(errorToast);return b;}));
+  setText('productPhotoSource',selectedProduct?.sourceFile?`原图：${selectedProduct.sourceFile}`:selectedProduct?'当前订单产品照片':'选择一款商品开始');
+}
+function productView(base,id){const view=base.views?.find(v=>v.id===(id||base.defaultViewId))||base.views?.[0];return view?{...clone(base),...clone(view),id:base.id,viewId:view.id,viewLabel:view.label,views:base.views}:base;}
+function setProductLabels(p){setText('selectedProductName',p.name);setText('stageCaption',`${p.placementLabel||'参考区域'} · ${p.calibrated?'已标定':'参考尺寸待实测'}${p.viewLabel?' · '+p.viewLabel:''}`);setText('printAreaInfo',`参考比例 ${p.maxWidthMm} × ${p.maxHeightMm} mm${p.calibrated?'':'，实际尺寸请按实物标定'}`);renderProductViews();}
+async function selectProductView(viewId){
+  const base=products.find(p=>p.id===project.productId&&p.catalogVersion===selectedProduct?.catalogVersion);
+  if(!base)return;
+  if(!base.views.find(v=>v.id===viewId))return;
+  if(selectedProduct?.viewId===viewId){if(productViewPending){productGeneration++;productViewPending=false;syncStatus();}return;}
+  const generation=++productGeneration,projectId=project.id;productViewPending=true;syncStatus();
+  try{
+    const p=productView(base,viewId),image=await loadImage(p.image);if(generation!==productGeneration||project.id!==projectId)return;
+    const c=document.createElement('canvas');c.width=image.naturalWidth;c.height=image.naturalHeight;c.getContext('2d').drawImage(image,0,0);
+    project.viewPlacements ||= {};if(selectedProduct?.viewId)project.viewPlacements[selectedProduct.viewId]={x:project.placement.x,y:project.placement.y};
+    const saved=project.viewPlacements[viewId];project.placement.x=saved&&Number.isFinite(saved.x)?saved.x:0;project.placement.y=saved&&Number.isFinite(saved.y)?saved.y:0;
+    project.productViewId=viewId;project.templateSnapshot={...clone(p),image:c.toDataURL('image/jpeg',.94),templateVersion:catalogVersion};selectedProduct=clone(project.templateSnapshot);productImage=image;
+    edited('产品照片或加工面已更换');setProductLabels(selectedProduct);syncInputs();renderProductGrid();renderStage();toast('已切换照片/加工面，尺寸保留；请核对当前位置');
+  }finally{if(generation===productGeneration&&project.id===projectId){productViewPending=false;syncStatus();renderStage();}}
+}
 async function selectProduct(id,{restore=false,productOverride=null}={}){
-  const p=productOverride||availableProducts().find(x=>x.id===id);if(!p)return;
+  const base=productOverride||availableProducts().find(x=>x.id===id);if(!base)return;const p=restore?base:productView(base);
   const generation=++productGeneration,projectId=project.id;
-  selectedProduct=p;project.productId=id;
+  productViewPending=false;
+  selectedProduct=p;project.productId=id;project.productViewId=p.viewId||null;
   productImage=null;
-  if(!restore){project.templateSnapshot=null;project.placement.x=0;project.placement.y=0;project.placement.rotation=0;edited('产品已更换');}
+  if(!restore){project.templateSnapshot=null;project.productViewId=p.viewId||null;project.viewPlacements={};project.placement.x=0;project.placement.y=0;project.placement.rotation=0;edited('产品已更换');}
   syncStatus();renderStage();
   try {const image=await loadImage(p.image);if(generation!==productGeneration||project.id!==projectId)return;productImage=image;
     if(!restore){if(trace)fitLogo(false);else{project.placement.widthMm=p.defaultWidthMm||Math.min(40,p.maxWidthMm);project.placement.heightMm=Math.min(10,p.maxHeightMm);}}
     if(!restore||!project.templateSnapshot){
       const c=document.createElement('canvas');c.width=image.naturalWidth;c.height=image.naturalHeight;c.getContext('2d').drawImage(image,0,0);
-      project.templateSnapshot={...clone(p),image:c.toDataURL('image/jpeg',.94),templateVersion:p.updatedAt||'seed-v1'};
+      project.templateSnapshot={...clone(p),image:c.toDataURL('image/jpeg',.94),templateVersion:p.updatedAt||p.catalogVersion||'seed-v1'};
     }
     selectedProduct=clone(project.templateSnapshot);
-    setText('selectedProductName',p.name);setText('stageCaption',`${p.placementLabel||'自定义印区'} · ${p.calibrated?'已标定模板':'试用模板，实际加工区待标定'}`);
-    setText('printAreaInfo',`印区参考 ${p.maxWidthMm} × ${p.maxHeightMm} mm${p.calibrated?'':'，请按实物核对'}`);
+    setProductLabels(selectedProduct);
     syncInputs();renderProductGrid();renderStage();syncStatus();if(!restore)scheduleSave();
   }catch(e){if(generation!==productGeneration||project.id!==projectId)return;productImage=null;project.confirmed=null;errorToast(e);syncStatus();renderStage();}
 }
@@ -180,6 +208,7 @@ function dimensions(){
 }
 function placementIssue(){
   if(logoPending)return '正在读取LOGO，请稍候';
+  if(productViewPending)return '正在切换产品视角，请稍候';
   if(project.logoNeedsCleanup)return '请先完成LOGO抠图并应用';
   if(!selectedProduct)return '请先选择产品';if(!productImage)return '产品图片尚未就绪，请重新选择产品';if(!trace)return '请先上传并整理有效LOGO';
   const p=project.placement,dim=dimensions();
@@ -199,10 +228,11 @@ function syncInputs(){
 }
 function syncStatus(){
   const issue=placementIssue(),confirmed=project.confirmed?.revision===project.revision;
+  if(!productViewPending&&selectedProduct?.viewId)$('productViewSelect').value=selectedProduct.viewId;
   setText('revisionLabel',`V${project.revision}`);
   const status=$('confirmationStatus');status.textContent=confirmed?`已记录确认 · V${project.revision}`:'当前版本待确认';status.classList.toggle('confirmed',confirmed);
   $('downloadPlt').disabled=!confirmed||!!issue;$('downloadSvg').disabled=!confirmed||!!issue;
-  $('openConfirm').disabled=!!issue;$('downloadProof').disabled=logoPending||project.logoNeedsCleanup||!productImage||!trace;
+  $('openConfirm').disabled=!!issue;$('downloadProof').disabled=logoPending||productViewPending||project.logoNeedsCleanup||!productImage||!trace;
   $('logoDropZone').setAttribute('aria-busy',String(logoPending));
   $('clearLogo').disabled=!project.logoData&&!logoPending;
   $('editLogo').disabled=!project.logoData||logoPending;
@@ -232,19 +262,19 @@ function renderStage(){
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height||$('workspaceView').hidden)return;
   const dpr=Math.min(devicePixelRatio||1,2),width=Math.max(1,rect.width),height=Math.max(1,rect.height);
   if(canvas.width!==Math.round(width*dpr)||canvas.height!==Math.round(height*dpr)){canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);}
-  context.setTransform(dpr,0,0,dpr,0,0);context.clearRect(0,0,width,height);context.fillStyle='#eef1f5';context.fillRect(0,0,width,height);
+  context.setTransform(dpr,0,0,dpr,0,0);context.clearRect(0,0,width,height);context.fillStyle='#f5f5f7';context.fillRect(0,0,width,height);
   if(!productImage){scene=null;$('stageEmpty').hidden=false;return;}
   $('stageEmpty').hidden=true;
   const W=productImage.naturalWidth,H=productImage.naturalHeight,scale=Math.min((width-54)/W,(height-54)/H)*zoom,ox=(width-W*scale)/2,oy=(height-H*scale)/2;
   scene={scale,ox,oy,width,height};context.save();context.translate(ox,oy);context.scale(scale,scale);context.drawImage(productImage,0,0,W,H);
   const a=selectedProduct.area,aw=a.width*W,ah=a.height*H,cx=(a.x+a.width/2)*W,cy=(a.y+a.height/2)*H;
-  context.save();context.translate(cx,cy);context.rotate((a.rotationDeg||0)*Math.PI/180);context.strokeStyle=placementIssue()&&trace?'#dc6072':'#9aaac7';context.lineWidth=1.25/scale;context.setLineDash([5/scale,4/scale]);context.strokeRect(-aw/2,-ah/2,aw,ah);context.restore();
-  const g=geometry();if(g){drawLogo(context,g);const cs=corners(g);context.beginPath();cs.forEach((p,i)=>i?context.lineTo(p.x,p.y):context.moveTo(p.x,p.y));context.closePath();context.setLineDash([]);context.strokeStyle='#5365d9';context.lineWidth=1.5/scale;context.stroke();for(const p of cs){context.fillStyle='#fff';context.fillRect(p.x-4/scale,p.y-4/scale,8/scale,8/scale);context.strokeRect(p.x-4/scale,p.y-4/scale,8/scale,8/scale);}const handle=rotationHandle(g),top={x:(cs[0].x+cs[1].x)/2,y:(cs[0].y+cs[1].y)/2};context.beginPath();context.moveTo(top.x,top.y);context.lineTo(handle.x,handle.y);context.stroke();context.beginPath();context.arc(handle.x,handle.y,5/scale,0,Math.PI*2);context.fillStyle='#5365d9';context.fill();}
+  context.save();context.translate(cx,cy);context.rotate((a.rotationDeg||0)*Math.PI/180);context.strokeStyle=!logoPending&&!productViewPending&&placementIssue()&&trace?'#dc6072':'#a09b96';context.lineWidth=1.25/scale;context.setLineDash([5/scale,4/scale]);context.strokeRect(-aw/2,-ah/2,aw,ah);context.restore();
+  const g=geometry();if(g){drawLogo(context,g);const cs=corners(g);context.beginPath();cs.forEach((p,i)=>i?context.lineTo(p.x,p.y):context.moveTo(p.x,p.y));context.closePath();context.setLineDash([]);context.strokeStyle='#b94b15';context.lineWidth=1.5/scale;context.stroke();for(const p of cs){context.fillStyle='#fff';context.fillRect(p.x-4/scale,p.y-4/scale,8/scale,8/scale);context.strokeRect(p.x-4/scale,p.y-4/scale,8/scale,8/scale);}const handle=rotationHandle(g),top={x:(cs[0].x+cs[1].x)/2,y:(cs[0].y+cs[1].y)/2};context.beginPath();context.moveTo(top.x,top.y);context.lineTo(handle.x,handle.y);context.stroke();context.beginPath();context.arc(handle.x,handle.y,5/scale,0,Math.PI*2);context.fillStyle='#b94b15';context.fill();}
   context.restore();
 }
 function scenePoint(event){const r=canvas.getBoundingClientRect();return {x:(event.clientX-r.left-scene.ox)/scene.scale,y:(event.clientY-r.top-scene.oy)/scene.scale};}
 canvas.addEventListener('pointerdown',event=>{
-  if(!scene||!trace||logoPending)return;const p=scenePoint(event);let g=geometry();if(!g)return;const cs=corners(g),handle=cs.findIndex(h=>Math.hypot(h.x-p.x,h.y-p.y)<13/scene.scale),rh=rotationHandle(g),rotate=Math.hypot(rh.x-p.x,rh.y-p.y)<12/scene.scale;
+  if(!scene||!trace||logoPending||productViewPending)return;const p=scenePoint(event);let g=geometry();if(!g)return;const cs=corners(g),handle=cs.findIndex(h=>Math.hypot(h.x-p.x,h.y-p.y)<13/scene.scale),rh=rotationHandle(g),rotate=Math.hypot(rh.x-p.x,rh.y-p.y)<12/scene.scale;
   const dx=p.x-g.cx,dy=p.y-g.cy,lx=dx*Math.cos(g.angle)+dy*Math.sin(g.angle),ly=-dx*Math.sin(g.angle)+dy*Math.cos(g.angle);
   let placed=false;
   if(!rotate&&handle<0&&(Math.abs(lx)>g.width/2+8/scene.scale||Math.abs(ly)>g.height/2+8/scene.scale)){
@@ -274,15 +304,15 @@ canvas.addEventListener('pointermove',event=>{
 });
 function endDrag(){if(!drag)return;const changed=drag.moved;drag=null;if(changed)scheduleSave();syncInputs();syncStatus();renderStage();}
 canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
-canvas.addEventListener('keydown',event=>{if(!trace||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const step=event.shiftKey?1:.1;project.placement.x+=event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0;project.placement.y+=event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0;edited('LOGO位置已调整');syncInputs();renderStage();});
+canvas.addEventListener('keydown',event=>{if(!trace||productViewPending||logoPending||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const step=event.shiftKey?1:.1;project.placement.x+=event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0;project.placement.y+=event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0;edited('LOGO位置已调整');syncInputs();renderStage();});
 
 async function proofBlob(){
-  if(logoPending||project.logoNeedsCleanup||!productImage||!trace)throw new Error('请先选择产品并完成LOGO抠图');
+  if(logoPending||productViewPending||project.logoNeedsCleanup||!productImage||!trace)throw new Error('请先选择产品并完成LOGO抠图');
   const W=Math.max(1200,productImage.naturalWidth),scale=W/productImage.naturalWidth,H=Math.round(productImage.naturalHeight*scale);
   const c=document.createElement('canvas');c.width=W;c.height=H+198;const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
   ctx.fillStyle='#23364a';ctx.font='bold 24px system-ui,sans-serif';ctx.fillText(`定制效果确认稿  ${project.orderNo}  V${project.revision}`,30,42);
   ctx.save();ctx.translate(0,66);ctx.scale(scale,scale);ctx.drawImage(productImage,0,0);drawLogo(ctx,geometry());ctx.restore();
-  ctx.fillStyle='#526174';ctx.font='18px system-ui,sans-serif';ctx.fillText(`${selectedProduct.name}  |  LOGO ${round(project.placement.widthMm)} × ${round(project.placement.heightMm)} mm  |  旋转 ${round(project.placement.rotation)}°`,30,H+103);
+  ctx.fillStyle='#526174';ctx.font='18px system-ui,sans-serif';ctx.fillText(`${selectedProduct.name}${selectedProduct.viewLabel?' · '+selectedProduct.viewLabel:''}  |  LOGO ${round(project.placement.widthMm)} × ${round(project.placement.heightMm)} mm  |  旋转 ${round(project.placement.rotation)}°`,30,H+103);
   ctx.font='16px system-ui,sans-serif';ctx.fillText(`${selectedProduct.placementLabel||'自定义参考区'}  |  参考偏移 X ${round(project.placement.x)} mm，Y ${round(project.placement.y)} mm（参考区中心为0）`,30,H+134);
   ctx.fillText(`客户：${project.customerName||'未填写'}  ·  效果颜色仅供预览；位置与工艺以确认要求为准`,30,H+166);
   return new Promise(resolve=>c.toBlob(resolve,'image/png'));
@@ -308,6 +338,7 @@ function exportPlt(){
 async function exportProject(){
   await saveProject();const packet=clone(project);
   if(selectedProduct&&productImage){const c=document.createElement('canvas');c.width=productImage.naturalWidth;c.height=productImage.naturalHeight;c.getContext('2d').drawImage(productImage,0,0);packet.portableTemplate={...clone(selectedProduct),image:c.toDataURL('image/jpeg',.92)};}
+  if(packet.templateSnapshot)delete packet.templateSnapshot.views;if(packet.portableTemplate){delete packet.portableTemplate.views;packet.portableTemplate.exportScope='current-view';}
   download(JSON.stringify(packet,null,2),filename('项目.json'),'application/json');
 }
 async function importProject(file){
@@ -315,7 +346,7 @@ async function importProject(file){
   const value=JSON.parse(await file.text());validateProject(value);
   // Import creates a new local record. A carried confirmation remains a historical
   // note; the receiving operator records confirmation again for this copy.
-  if(value.portableTemplate){validateTemplate(value.portableTemplate);const template={...value.portableTemplate,id:'custom-'+uid()};customProducts.unshift(template);await db('put','templates',template);value.productId=template.id;delete value.portableTemplate;}
+  if(value.portableTemplate){validateTemplate(value.portableTemplate);value.templateSnapshot={...value.portableTemplate,id:value.productId||value.portableTemplate.id||'imported-'+uid()};value.productId=value.templateSnapshot.id;delete value.portableTemplate;}
   value.id=uid();value.importedAt=now();value.confirmed=null;
   await restoreProject(value);await saveProject();renderCategories();renderProductGrid();toast('项目已导入，请核对并重新记录确认');
 }
@@ -329,15 +360,16 @@ function validateProject(value){
 }
 async function restoreProject(value){
   clearTimeout(traceTimer);logoEditor?.close();
-  loading=true;logoPending=false;traceGeneration++;logoUploadGeneration++;productGeneration++;trace=null;project=clone(value);selectedProduct=null;productImage=null;logoImage=null;
+  loading=true;logoPending=false;productViewPending=false;traceGeneration++;logoUploadGeneration++;productGeneration++;trace=null;project=clone(value);selectedProduct=null;productImage=null;logoImage=null;
   try {
     const snapshot=project.templateSnapshot?.id===project.productId?project.templateSnapshot:null;
     if(snapshot)validateTemplate(snapshot);
     if(project.confirmed&&!snapshot){project.confirmed=null;project.revision++;}
-    let p=snapshot||availableProducts().find(p=>p.id===project.productId);
+    let p=snapshot||[...products,...customProducts].find(p=>p.id===project.productId);
     if(!p&&project.productId){project.confirmed=null;project.revision++;toast('原产品模板不可用，请重新选择并确认。','error');}
-    p=p||availableProducts()[0];
-    if(p)await selectProduct(p.id,{restore:true,productOverride:snapshot});
+    if(!project.productId)p=products[0]||availableProducts()[0];
+    if(p)await selectProduct(p.id,{restore:true,productOverride:snapshot||productView(p,project.productViewId)});
+    else{setText('selectedProductName','请选择当前目录中的产品');setText('printAreaInfo','历史产品照片不可用，请重新选择并核对。');setText('stageCaption','等待选择产品');renderProductViews();}
     $('logoPreview').hidden=!project.logoData;if(project.logoData)$('logoPreview').src=project.logoData;
     setText('logoFileName',project.logoName||'');syncInputs();syncStatus();renderStage();
   }finally{loading=false;}
@@ -346,9 +378,9 @@ async function restoreProject(value){
 
 async function renderDrafts(){
   const list=(await db('getAll','projects')).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
-  $('draftsList').replaceChildren(...list.map(d=>{const card=document.createElement('article');card.className='draft-card';const p=availableProducts().find(p=>p.id===d.productId);
+  $('draftsList').replaceChildren(...list.map(d=>{const card=document.createElement('article');card.className='draft-card';const p=d.templateSnapshot||[...products,...customProducts].find(p=>p.id===d.productId);
     card.innerHTML=`<div><h3>${escape(d.orderNo||'未命名订单')}</h3><p>${escape(d.customerName||'未填写客户')} · ${escape(p?.name||'未选产品')}</p><p class="muted">V${d.revision} · ${d.confirmed?'已记录确认':'待确认'} · ${escape(readableDate(d.updatedAt))}</p></div><div class="card-actions"><button class="btn btn-secondary" data-open>继续编辑</button><button class="btn btn-quiet" data-delete>删除</button></div>`;
-    card.querySelector('[data-open]').onclick=async()=>{await saveProject();await restoreProject(d);switchView('workspace');toast('已打开本机草稿');};
+    card.querySelector('[data-open]').onclick=async()=>{await saveProject();await restoreProject(d);await saveProject();switchView('workspace');toast('已打开本机草稿');};
     card.querySelector('[data-delete]').onclick=async()=>{if(!window.confirm('删除这份本机草稿？已导出的文件不受影响。'))return;await db('delete','projects',d.id);await renderDrafts();};return card;}));
   if($('draftEmpty'))$('draftEmpty').hidden=list.length>0;
 }
@@ -377,14 +409,14 @@ function mountTemplateEditor(){
 function templateTransform(){const c=$('templateCanvas'),w=templateImage?.naturalWidth||900,h=templateImage?.naturalHeight||650,scale=Math.min((c.width-32)/w,(c.height-32)/h);return {scale,x:(c.width-w*scale)/2,y:(c.height-h*scale)/2,w,h};}
 function templatePoint(e){const c=$('templateCanvas'),r=c.getBoundingClientRect(),t=templateTransform();return {x:((e.clientX-r.left)*c.width/r.width-t.x)/t.scale/t.w,y:((e.clientY-r.top)*c.height/r.height-t.y)/t.scale/t.h};}
 function drawTemplateCanvas(){
-  const c=$('templateCanvas'),ctx=c.getContext('2d');ctx.fillStyle='#eef1f5';ctx.fillRect(0,0,c.width,c.height);if(!templateImage)return;
+  const c=$('templateCanvas'),ctx=c.getContext('2d');ctx.fillStyle='#f5f5f7';ctx.fillRect(0,0,c.width,c.height);if(!templateImage)return;
   const t=templateTransform(),a=templateState.area;ctx.drawImage(templateImage,t.x,t.y,t.w*t.scale,t.h*t.scale);
-  ctx.save();ctx.translate(t.x+(a.x+a.width/2)*t.w*t.scale,t.y+(a.y+a.height/2)*t.h*t.scale);ctx.rotate((a.rotationDeg||0)*Math.PI/180);ctx.fillStyle='rgba(83,101,217,.16)';ctx.strokeStyle='#5365d9';ctx.lineWidth=3;ctx.fillRect(-a.width*t.w*t.scale/2,-a.height*t.h*t.scale/2,a.width*t.w*t.scale,a.height*t.h*t.scale);ctx.strokeRect(-a.width*t.w*t.scale/2,-a.height*t.h*t.scale/2,a.width*t.w*t.scale,a.height*t.h*t.scale);ctx.restore();
+  ctx.save();ctx.translate(t.x+(a.x+a.width/2)*t.w*t.scale,t.y+(a.y+a.height/2)*t.h*t.scale);ctx.rotate((a.rotationDeg||0)*Math.PI/180);ctx.fillStyle='rgba(185,75,21,.12)';ctx.strokeStyle='#b94b15';ctx.lineWidth=3;ctx.fillRect(-a.width*t.w*t.scale/2,-a.height*t.h*t.scale/2,a.width*t.w*t.scale,a.height*t.h*t.scale);ctx.strokeRect(-a.width*t.w*t.scale/2,-a.height*t.h*t.scale/2,a.width*t.w*t.scale,a.height*t.h*t.scale);ctx.restore();
   setText('templateSelectionHint','拖动可重新框选印区；倾角用于贴合产品照片。');
 }
 async function openTemplateEditor(existing){
   templateState=existing?clone(existing):{id:'custom-'+uid(),name:'',category:'自定义',image:'',area:{x:.3,y:.25,width:.4,height:.2,rotationDeg:0},maxWidthMm:60,maxHeightMm:20,calibrated:false,placementLabel:'自定义印区'};
-  if(existing&&!existing.id.startsWith('custom-'))templateState.id='custom-'+uid();
+  if(existing&&!existing.id.startsWith('custom-')){templateState.id='custom-'+uid();delete templateState.views;templateState.viewId=null;templateState.viewLabel='';}
   templateImage=templateState.image?await loadImage(templateState.image):null;
   for(const [id,v]of Object.entries({templateName:templateState.name,templateCategory:templateState.category,templateWidth:templateState.maxWidthMm,templateHeight:templateState.maxHeightMm,templateAngle:templateState.area.rotationDeg||0,templatePlacement:templateState.placementLabel}))$(id).value=v;
   $('templateCalibrated').checked=!!templateState.calibrated;$('templateImageInput').value='';$('templateDialog').showModal();drawTemplateCanvas();
@@ -398,7 +430,7 @@ function validateTemplate(t){
 async function saveTemplate(){
   if(!templateImage||!templateState?.image)throw new Error('请先上传产品图片');const name=$('templateName').value.trim();if(!name)throw new Error('请填写产品名称');
   const c=document.createElement('canvas');c.width=templateImage.naturalWidth;c.height=templateImage.naturalHeight;c.getContext('2d').drawImage(templateImage,0,0);
-  const value={...templateState,image:c.toDataURL('image/jpeg',.94),name,category:$('templateCategory').value.trim()||'自定义',maxWidthMm:number($('templateWidth').value),maxHeightMm:number($('templateHeight').value),calibrated:$('templateCalibrated').checked,placementLabel:$('templatePlacement').value.trim()||'自定义印区',notes:'自定义产品模板',imageWidth:c.width,imageHeight:c.height,updatedAt:now()};
+  const value={...templateState,catalogVersion,thumbnail:null,image:c.toDataURL('image/jpeg',.94),name,category:$('templateCategory').value.trim()||'自定义',maxWidthMm:number($('templateWidth').value),maxHeightMm:number($('templateHeight').value),calibrated:$('templateCalibrated').checked,placementLabel:$('templatePlacement').value.trim()||'自定义印区',notes:'自定义产品模板',imageWidth:c.width,imageHeight:c.height,updatedAt:now()};
   value.defaultWidthMm=Math.min(value.maxWidthMm*.7,50);validateTemplate(value);await db('put','templates',value);customProducts=customProducts.filter(p=>p.id!==value.id);customProducts.unshift(value);
   $('templateDialog').close();renderCategories();renderTemplates();renderProductGrid();await selectProduct(value.id);toast('产品模板已保存，可在工作台选择使用');
 }
@@ -408,6 +440,7 @@ function renderTemplates(){
 }
 
 function bindControls(){
+  $('uploadLogoHeader').onclick=()=>$('logoInput').click();
   $('logoInput').onchange=e=>uploadLogo(e.target.files[0]).catch(errorToast);
   $('editLogo').onclick=()=>openLogoCleanup().catch(errorToast);
   document.addEventListener('paste',pasteLogo);
@@ -415,6 +448,7 @@ function bindControls(){
   $('clearLogo').onclick=()=>{clearTimeout(traceTimer);logoEditor.close();logoUploadGeneration++;logoPending=false;project.logoData=null;project.logoOriginalData=null;project.logoEdit=null;project.logoNeedsCleanup=false;project.logoName='';traceGeneration++;trace=null;logoImage=null;$('logoPreview').hidden=true;$('logoInput').value='';setText('logoFileName','');setText('traceStatus','上传清晰LOGO后生成轮廓');edited('LOGO已移除');renderStage();};
   for(const id of ['traceThreshold','traceInvert','traceSpeckle'])$(id).addEventListener('input',()=>{project.traceOptions={threshold:clamp(number($('traceThreshold').value,200),1,254),invert:$('traceInvert').checked,speckle:clamp(number($('traceSpeckle').value,0),0,200),maxSize:2400};setText('thresholdValue',String(project.traceOptions.threshold));edited('轮廓参数已调整');clearTimeout(traceTimer);traceTimer=setTimeout(runTrace,250);});
   $('productSearch').oninput=renderProductGrid;$('productCategory').onchange=renderProductGrid;
+  $('productViewSelect').onchange=e=>selectProductView(e.target.value).catch(errorToast);
   for(const [id,key]of [['logoWidth','widthMm'],['logoHeight','heightMm'],['posX','x'],['posY','y'],['logoRotation','rotation']])$(id).addEventListener('change',()=>{
     let n=number($(id).value,project.placement[key]);if(key==='widthMm'||key==='heightMm')n=clamp(n,.1,1000);if(key==='rotation')n=clamp(n,-180,180);project.placement[key]=n;
     if(trace&&project.placement.lockRatio){const r=trace.bounds.height/trace.bounds.width;if(key==='widthMm')project.placement.heightMm=n*r;if(key==='heightMm')project.placement.widthMm=n/r;}
@@ -426,7 +460,7 @@ function bindControls(){
   $('fitLogo').onclick=()=>fitLogo();$('centerLogo').onclick=()=>{project.placement.x=0;project.placement.y=0;edited('已居中');syncInputs();renderStage();};
   $('resetPlacement').onclick=()=>fitLogo();$('zoomIn').onclick=()=>{zoom=clamp(zoom+.2,.5,3);renderStage();};$('zoomOut').onclick=()=>{zoom=clamp(zoom-.2,.5,3);renderStage();};
   for(const [id,key]of [['customerName','customerName'],['orderNo','orderNo'],['orderNote','note']])$(id).onchange=()=>{project[key]=$(id).value.trim();edited('订单信息已修改');syncInputs();};
-  $('saveDraft').onclick=()=>saveProject(true);$('newProject').onclick=async()=>{await saveProject();await restoreProject(blankProject());if(availableProducts()[0])await selectProduct(availableProducts()[0].id);switchView('workspace');toast('已新建订单，之前的草稿保留在本机');};
+  $('saveDraft').onclick=()=>saveProject(true);$('newProject').onclick=async()=>{await saveProject();await restoreProject(blankProject());await saveProject();switchView('workspace');toast('已新建订单，可按货号选择本批商品');};
   $('exportProject').onclick=()=>exportProject().catch(errorToast);$('importProjectInput').onchange=e=>importProject(e.target.files[0]).catch(errorToast);
   $('downloadProof').onclick=()=>proofBlob().then(blob=>download(blob,filename('效果确认.png'))).catch(errorToast);
   $('openConfirm').onclick=openConfirmation;$('confirmCancel').onclick=()=>$('confirmDialog').close();$('confirmSubmit').onclick=e=>{e.preventDefault();submitConfirmation().catch(errorToast);};
@@ -444,11 +478,14 @@ async function init(){
   const saveStatus=document.createElement('span');saveStatus.id='draftSaveStatus';saveStatus.className='muted';$('saveDraft').before(saveStatus);
   const positionHint=document.createElement('p');positionHint.className='muted';positionHint.textContent='以参考区中心为0，向右、向下为正。自由摆放可移出虚线框；照片落点请按实物核对。';$('centerLogo').parentElement.after(positionHint);
   bindControls();mountTemplateEditor();
-  products=await fetch('./products.json').then(r=>{if(!r.ok)throw new Error('产品模板加载失败');return r.json();});
+  products=await fetch('./products.json?v=20261130-products',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('产品模板加载失败');return r.json();});
+  catalogVersion=products[0]?.catalogVersion||'legacy-v1';
   try{customProducts=await db('getAll','templates');}catch{toast('浏览器存储不可用，请及时导出项目文件。','error');}
-  renderCategories();renderProductGrid();let last;
-  try{const setting=await db('get','settings','lastProject');if(setting?.value)last=await db('get','projects',setting.value);}catch{}
-  await restoreProject(last||project);syncInputs();syncStatus();switchView('workspace');
+  renderCategories();renderProductGrid();let last,previousCatalog;
+  try{const setting=await db('get','settings','lastProject');if(setting?.value)last=await db('get','projects',setting.value);previousCatalog=(await db('get','settings','catalogVersion'))?.value;}catch{}
+  const changed=previousCatalog!==catalogVersion;
+  await restoreProject(changed?blankProject():last||project);syncInputs();syncStatus();switchView('workspace');
+  await saveProject();if(changed){try{await db('put','settings',{id:'catalogVersion',value:catalogVersion});}catch{}toast(`产品目录已更新：${products.length}款，支持按货号查找`);}
   setText('appReady','已就绪');
 }
 init().catch(error=>{errorToast(error);setText('traceStatus','初始化失败，请刷新页面重试');});

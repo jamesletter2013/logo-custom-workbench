@@ -25,9 +25,9 @@ export function createLogoEditor({loadImage,onApply,onError}){
     if(!state||!pixels)return;
     const ctx=source.getContext('2d');source.width=pixels.width;source.height=pixels.height;ctx.drawImage(image,0,0);
     const c=state.settings.crop,line=Math.max(1,pixels.width/650);ctx.fillStyle='#14213d66';ctx.fillRect(0,0,source.width,c.y);ctx.fillRect(0,c.y+c.height,source.width,source.height-c.y-c.height);ctx.fillRect(0,c.y,c.x,c.height);ctx.fillRect(c.x+c.width,c.y,source.width-c.x-c.width,c.height);
-    ctx.strokeStyle='#5a62e7';ctx.lineWidth=line*2;ctx.strokeRect(c.x,c.y,c.width,c.height);
+    ctx.strokeStyle='#b94b15';ctx.lineWidth=line*2;ctx.strokeRect(c.x,c.y,c.width,c.height);
     for(const e of state.settings.eraseRects){ctx.fillStyle='#e85d6255';ctx.fillRect(e.x,e.y,e.width,e.height);ctx.strokeStyle='#d73d4e';ctx.lineWidth=line;ctx.strokeRect(e.x,e.y,e.width,e.height);}
-    if(gesture){const r=rectangle(gesture.start,gesture.end);ctx.strokeStyle=tool==='erase'?'#d73d4e':'#5a62e7';ctx.lineWidth=line*2;ctx.strokeRect(r.x,r.y,r.width,r.height);}
+    if(gesture){const r=rectangle(gesture.start,gesture.end);ctx.strokeStyle=tool==='erase'?'#d73d4e':'#b94b15';ctx.lineWidth=line*2;ctx.strokeRect(r.x,r.y,r.width,r.height);}
   }
   function refresh(){
     if(!state||!pixels)return;sync();draw();
