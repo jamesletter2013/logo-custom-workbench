@@ -1,4 +1,5 @@
 import {traceRaster,toHPGL,toSVG} from './trace-core.js';
+import {createLogoEditor} from './logo-editor.js';
 
 const $ = id => document.getElementById(id);
 const clone = value => structuredClone(value);
@@ -10,10 +11,11 @@ const escape = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt
 const now = () => new Date().toISOString();
 const readableDate = s => new Date(s).toLocaleString('zh-CN',{hour12:false});
 const moneylessOrder = () => 'DZ-'+new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).replaceAll('-','')+'-'+Math.random().toString(36).slice(2,6).toUpperCase();
-const blankProject = () => ({schema:'logo-workbench/1',id:uid(),orderNo:moneylessOrder(),customerName:'',note:'',productId:null,logoData:null,logoName:'',traceOptions:{threshold:200,invert:false,speckle:0,maxSize:2400},placement:{widthMm:40,heightMm:10,x:0,y:0,rotation:0,color:'#7b7b7b',opacity:.8,lockRatio:true},revision:1,confirmed:null,createdAt:now(),updatedAt:now()});
+const blankProject = () => ({schema:'logo-workbench/1',id:uid(),orderNo:moneylessOrder(),customerName:'',note:'',productId:null,logoData:null,logoName:'',traceOptions:{threshold:200,invert:false,speckle:0,maxSize:2400},placement:{widthMm:40,heightMm:10,x:0,y:0,rotation:0,color:'#7b7b7b',opacity:.8,lockRatio:true,freePosition:true},revision:1,confirmed:null,createdAt:now(),updatedAt:now()});
 let project=blankProject(), products=[], customProducts=[], selectedProduct=null, productImage=null, logoImage=null, trace=null;
 let zoom=1, scene=null, drag=null, traceGeneration=0, logoUploadGeneration=0, productGeneration=0, saveTimer=null, traceTimer=null, loading=false, logoPending=false, storageErrorShown=false;
 const imageCache=new Map();
+let logoEditor;
 const canvas=$('stageCanvas');
 const context=canvas.getContext('2d');
 const requestMap=new Map();let traceId=0, worker;
@@ -74,6 +76,7 @@ async function imageDataUrl(file,maxEdge=2400){
 }
 async function runTrace({preserveSize=false}={}){
   const gen=++traceGeneration;trace=null;syncStatus();renderStage();
+  if(project.logoNeedsCleanup){setText('traceStatus','请先完成LOGO抠图并应用');return;}
   if(!project.logoData){setText('traceStatus','上传清晰LOGO后生成轮廓');return;}
   setText('traceStatus','正在整理轮廓…');
   try {
@@ -92,14 +95,29 @@ async function runTrace({preserveSize=false}={}){
 }
 async function uploadLogo(file){
   if(!file)return;
+  clearTimeout(traceTimer);logoEditor?.close();
   const generation=++logoUploadGeneration,projectId=project.id;
   logoPending=true;syncStatus();
   try {
-    const data=await imageDataUrl(file);if(generation!==logoUploadGeneration||project.id!==projectId)return;project.logoData=data;project.logoName=file.name;edited('LOGO已更换');
+    const data=await imageDataUrl(file);if(generation!==logoUploadGeneration||project.id!==projectId)return;
+    traceGeneration++;trace=null;project.logoData=data;project.logoOriginalData=data;project.logoEdit=null;project.logoNeedsCleanup=true;project.logoName=file.name;edited('LOGO已更换');
     $('logoPreview').src=data;$('logoPreview').hidden=false;
-    setText('logoFileName',file.name);await runTrace();
-    if(generation===logoUploadGeneration&&project.id===projectId&&trace)fitLogo(false);
+    setText('logoFileName',file.name);setText('traceStatus','先抠出需要的图标和文字，再放到产品上');renderStage();await openLogoCleanup();
   }finally{if(generation===logoUploadGeneration&&project.id===projectId){logoPending=false;syncStatus();}}
+}
+function openLogoCleanup(){
+  const source=project.logoOriginalData||project.logoData;if(!source)return;
+  return logoEditor.open({source,settings:project.logoEdit,token:{projectId:project.id,generation:logoUploadGeneration}});
+}
+async function applyLogoCleanup({source,settings,token,dataUrl}){
+  if(token.projectId!==project.id||token.generation!==logoUploadGeneration)throw new Error('项目已切换，请重新打开当前LOGO的抠图窗口');
+  const generation=++logoUploadGeneration,projectId=project.id,first=!!project.logoNeedsCleanup;logoPending=true;
+  project.logoOriginalData=source;project.logoEdit=settings;project.logoData=dataUrl;project.logoNeedsCleanup=false;
+  project.traceOptions={...project.traceOptions,invert:false,threshold:200,speckle:0};edited('LOGO抠图已修改');
+  $('logoPreview').src=dataUrl;$('logoPreview').hidden=false;
+  try{await runTrace();if(generation!==logoUploadGeneration||project.id!==projectId)return;if(first&&trace)fitLogo(false);}
+  finally{if(generation===logoUploadGeneration&&project.id===projectId){logoPending=false;syncStatus();}}
+  toast('已应用透明背景LOGO，可点击产品任意位置放置或拖动调整');
 }
 function pasteLogo(event){
   if(event.defaultPrevented||loading||$('workspaceView').hidden||document.querySelector('dialog[open]'))return;
@@ -162,10 +180,12 @@ function dimensions(){
 }
 function placementIssue(){
   if(logoPending)return '正在读取LOGO，请稍候';
+  if(project.logoNeedsCleanup)return '请先完成LOGO抠图并应用';
   if(!selectedProduct)return '请先选择产品';if(!productImage)return '产品图片尚未就绪，请重新选择产品';if(!trace)return '请先上传并整理有效LOGO';
   const p=project.placement,dim=dimensions();
   if(!(p.widthMm>0&&p.heightMm>0))return '请输入有效的LOGO宽高';
-  if(dim.width/2+Math.abs(p.x)>selectedProduct.maxWidthMm/2+.015||dim.height/2+Math.abs(p.y)>selectedProduct.maxHeightMm/2+.015)return 'LOGO超出参考印区，请缩小或调整位置';
+  if(p.freePosition!==false){const g=geometry();if(g&&corners(g).some(c=>c.x<0||c.y<0||c.x>g.W||c.y>g.H))return 'LOGO超出产品照片，请移回图片内';}
+  else if(dim.width/2+Math.abs(p.x)>selectedProduct.maxWidthMm/2+.015||dim.height/2+Math.abs(p.y)>selectedProduct.maxHeightMm/2+.015)return 'LOGO超出参考印区，请缩小或调整位置';
   return '';
 }
 function syncInputs(){
@@ -173,6 +193,7 @@ function syncInputs(){
   const values={logoWidth:round(s.widthMm),logoHeight:round(s.heightMm),posX:round(s.x),posY:round(s.y),logoRotation:round(s.rotation),logoColor:s.color,logoOpacity:Math.round(s.opacity*100),traceThreshold:project.traceOptions.threshold,traceSpeckle:project.traceOptions.speckle,customerName:project.customerName,orderNo:project.orderNo,orderNote:project.note};
   for(const [id,value]of Object.entries(values))if($(id))$(id).value=value;
   $('lockRatio').checked=s.lockRatio;$('traceInvert').checked=project.traceOptions.invert;
+  $('freePosition').checked=s.freePosition!==false;
   setText('opacityValue',Math.round(s.opacity*100)+'%');setText('thresholdValue',String(project.traceOptions.threshold));
   setText('projectTitle',project.orderNo||'未命名订单');
 }
@@ -181,9 +202,10 @@ function syncStatus(){
   setText('revisionLabel',`V${project.revision}`);
   const status=$('confirmationStatus');status.textContent=confirmed?`已记录确认 · V${project.revision}`:'当前版本待确认';status.classList.toggle('confirmed',confirmed);
   $('downloadPlt').disabled=!confirmed||!!issue;$('downloadSvg').disabled=!confirmed||!!issue;
-  $('openConfirm').disabled=!!issue;$('downloadProof').disabled=logoPending||!productImage||!trace;
+  $('openConfirm').disabled=!!issue;$('downloadProof').disabled=logoPending||project.logoNeedsCleanup||!productImage||!trace;
   $('logoDropZone').setAttribute('aria-busy',String(logoPending));
   $('clearLogo').disabled=!project.logoData&&!logoPending;
+  $('editLogo').disabled=!project.logoData||logoPending;
   if($('placementWarning')){$('placementWarning').textContent=issue||'';$('placementWarning').hidden=!issue||!trace;}
   if($('confirmedDetails'))$('confirmedDetails').textContent=confirmed?`${project.confirmed.person} · ${readableDate(project.confirmed.at)}`:'调整内容后，需要重新确认当前版本。';
   setText('logoSizeSummary',trace?`${round(project.placement.widthMm)} × ${round(project.placement.heightMm)} mm`:'尚未上传LOGO');
@@ -205,6 +227,7 @@ function drawLogo(ctx,g){
   for(const ring of trace.rings){if(ring.length<3)continue;ctx.moveTo(...ring[0]);for(let i=1;i<ring.length;i++)ctx.lineTo(...ring[i]);ctx.closePath();}ctx.fill('evenodd');ctx.restore();
 }
 function corners(g){const c=Math.cos(g.angle),s=Math.sin(g.angle);return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>({x:g.cx+a*g.width/2*c-b*g.height/2*s,y:g.cy+a*g.width/2*s+b*g.height/2*c}));}
+function rotationHandle(g){const distance=g.height/2+28/scene.scale;return {x:g.cx+Math.sin(g.angle)*distance,y:g.cy-Math.cos(g.angle)*distance};}
 function renderStage(){
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height||$('workspaceView').hidden)return;
   const dpr=Math.min(devicePixelRatio||1,2),width=Math.max(1,rect.width),height=Math.max(1,rect.height);
@@ -216,23 +239,31 @@ function renderStage(){
   scene={scale,ox,oy,width,height};context.save();context.translate(ox,oy);context.scale(scale,scale);context.drawImage(productImage,0,0,W,H);
   const a=selectedProduct.area,aw=a.width*W,ah=a.height*H,cx=(a.x+a.width/2)*W,cy=(a.y+a.height/2)*H;
   context.save();context.translate(cx,cy);context.rotate((a.rotationDeg||0)*Math.PI/180);context.strokeStyle=placementIssue()&&trace?'#dc6072':'#9aaac7';context.lineWidth=1.25/scale;context.setLineDash([5/scale,4/scale]);context.strokeRect(-aw/2,-ah/2,aw,ah);context.restore();
-  const g=geometry();if(g){drawLogo(context,g);const cs=corners(g);context.beginPath();cs.forEach((p,i)=>i?context.lineTo(p.x,p.y):context.moveTo(p.x,p.y));context.closePath();context.setLineDash([]);context.strokeStyle='#5365d9';context.lineWidth=1.5/scale;context.stroke();for(const p of cs){context.fillStyle='#fff';context.fillRect(p.x-4/scale,p.y-4/scale,8/scale,8/scale);context.strokeRect(p.x-4/scale,p.y-4/scale,8/scale,8/scale);}}
+  const g=geometry();if(g){drawLogo(context,g);const cs=corners(g);context.beginPath();cs.forEach((p,i)=>i?context.lineTo(p.x,p.y):context.moveTo(p.x,p.y));context.closePath();context.setLineDash([]);context.strokeStyle='#5365d9';context.lineWidth=1.5/scale;context.stroke();for(const p of cs){context.fillStyle='#fff';context.fillRect(p.x-4/scale,p.y-4/scale,8/scale,8/scale);context.strokeRect(p.x-4/scale,p.y-4/scale,8/scale,8/scale);}const handle=rotationHandle(g),top={x:(cs[0].x+cs[1].x)/2,y:(cs[0].y+cs[1].y)/2};context.beginPath();context.moveTo(top.x,top.y);context.lineTo(handle.x,handle.y);context.stroke();context.beginPath();context.arc(handle.x,handle.y,5/scale,0,Math.PI*2);context.fillStyle='#5365d9';context.fill();}
   context.restore();
 }
 function scenePoint(event){const r=canvas.getBoundingClientRect();return {x:(event.clientX-r.left-scene.ox)/scene.scale,y:(event.clientY-r.top-scene.oy)/scene.scale};}
 canvas.addEventListener('pointerdown',event=>{
-  if(!scene||!trace)return;const p=scenePoint(event),g=geometry();if(!g)return;const cs=corners(g),handle=cs.findIndex(h=>Math.hypot(h.x-p.x,h.y-p.y)<13/scene.scale);
+  if(!scene||!trace||logoPending)return;const p=scenePoint(event);let g=geometry();if(!g)return;const cs=corners(g),handle=cs.findIndex(h=>Math.hypot(h.x-p.x,h.y-p.y)<13/scene.scale),rh=rotationHandle(g),rotate=Math.hypot(rh.x-p.x,rh.y-p.y)<12/scene.scale;
   const dx=p.x-g.cx,dy=p.y-g.cy,lx=dx*Math.cos(g.angle)+dy*Math.sin(g.angle),ly=-dx*Math.sin(g.angle)+dy*Math.cos(g.angle);
-  if(handle<0&&(Math.abs(lx)>g.width/2+8/scene.scale||Math.abs(ly)>g.height/2+8/scene.scale))return;
-  drag={mode:handle>=0?'resize':'move',start:p,placement:clone(project.placement),g,moved:false};canvas.setPointerCapture(event.pointerId);event.preventDefault();
+  let placed=false;
+  if(!rotate&&handle<0&&(Math.abs(lx)>g.width/2+8/scene.scale||Math.abs(ly)>g.height/2+8/scene.scale)){
+    if(project.placement.freePosition===false||p.x<0||p.y<0||p.x>g.W||p.y>g.H)return;
+    const dx=p.x-g.cx,dy=p.y-g.cy,a=g.area;project.placement.x+=(dx*Math.cos(a.angle)+dy*Math.sin(a.angle))/a.width*selectedProduct.maxWidthMm;project.placement.y+=(-dx*Math.sin(a.angle)+dy*Math.cos(a.angle))/a.height*selectedProduct.maxHeightMm;g=geometry();placed=true;
+  }
+  drag={mode:rotate?'rotate':handle>=0?'resize':'move',start:p,startAngle:Math.atan2(p.y-g.cy,p.x-g.cx),placement:clone(project.placement),g,moved:placed,edited:placed};canvas.focus();canvas.setPointerCapture(event.pointerId);event.preventDefault();if(placed){edited('LOGO位置已调整');syncInputs();renderStage();}
 });
 canvas.addEventListener('pointermove',event=>{
-  if(!drag||!scene)return;const p=scenePoint(event),s=project.placement,g=drag.g,a=g.area;drag.moved=true;
+  if(!drag||!scene)return;const p=scenePoint(event),s=project.placement,g=drag.g,a=g.area;
+  if(Math.hypot(p.x-drag.start.x,p.y-drag.start.y)<.25/scene.scale)return;
+  drag.moved=true;if(!drag.edited){drag.edited=true;edited('LOGO位置、大小或旋转已调整');}
   if(drag.mode==='move'){
     const dx=p.x-drag.start.x,dy=p.y-drag.start.y;
     s.x=drag.placement.x+(dx*Math.cos(a.angle)+dy*Math.sin(a.angle))/a.width*selectedProduct.maxWidthMm;
     s.y=drag.placement.y+(-dx*Math.sin(a.angle)+dy*Math.cos(a.angle))/a.height*selectedProduct.maxHeightMm;
-    const d=dimensions();s.x=clamp(s.x,-Math.max(0,(selectedProduct.maxWidthMm-d.width)/2),Math.max(0,(selectedProduct.maxWidthMm-d.width)/2));s.y=clamp(s.y,-Math.max(0,(selectedProduct.maxHeightMm-d.height)/2),Math.max(0,(selectedProduct.maxHeightMm-d.height)/2));
+    if(s.freePosition===false){const d=dimensions();s.x=clamp(s.x,-Math.max(0,(selectedProduct.maxWidthMm-d.width)/2),Math.max(0,(selectedProduct.maxWidthMm-d.width)/2));s.y=clamp(s.y,-Math.max(0,(selectedProduct.maxHeightMm-d.height)/2),Math.max(0,(selectedProduct.maxHeightMm-d.height)/2));}
+  }else if(drag.mode==='rotate'){
+    const degrees=drag.placement.rotation+(Math.atan2(p.y-g.cy,p.x-g.cx)-drag.startAngle)*180/Math.PI;s.rotation=((degrees+540)%360)-180;
   }else{
     const dx=p.x-g.cx,dy=p.y-g.cy,lx=dx*Math.cos(g.angle)+dy*Math.sin(g.angle),ly=-dx*Math.sin(g.angle)+dy*Math.cos(g.angle);
     const fx=Math.abs(lx)*2/g.width,fy=Math.abs(ly)*2/g.height;
@@ -241,17 +272,18 @@ canvas.addEventListener('pointermove',event=>{
   }
   syncInputs();syncStatus();renderStage();
 });
-function endDrag(){if(!drag)return;const changed=drag.moved;drag=null;if(changed)edited('排版位置或大小已调整');syncInputs();syncStatus();}
+function endDrag(){if(!drag)return;const changed=drag.moved;drag=null;if(changed)scheduleSave();syncInputs();syncStatus();renderStage();}
 canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
+canvas.addEventListener('keydown',event=>{if(!trace||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const step=event.shiftKey?1:.1;project.placement.x+=event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0;project.placement.y+=event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0;edited('LOGO位置已调整');syncInputs();renderStage();});
 
 async function proofBlob(){
-  if(!productImage||!trace)throw new Error('请先选择产品并上传LOGO');
+  if(logoPending||project.logoNeedsCleanup||!productImage||!trace)throw new Error('请先选择产品并完成LOGO抠图');
   const W=Math.max(1200,productImage.naturalWidth),scale=W/productImage.naturalWidth,H=Math.round(productImage.naturalHeight*scale);
   const c=document.createElement('canvas');c.width=W;c.height=H+198;const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
   ctx.fillStyle='#23364a';ctx.font='bold 24px system-ui,sans-serif';ctx.fillText(`定制效果确认稿  ${project.orderNo}  V${project.revision}`,30,42);
   ctx.save();ctx.translate(0,66);ctx.scale(scale,scale);ctx.drawImage(productImage,0,0);drawLogo(ctx,geometry());ctx.restore();
   ctx.fillStyle='#526174';ctx.font='18px system-ui,sans-serif';ctx.fillText(`${selectedProduct.name}  |  LOGO ${round(project.placement.widthMm)} × ${round(project.placement.heightMm)} mm  |  旋转 ${round(project.placement.rotation)}°`,30,H+103);
-  ctx.font='16px system-ui,sans-serif';ctx.fillText(`${selectedProduct.placementLabel||'自定义印区'}  |  X ${round(project.placement.x)} mm，Y ${round(project.placement.y)} mm（印区中心为0，向右/向下为正）`,30,H+134);
+  ctx.font='16px system-ui,sans-serif';ctx.fillText(`${selectedProduct.placementLabel||'自定义参考区'}  |  参考偏移 X ${round(project.placement.x)} mm，Y ${round(project.placement.y)} mm（参考区中心为0）`,30,H+134);
   ctx.fillText(`客户：${project.customerName||'未填写'}  ·  效果颜色仅供预览；位置与工艺以确认要求为准`,30,H+166);
   return new Promise(resolve=>c.toBlob(resolve,'image/png'));
 }
@@ -290,11 +322,13 @@ async function importProject(file){
 function validateProject(value){
   if(value?.schema!=='logo-workbench/1'||!value.placement||!value.traceOptions)throw new Error('这不是有效的工作台项目文件');
   if(value.logoData&&!/^data:image\/(png|jpeg|webp);base64,/.test(value.logoData))throw new Error('项目LOGO图片格式不支持');
+  if(value.logoOriginalData&&!/^data:image\/(png|jpeg|webp);base64,/.test(value.logoOriginalData))throw new Error('项目LOGO原图格式不支持');
   for(const k of ['widthMm','heightMm','x','y','rotation','opacity'])if(!Number.isFinite(value.placement[k]))throw new Error('项目排版参数无效');
   if(value.placement.widthMm<=0||value.placement.heightMm<=0||Math.abs(value.placement.rotation)>360||value.placement.opacity<0||value.placement.opacity>1)throw new Error('项目排版参数超出范围');
   if(!/^#[0-9a-f]{6}$/i.test(value.placement.color))throw new Error('项目颜色格式无效');
 }
 async function restoreProject(value){
+  clearTimeout(traceTimer);logoEditor?.close();
   loading=true;logoPending=false;traceGeneration++;logoUploadGeneration++;productGeneration++;trace=null;project=clone(value);selectedProduct=null;productImage=null;logoImage=null;
   try {
     const snapshot=project.templateSnapshot?.id===project.productId?project.templateSnapshot:null;
@@ -307,7 +341,7 @@ async function restoreProject(value){
     $('logoPreview').hidden=!project.logoData;if(project.logoData)$('logoPreview').src=project.logoData;
     setText('logoFileName',project.logoName||'');syncInputs();syncStatus();renderStage();
   }finally{loading=false;}
-  if(project.logoData)await runTrace({preserveSize:true});else setText('traceStatus','上传清晰LOGO后生成轮廓');
+  if(project.logoData&&!project.logoNeedsCleanup)await runTrace({preserveSize:true});else setText('traceStatus',project.logoNeedsCleanup?'请打开抠图工具，应用需要的图标和文字':'上传清晰LOGO后生成轮廓');
 }
 
 async function renderDrafts(){
@@ -375,9 +409,10 @@ function renderTemplates(){
 
 function bindControls(){
   $('logoInput').onchange=e=>uploadLogo(e.target.files[0]).catch(errorToast);
+  $('editLogo').onclick=()=>openLogoCleanup().catch(errorToast);
   document.addEventListener('paste',pasteLogo);
   const dz=$('logoDropZone');for(const event of ['dragover','dragenter'])dz.addEventListener(event,e=>{e.preventDefault();dz.classList.add('drag-over');});for(const event of ['dragleave','drop'])dz.addEventListener(event,e=>{e.preventDefault();dz.classList.remove('drag-over');});dz.addEventListener('drop',e=>uploadLogo(e.dataTransfer.files[0]).catch(errorToast));
-  $('clearLogo').onclick=()=>{logoUploadGeneration++;logoPending=false;project.logoData=null;project.logoName='';traceGeneration++;trace=null;logoImage=null;$('logoPreview').hidden=true;$('logoInput').value='';setText('logoFileName','');setText('traceStatus','上传清晰LOGO后生成轮廓');edited('LOGO已移除');renderStage();};
+  $('clearLogo').onclick=()=>{clearTimeout(traceTimer);logoEditor.close();logoUploadGeneration++;logoPending=false;project.logoData=null;project.logoOriginalData=null;project.logoEdit=null;project.logoNeedsCleanup=false;project.logoName='';traceGeneration++;trace=null;logoImage=null;$('logoPreview').hidden=true;$('logoInput').value='';setText('logoFileName','');setText('traceStatus','上传清晰LOGO后生成轮廓');edited('LOGO已移除');renderStage();};
   for(const id of ['traceThreshold','traceInvert','traceSpeckle'])$(id).addEventListener('input',()=>{project.traceOptions={threshold:clamp(number($('traceThreshold').value,200),1,254),invert:$('traceInvert').checked,speckle:clamp(number($('traceSpeckle').value,0),0,200),maxSize:2400};setText('thresholdValue',String(project.traceOptions.threshold));edited('轮廓参数已调整');clearTimeout(traceTimer);traceTimer=setTimeout(runTrace,250);});
   $('productSearch').oninput=renderProductGrid;$('productCategory').onchange=renderProductGrid;
   for(const [id,key]of [['logoWidth','widthMm'],['logoHeight','heightMm'],['posX','x'],['posY','y'],['logoRotation','rotation']])$(id).addEventListener('change',()=>{
@@ -385,6 +420,7 @@ function bindControls(){
     if(trace&&project.placement.lockRatio){const r=trace.bounds.height/trace.bounds.width;if(key==='widthMm')project.placement.heightMm=n*r;if(key==='heightMm')project.placement.widthMm=n/r;}
     edited();syncInputs();syncStatus();renderStage();});
   $('lockRatio').onchange=()=>{project.placement.lockRatio=$('lockRatio').checked;if(trace&&project.placement.lockRatio)project.placement.heightMm=project.placement.widthMm*trace.bounds.height/trace.bounds.width;edited();syncInputs();renderStage();};
+  $('freePosition').onchange=()=>{project.placement.freePosition=$('freePosition').checked;edited('摆放方式已修改');syncStatus();renderStage();};
   $('logoColor').oninput=()=>{project.placement.color=$('logoColor').value;edited('预览颜色已调整');renderStage();};
   $('logoOpacity').oninput=()=>{project.placement.opacity=clamp(number($('logoOpacity').value,80)/100,.05,1);setText('opacityValue',Math.round(project.placement.opacity*100)+'%');edited('预览深浅已调整');renderStage();};
   $('fitLogo').onclick=()=>fitLogo();$('centerLogo').onclick=()=>{project.placement.x=0;project.placement.y=0;edited('已居中');syncInputs();renderStage();};
@@ -402,10 +438,11 @@ function bindControls(){
 }
 
 async function init(){
+  logoEditor=createLogoEditor({loadImage,onApply:applyLogoCleanup,onError:errorToast});
   const warning=document.createElement('p');warning.id='placementWarning';warning.hidden=true;$('printAreaInfo').after(warning);
   const output=$('downloadPlt').closest('.output-panel'),order=$('customerName').closest('.order-panel');if(output&&order)order.before(output);
   const saveStatus=document.createElement('span');saveStatus.id='draftSaveStatus';saveStatus.className='muted';$('saveDraft').before(saveStatus);
-  const positionHint=document.createElement('p');positionHint.className='muted';positionHint.textContent='位置以印区中心为0，向右、向下为正。';$('centerLogo').parentElement.after(positionHint);
+  const positionHint=document.createElement('p');positionHint.className='muted';positionHint.textContent='以参考区中心为0，向右、向下为正。自由摆放可移出虚线框；照片落点请按实物核对。';$('centerLogo').parentElement.after(positionHint);
   bindControls();mountTemplateEditor();
   products=await fetch('./products.json').then(r=>{if(!r.ok)throw new Error('产品模板加载失败');return r.json();});
   try{customProducts=await db('getAll','templates');}catch{toast('浏览器存储不可用，请及时导出项目文件。','error');}

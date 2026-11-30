@@ -8,6 +8,7 @@
   <title>定制出图工作台</title>
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./app-extras.css">
+  <link rel="stylesheet" href="./logo-editor.css">
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -68,6 +69,7 @@
                 <span class="upload-placeholder"><span class="upload-icon"><svg class="icon"><use href="#i-plus"/></svg></span><strong>放入客户 LOGO</strong><span>点击、拖拽或粘贴图片</span><small>PNG、JPG、WebP</small></span>
               </label>
               <p id="logoPasteHint" class="muted">复制图片后，在工作台按 Ctrl+V / ⌘V 粘贴。</p>
+              <button id="editLogo" class="btn btn-secondary logo-edit-button" type="button" disabled>抠图 / 去底色 / 擦除杂字</button>
               <p id="traceStatus" class="trace-status" role="status">尚未上传 LOGO</p>
               <details class="trace-settings">
                 <summary>图案整理</summary>
@@ -93,10 +95,11 @@
               <div id="printAreaInfo" class="print-area-info">实际尺寸与可加工区域以产品模板为准。</div>
               <div class="stage-viewport">
                 <div class="stage-board stage-shell">
-                  <canvas id="stageCanvas" width="1200" height="900" aria-label="产品与 LOGO 效果编辑画布"></canvas>
+                  <canvas id="stageCanvas" width="1200" height="900" tabindex="0" aria-label="产品与 LOGO 效果编辑画布"></canvas>
                   <div id="stageEmpty" class="stage-empty"><span class="stage-empty-icon"><svg class="icon"><use href="#i-image"/></svg></span><h3>从一款产品开始</h3><p>选择产品，放入客户 LOGO，<br>在这里调整大小与位置。</p></div>
                 </div>
               </div>
+              <p class="stage-help">点击产品任意位置放置 LOGO；拖动移动，拖四角缩放，拖上方圆点旋转。虚线仅作参考，方向键可微调位置。</p>
               <div class="canvas-toolbar"><p id="stageCaption">拖动 LOGO 调整位置，使用参数设置实际尺寸。</p><div class="zoom-controls" aria-label="画布缩放"><button id="zoomOut" class="icon-button" type="button" aria-label="缩小预览">−</button><button id="resetPlacement" class="icon-button reset-button" type="button" aria-label="重置 LOGO 位置"><svg class="icon"><use href="#i-reset"/></svg></button><button id="zoomIn" class="icon-button" type="button" aria-label="放大预览">+</button></div></div>
             </div>
             <div class="workflow-note"><svg class="icon"><use href="#i-check"/></svg><p>效果图用于核对外观。生产轮廓保留 LOGO 原稿，并按实际毫米尺寸输出。</p></div>
@@ -110,9 +113,10 @@
                 <label class="field" for="logoHeight"><span class="field-label">高度 <span>mm</span></span><input id="logoHeight" type="number" min="0.1" step="0.1" value="20" inputmode="decimal"></label>
               </div>
               <label class="checkbox-label ratio-toggle" for="lockRatio"><input id="lockRatio" type="checkbox" checked><span>锁定宽高比例</span></label>
+              <label class="checkbox-label free-position-control" for="freePosition"><input id="freePosition" type="checkbox" checked><span>自由摆放（可移出参考框）</span></label>
               <div class="field-grid two-columns">
-                <label class="field" for="posX"><span class="field-label">位置 X <span>mm</span></span><input id="posX" type="number" step="0.1" value="0" inputmode="decimal"></label>
-                <label class="field" for="posY"><span class="field-label">位置 Y <span>mm</span></span><input id="posY" type="number" step="0.1" value="0" inputmode="decimal"></label>
+                <label class="field" for="posX"><span class="field-label">参考偏移 X <span>mm</span></span><input id="posX" type="number" step="0.1" value="0" inputmode="decimal"></label>
+                <label class="field" for="posY"><span class="field-label">参考偏移 Y <span>mm</span></span><input id="posY" type="number" step="0.1" value="0" inputmode="decimal"></label>
               </div>
               <div class="placement-quick-actions"><button id="centerLogo" class="btn btn-secondary" type="button">区域居中</button><button id="fitLogo" class="btn btn-secondary" type="button">适合印区</button></div>
               <div class="field-grid two-columns appearance-fields">
