@@ -53,4 +53,6 @@
 
 维护端上传脚本从stdin读取JSON配置：`origin`为本站HTTPS源（无路径），`root`为`web/`绝对路径，`manifest`指向`scripts/generated-assets.json`，`stateFile`指向源码目录外的进度文件，`token`对应运行时`ASSET_UPLOAD_TOKEN`。平台对命令行请求需要额外认证时，可选传入`dispatchToken`，值来自`get_site`返回的`siwc_bypass_bearer_token`；脚本将其作为`OAI-Sites-Authorization: Bearer …`发送，同时保留Worker上传入口的`Authorization`头。两项凭据仅在会话内存中经stdin传入，不写命令参数、配置文件、源码或日志；进度文件仅保存资源校验与上传结果。请求只发往指定本站源，拒绝重定向，不向其他源转发凭据。
 
+可选`concurrency`为2或3，默认2。选择3时，读文件前申请共享27MiB原文件字节预算，资源在HEAD、重试与PUT期间一直占用，结束或异常时释放；超预算的单个资源会被拒绝。失败会唤醒预算等待者并停止后续请求。重新启动会先按SHA探测已存在的资源，可安全续传。
+
 若本机Python没有可用的默认CA路径，可先用`python3 -m certifi`取得已安装的certifi证书包路径，再设置`SSL_CERT_FILE=/absolute/path/to/cacert.pem`运行上传脚本。全程保留TLS证书验证。
