@@ -42,7 +42,7 @@
 
 本版提供多对象排版、单色组合生产轮廓与产品平面/仿射预览。门头支持人工框选和按颜色去底；复杂场景的自动语义分离、复杂曲面校正、批量变量和跨设备共享订单尚不包含。照片中的落点、模板比例及对象间距不能代替实物标定。加工软件与实际设备应先用样单核对尺寸、方向、原点和轮廓用途。
 
-`dist/`为无需构建的静态站点，可用HTTP静态服务器预览。所有运行时库随站点分发，不从外部CDN加载；组合布尔运算使用官方上游polygon-clipping 0.15.7的本地副本。源码来源、固定版本与校验记录位于`dist/vendor/polygon-clipping-source.json`，上游及其依赖许可位于`dist/vendor/LICENSE-*.txt`；中文字体及许可位于`dist/assets/fonts/`。
+`web/`为完整静态前端源，可用HTTP静态服务器预览；`dist/`为生成的Worker发布产物。所有运行时库随站点分发，不从外部CDN加载；组合布尔运算使用官方上游polygon-clipping 0.15.7的本地副本。源码来源、固定版本与校验记录位于`web/vendor/polygon-clipping-source.json`，上游及其依赖许可位于`web/vendor/LICENSE-*.txt`；中文字体及许可位于`web/assets/fonts/`。
 
 `node --test tests/*.test.mjs`运行自动化回归。自动化检查覆盖轮廓/内孔、抠图、文字配方、缩放几何、毫米组合与重叠并集、项目v1迁移及v2序列化等；这些检查不替代实际设备加工样单。
 
@@ -50,3 +50,7 @@
 弧形排版支持三点调整（两端改变范围及旋转，中点调弧度）、切换方向和恢复直排。文字逐字刚性旋转，图片LOGO整体弯曲；同一curveTrace进入画布、PNG、SVG及PLT。逐字轮廓和字体SHA一同保存在项目中，离线重开不需要重新下载字体。照片X/Y比例不同且已有旋转时，编辑弧度仍保持同一弦参考点；实际加工比例仍须实物标定。
 
 部署使用Sites Worker ESM与受管理R2 BUCKET。web/保留完整前端及原资源，scripts/build-r2-worker.mjs确定性生成dist/server/index.js和hosting.json：小资源gzip内嵌，完整字体与其余全图按SHA存入R2，原同源URL和146个字体选项保留。客户LOGO和订单仍仅存在浏览器本地。临时引导上传需要ASSET_UPLOAD_TOKEN secret及发布清单，scripts/upload-r2-assets.py只从stdin读取token；全部资源核对后移除环境token并重新部署，使上传路由返回404。生成发布包小于512MiB，不再把完整字库塞进发布包。
+
+维护端上传脚本从stdin读取JSON配置：`origin`为本站HTTPS源（无路径），`root`为`web/`绝对路径，`manifest`指向`scripts/generated-assets.json`，`stateFile`指向源码目录外的进度文件，`token`对应运行时`ASSET_UPLOAD_TOKEN`。平台对命令行请求需要额外认证时，可选传入`dispatchToken`，值来自`get_site`返回的`siwc_bypass_bearer_token`；脚本将其作为`OAI-Sites-Authorization: Bearer …`发送，同时保留Worker上传入口的`Authorization`头。两项凭据仅在会话内存中经stdin传入，不写命令参数、配置文件、源码或日志；进度文件仅保存资源校验与上传结果。请求只发往指定本站源，拒绝重定向，不向其他源转发凭据。
+
+若本机Python没有可用的默认CA路径，可先用`python3 -m certifi`取得已安装的certifi证书包路径，再设置`SSL_CERT_FILE=/absolute/path/to/cacert.pem`运行上传脚本。全程保留TLS证书验证。

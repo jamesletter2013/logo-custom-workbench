@@ -8,7 +8,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def main():
  config=json.load(sys.stdin);origin=config['origin'].rstrip('/');parsed=urllib.parse.urlsplit(origin)
  if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.query or parsed.fragment or parsed.path:raise ValueError('An HTTPS Site origin without path or credentials is required')
- token=config['token'];root=Path(config['root']).resolve();manifest=json.loads(Path(config['manifest']).read_text());state_path=Path(config['stateFile'])
+ token=config['token'];dispatch_token=config.get('dispatchToken');root=Path(config['root']).resolve();manifest=json.loads(Path(config['manifest']).read_text());state_path=Path(config['stateFile'])
  if not isinstance(token,str) or len(token)<32:raise ValueError('A runtime upload token is required')
  opener=urllib.request.build_opener(NoRedirect);rows={}
  for row in manifest['remote']:rows.setdefault(row['sha256'],row)
@@ -18,6 +18,7 @@ def main():
  rows=sorted(rows.values(),key=priority);results=[]
  def request(method,url,data=None):
   headers={'Authorization':'Bearer '+token,'Content-Type':'application/octet-stream','User-Agent':'LogoWorkbenchAssetSync/1'}
+  if dispatch_token:headers['OAI-Sites-Authorization']='Bearer '+dispatch_token
   if data is not None:headers['Content-Length']=str(len(data))
   req=urllib.request.Request(url,data=data,headers=headers,method=method)
   try:
