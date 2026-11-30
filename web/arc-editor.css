@@ -1,0 +1,4 @@
+.arc-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:10px 16px;background:#fff8f2;border-top:1px solid #ead7c9;border-bottom:1px solid #ead7c9;color:#515154;font-size:14px;line-height:1.5}
+.arc-controls label{display:flex;align-items:center;gap:8px;white-space:nowrap}.arc-controls input[type=range]{width:130px;accent-color:#b94b15}.arc-controls output{min-width:43px;font-variant-numeric:tabular-nums}.arc-controls .editor-tool-button{border:1px solid #d3c8bf;background:#fff}.arc-controls p{flex-basis:100%;margin:0;color:#636368;font-size:13px}
+#toolArc[aria-pressed=true]{color:#a94211;border-color:#b94b15;background:#fff2e7}
+@media(max-width:760px){.arc-controls{padding:10px}.arc-controls input[type=range]{width:100px}}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {pickHandles,drawPickSelection} from '../dist/pick-handles.js';
+import {pickHandles,drawPickSelection} from '../web/pick-handles.js';
 
 const box = {cx:100,cy:200,width:40,height:20,angle:0};
 const near = (actual,expected) => assert.ok(Math.abs(actual-expected)<1e-9,`${actual} != ${expected}`);

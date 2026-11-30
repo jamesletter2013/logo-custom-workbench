@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ARTWORK_FIELDS, MAX_ARTWORKS, createArtwork, activeArtwork, hydrateProject } from '../dist/project-artwork.js';
+import { ARTWORK_FIELDS, MAX_ARTWORKS, createArtwork, activeArtwork, hydrateProject } from '../web/project-artwork.js';
 
 const legacy = () => ({
   schema: 'logo-workbench/1', id: 'project-old', orderNo: 'ORDER-1', customerName: '客户',

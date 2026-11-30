@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLogoEditor} from '../dist/logo-editor.js';
+import {createLogoEditor} from '../web/logo-editor.js';
 
 function platform(t,{onApply,loadImage}={}){
   const originals=Object.fromEntries(['document','ImageData','requestAnimationFrame','cancelAnimationFrame'].map(key=>[key,globalThis[key]]));

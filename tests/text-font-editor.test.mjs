@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createTextLogoEditor} from '../dist/text-logo.js';
+import {createTextLogoEditor} from '../web/text-logo.js';
 
 test('font editor loads metadata lazily, uses exact faces, and preserves unavailable or rapidly changed selections',async t=>{
   const originals=Object.fromEntries(['document','FontFace','fetch'].map(key=>[key,globalThis[key]]));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { composeArtwork } from '../dist/artwork-core.js';
-import { toHPGL } from '../dist/trace-core.js';
+import { composeArtwork } from '../web/artwork-core.js';
+import { toHPGL } from '../web/trace-core.js';
 
 const rect = (x, y, width, height) => [[x, y], [x + width, y], [x + width, y + height], [x, y + height], [x, y]];
 const trace = (rings, bounds = { minX: 0, minY: 0, maxX: 10, maxY: 10, width: 10, height: 10 }) => ({ rings, bounds });

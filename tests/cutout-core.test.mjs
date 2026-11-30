@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
-const code = await readFile(new URL('../dist/cutout-core.js', import.meta.url), 'utf8');
+const code = await readFile(new URL('../web/cutout-core.js', import.meta.url), 'utf8');
 const { extractLogoPixels, CutoutError } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 
 const white = [255,255,255,255], black = [0,0,0,255], red = [204,22,34,255];

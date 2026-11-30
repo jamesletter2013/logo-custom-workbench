@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resizeBox, resizePickBox } from '../dist/transform-core.js';
+import { resizeBox, resizePickBox } from '../web/transform-core.js';
 
 const close = (actual, expected, message = '') => {
   assert.ok(Math.abs(actual - expected) <= 1e-9 * Math.max(1, Math.abs(expected)), `${message}: ${actual} != ${expected}`);

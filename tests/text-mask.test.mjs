@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanTextMask } from '../dist/text-mask.js';
-import { traceRaster, toHPGL } from '../dist/trace-core.js';
-import { composeArtwork } from '../dist/artwork-core.js';
+import { cleanTextMask } from '../web/text-mask.js';
+import { traceRaster, toHPGL } from '../web/trace-core.js';
+import { composeArtwork } from '../web/artwork-core.js';
 
 function image(rows) {
   const width = rows[0].length, height = rows.length;

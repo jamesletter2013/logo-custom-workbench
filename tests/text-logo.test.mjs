@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateTextRecipe,unsupportedCharacters,TEXT_LAYOUT_VERSION} from '../dist/text-logo.js';
+import {validateTextRecipe,unsupportedCharacters,TEXT_LAYOUT_VERSION} from '../web/text-logo.js';
 
 test('Chinese and multiline typing retain exact content and normalized layout parameters',()=>{
   const r=validateTextRecipe({content:'聚宝盆柴火桩\r\n店名 ABC 123'});assert.equal(r.content,'聚宝盆柴火桩\n店名 ABC 123');assert.equal(r.fontFamily,'sans');assert.equal(r.weight,400);assert.equal(r.layoutVersion,TEXT_LAYOUT_VERSION);

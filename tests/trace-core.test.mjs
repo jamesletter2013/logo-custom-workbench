@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 // Loading a self-contained ES module through a data URL also works when the
 // surrounding deployment directory has no Node-specific package.json.
-const code = await readFile(new URL('../dist/trace-core.js', import.meta.url), 'utf8');
+const code = await readFile(new URL('../web/trace-core.js', import.meta.url), 'utf8');
 const { traceRaster, toHPGL, toSVG, TraceError } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 
 function image(width, height, draw, background = [255, 255, 255, 255]) {

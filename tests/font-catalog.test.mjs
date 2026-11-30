@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeFontSelection,validateFontCatalog,validateCoverage,resolveFontFace,fontFaceLabel,filterFontFaces,fontLicenseInfo} from '../dist/font-catalog.js';
+import {normalizeFontSelection,validateFontCatalog,validateCoverage,resolveFontFace,fontFaceLabel,filterFontFaces,fontLicenseInfo} from '../web/font-catalog.js';
 
 const face = (overrides={}) => ({id:'customer-brush',family:'客户书法',familyName:'客户书法字体',fullName:'客户书法 重黑斜体',sourceFile:'客户书法-HeavyItalic.otf',weight:900,style:'italic',url:'assets/fonts/customer-brush.woff2',sha256:'a'.repeat(64),coverage:[[32,126],[0x4e00,0x9fff]],...overrides});
 

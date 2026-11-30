@@ -7,3 +7,6 @@ tests/browser-*
 tests/real-*
 node_modules/
 .env*
+
+__pycache__/
+*.pyc

@@ -1,11 +1,14 @@
 import {traceRaster,toHPGL,toSVG} from './trace-core.js';
 import {extractLogoPixels} from './cutout-core.js?v=24980394653c';
 import {createLogoEditor} from './logo-editor.js?v=21cb6c4bc46a';
-import {createTextLogoEditor,validateTextRecipe} from './text-logo.js?v=589214329fac';
+import {createTextLogoEditor,validateTextRecipe,buildTextArcLayout} from './text-logo.js?v=37250670767d';
 import {resizePickBox} from './transform-core.js?v=51550f37bd35';
 import {pickHandles,drawPickSelection} from './pick-handles.js?v=700357ec09b1';
 import {createArtwork,activeArtwork,hydrateProject} from './project-artwork.js?v=b2e0c07196bd';
 import {composeArtwork} from './artwork-core.js?v=bb06fad87ee3';
+
+import {curveTrace,validateArc,validateArcGlyphs,maxArcAngle} from './arc-core.js?v=61419bb55483';
+import {createArcEditor} from './arc-editor.js?v=4fbf3ad53ad6';
 
 const $ = id => document.getElementById(id);
 const clone = value => structuredClone(value);
@@ -23,7 +26,7 @@ let zoom=1, scene=null, drag=null, traceGeneration=0, logoUploadGeneration=0, pr
 let restoreGeneration=0,draftOpening=false;
 const imageCache=new Map();
 const artworkTraces=new Map();
-let logoEditor,textLogoEditor;
+let logoEditor,textLogoEditor,arcTool;
 let editorTool='select',objectSelected=true,outlineView=false,objectTransformMode='scale';
 const canvas=$('stageCanvas');
 const context=canvas.getContext('2d');
@@ -71,7 +74,8 @@ function edited(reason='排版已更新'){
   syncStatus();scheduleSave();
 }
 
-function tracedArtwork(object){const cached=artworkTraces.get(object.id);return cached&&cached.data===object.logoData&&cached.options===JSON.stringify(object.traceOptions)?cached.trace:null;}
+function sourceTracedArtwork(object){const cached=artworkTraces.get(object.id);return cached&&cached.data===object.logoData&&cached.options===JSON.stringify(object.traceOptions)?cached.trace:null;}
+function tracedArtwork(object){const source=sourceTracedArtwork(object);if(!source)return null;try{return curveTrace(source,object.placement.arc,object.textLogo?.arcGlyphs);}catch{return null;}}
 function artworkEntries(){return project.objects.filter(o=>o.logoData).map(object=>({object,trace:tracedArtwork(object)}));}
 function syncArtworkPreview(){
   $('logoPreview').hidden=!project.logoData;if(project.logoData)$('logoPreview').src=project.logoData;
@@ -153,6 +157,7 @@ async function runTrace({preserveSize=false}={}){
     if(!trace?.rings?.length||!trace.bounds?.width||!trace.bounds?.height)throw new Error('没有识别到有效轮廓，请调整深浅阈值或换一张清晰图');
     if(project.placement.lockRatio&&!preserveSize)project.placement.heightMm=round(project.placement.widthMm*trace.bounds.height/trace.bounds.width,3);
     artworkTraces.set(objectId,{data:sourceData,options:optionsKey,trace});
+    if(object.placement.arc?.enabled){if(!preserveSize&&object.placement.lockRatio){const arc=object.placement.arc;arc.designRatio=result.bounds.height/result.bounds.width;arc.angle=clamp(arc.angle,-maxArcAngle(arc.designRatio,arc.mode),maxArcAngle(arc.designRatio,arc.mode));}trace=curveTrace(result,object.placement.arc,object.textLogo?.arcGlyphs);if(object.placement.lockRatio&&!preserveSize)object.placement.heightMm=round(object.placement.widthMm*trace.bounds.height/trace.bounds.width,3);}
     setText('traceStatus',`已整理 ${trace.rings.length} 条闭合轮廓`);syncInputs();syncStatus();renderStage();scheduleSave();
   }catch(e){if(gen!==traceGeneration)return;trace=null;setText('traceStatus',e.message);syncStatus();renderStage();}
   finally{if(gen===traceGeneration){tracePending=false;syncStatus();renderArtworkList();renderStage();}}
@@ -180,7 +185,9 @@ function openTextLogoEditor({add=false}={}){
 }
 async function applyTextLogo({recipe,dataUrl,token}){
   if(token.projectId!==project.id||token.objectId!==project.activeObjectId||token.generation!==logoUploadGeneration)throw new Error('对象已切换，请重新打开当前文字编辑');
-  validateTextRecipe(recipe);clearTimeout(traceTimer);if(token.add)appendArtwork();const generation=++logoUploadGeneration,projectId=project.id,first=!project.logoData;logoPending=true;
+  validateTextRecipe(recipe);
+  if(!token.add&&project.placement.arc?.mode==='glyphs'){recipe={...recipe,arcGlyphs:await buildTextArcLayout(recipe,dataUrl)};if(token.projectId!==project.id||token.objectId!==project.activeObjectId||token.generation!==logoUploadGeneration)throw new Error('对象已切换，请重新编辑当前文字');}
+  clearTimeout(traceTimer);if(token.add)appendArtwork();const generation=++logoUploadGeneration,projectId=project.id,first=!project.logoData;logoPending=true;
   project.logoSource='text';project.textLogo=clone(recipe);project.logoData=dataUrl;project.logoOriginalData=null;project.logoEdit=null;project.logoNeedsCleanup=false;project.logoName='文字：'+recipe.content.replaceAll('\n',' ').slice(0,24);project.traceOptions={threshold:200,invert:false,speckle:0,maxSize:2400};
   $('logoPreview').src=dataUrl;$('logoPreview').hidden=false;edited('文字或字体已修改');
   try{await runTrace();if(generation!==logoUploadGeneration||project.id!==projectId)return;if(first&&trace)fitLogo(false);}
@@ -321,7 +328,7 @@ function syncStatus(){
   for(const id of ['addTextLogoHeader','addTextLogo','addImageLogo','uploadLogoHeader','addDumpling','newProject','importProjectInput','exportProject'])if($(id))$(id).disabled=busy;
   const isText=project.logoSource==='text';$('editLogo').textContent=isText?'编辑选中文字':'描摹选中图案 / 抠图';$('traceSettings').hidden=isText||!project.logoData;
   if($('transformMode')){$('transformMode').textContent=objectTransformMode==='rotate'?'旋转模式':'缩放模式';$('transformMode').setAttribute('aria-pressed',String(objectTransformMode==='rotate'));}
-  renderArtworkList();
+  renderArtworkList();arcTool?.sync();
   if($('placementWarning')){$('placementWarning').textContent=issue||'';$('placementWarning').hidden=!issue||!artworkEntries().length;}
   if($('confirmedDetails'))$('confirmedDetails').textContent=confirmed?`${project.confirmed.person} · ${readableDate(project.confirmed.at)}`:'调整内容后，需要重新确认当前版本。';
   setText('logoSizeSummary',trace?`${round(project.placement.widthMm)} × ${round(project.placement.heightMm)} mm`:'尚未上传LOGO');
@@ -370,7 +377,7 @@ function renderStage(){
   $('stageEmpty').hidden=true;
   const W=productImage.naturalWidth,H=productImage.naturalHeight,scale=Math.min((width-54)/W,(height-54)/H)*zoom,ox=(width-W*scale)/2,oy=(height-H*scale)/2;
   scene={scale,ox,oy,width,height};context.save();context.translate(ox,oy);context.scale(scale,scale);context.drawImage(productImage,0,0,W,H);
-  drawArtwork(context,{outline:outlineView});const g=geometry();if(g&&objectSelected)drawPickSelection(context,g,{scale,mode:objectTransformMode});
+  drawArtwork(context,{outline:outlineView});const g=geometry();if(g&&objectSelected){if(arcTool?.active)arcTool.draw(context,g,scale);else drawPickSelection(context,g,{scale,mode:objectTransformMode});}
   context.restore();
 }
 function scenePoint(event){const r=canvas.getBoundingClientRect();return {x:(event.clientX-r.left-scene.ox)/scene.scale,y:(event.clientY-r.top-scene.oy)/scene.scale};}
@@ -378,7 +385,7 @@ function hitArtwork(point){
   return artworkEntries().reverse().find(({object,trace:t})=>{const g=geometry(object.placement,t);if(!g)return false;const dx=point.x-g.cx,dy=point.y-g.cy;return Math.abs(dx*Math.cos(g.angle)+dy*Math.sin(g.angle))<=g.width/2+5/scene.scale&&Math.abs(-dx*Math.sin(g.angle)+dy*Math.cos(g.angle))<=g.height/2+5/scene.scale;});
 }
 function selectionHandles(g){return pickHandles(g,{scale:scene?.scale||1,mode:objectTransformMode});}
-function handleAt(g,p){if(!g||!objectSelected)return null;const dx=p.x-g.cx,dy=p.y-g.cy,lx=dx*Math.cos(g.angle)+dy*Math.sin(g.angle),ly=-dx*Math.sin(g.angle)+dy*Math.cos(g.angle);if(Math.abs(lx)<g.width*.25&&Math.abs(ly)<g.height*.25)return null;const candidates=selectionHandles(g).map(h=>({h,d:Math.hypot(h.x-p.x,h.y-p.y)})).sort((a,b)=>a.d-b.d);return candidates[0]?.d<8/scene.scale?candidates[0].h:null;}
+function handleAt(g,p){if(!g||!objectSelected||arcTool?.active)return null;const dx=p.x-g.cx,dy=p.y-g.cy,lx=dx*Math.cos(g.angle)+dy*Math.sin(g.angle),ly=-dx*Math.sin(g.angle)+dy*Math.cos(g.angle);if(Math.abs(lx)<g.width*.25&&Math.abs(ly)<g.height*.25)return null;const candidates=selectionHandles(g).map(h=>({h,d:Math.hypot(h.x-p.x,h.y-p.y)})).sort((a,b)=>a.d-b.d);return candidates[0]?.d<8/scene.scale?candidates[0].h:null;}
 canvas.addEventListener('pointerdown',event=>{
   if(!scene||loading||logoPending||tracePending||productViewPending)return;
   const p=scenePoint(event),priorId=project.activeObjectId,wasSelected=objectSelected;let g=geometry();
@@ -410,7 +417,7 @@ canvas.addEventListener('pointermove',event=>{
   }
   syncInputs();syncStatus();renderStage();
 });
-function endDrag(){if(!drag)return;const changed=drag.moved,toggle=!changed&&drag.mode==='move'&&drag.wasSelected&&editorTool==='select';drag=null;if(toggle)objectTransformMode=objectTransformMode==='scale'?'rotate':'scale';if(changed)scheduleSave();syncInputs();syncStatus();renderStage();}
+function endDrag(){if(!drag)return;const changed=drag.moved,toggle=!changed&&drag.mode==='move'&&drag.wasSelected&&editorTool==='select'&&!arcTool?.active;drag=null;if(toggle)objectTransformMode=objectTransformMode==='scale'?'rotate':'scale';if(changed)scheduleSave();syncInputs();syncStatus();renderStage();}
 canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
 canvas.addEventListener('lostpointercapture',endDrag);
 canvas.addEventListener('keydown',event=>{if(!trace||!objectSelected||loading||tracePending||productViewPending||logoPending||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const step=event.shiftKey?1:.1,position=displayPosition();position.x+=event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0;position.y+=event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0;setDisplayPosition(position);edited('LOGO位置已调整');syncInputs();renderStage();});
@@ -475,11 +482,12 @@ function validateProject(value){
     if(o.logoSource==='text'){validateTextRecipe(o.textLogo);if(!o.logoData)throw new Error('文字项目缺少已生成的字形');if(typeof o.textLogo.fontVersion!=='string'||!/^[0-9a-f]{64}$/.test(o.textLogo.fontVersion))throw new Error('文字项目的字体版本无效');}
     for(const k of ['widthMm','heightMm','x','y','rotation','opacity'])if(!Number.isFinite(o.placement[k]))throw new Error('项目排版参数无效');
     if(o.placement.widthMm<=0||o.placement.heightMm<=0||Math.abs(o.placement.rotation)>360||o.placement.opacity<0||o.placement.opacity>1)throw new Error('项目排版参数超出范围');
+    const arc=validateArc(o.placement.arc);if(o.textLogo?.arcGlyphs)validateArcGlyphs(o.textLogo.arcGlyphs,o.textLogo.fontVersion);if(arc?.mode==='glyphs'){if(o.logoSource!=='text')throw new Error('逐字弯排对象必须是文字');validateArcGlyphs(o.textLogo?.arcGlyphs,o.textLogo.fontVersion);}
     if(!/^#[0-9a-f]{6}$/i.test(o.placement.color))throw new Error('项目颜色格式无效');
   }
 }
 async function restoreProject(value){
-  const restored=hydrateProject(value);validateProject(restored);
+  const restored=hydrateProject(value);validateProject(restored);arcTool?.deactivate();
   const generation=++restoreGeneration,isCurrent=()=>generation===restoreGeneration&&project===restored;
   clearTimeout(traceTimer);logoEditor?.close();textLogoEditor?.close();
   drag=null;objectSelected=true;objectTransformMode='scale';loading=true;logoPending=false;tracePending=false;productViewPending=false;traceGeneration++;logoUploadGeneration++;productGeneration++;trace=null;artworkTraces.clear();project=restored;restored.placement.freePosition=true;selectedProduct=null;productImage=null;logoImage=null;
@@ -582,11 +590,11 @@ function bindControls(){
   const dz=$('logoDropZone');for(const event of ['dragover','dragenter'])dz.addEventListener(event,e=>{e.preventDefault();dz.classList.add('drag-over');});for(const event of ['dragleave','drop'])dz.addEventListener(event,e=>{e.preventDefault();dz.classList.remove('drag-over');});dz.addEventListener('drop',e=>uploadLogo(e.dataTransfer.files[0]).catch(errorToast));
   dz.addEventListener('click',e=>{if(project.logoData&&e.target!==$('logoInput')){e.preventDefault();openLogoCleanup().catch(errorToast);}});
   dz.addEventListener('keydown',e=>{if(e.target!==dz||!['Enter',' '].includes(e.key))return;e.preventDefault();if(loading||logoPending||tracePending)return;if(project.logoData)openLogoCleanup().catch(errorToast);else $('logoInput').click();});
-  for(const [id,tool]of [['toolSelect','select'],['toolPlace','place']])$(id).onclick=()=>{endDrag();editorTool=tool;$('toolSelect').setAttribute('aria-pressed',String(tool==='select'));$('toolPlace').setAttribute('aria-pressed',String(tool==='place'));canvas.style.cursor=tool==='place'?'crosshair':'default';};
+  for(const [id,tool]of [['toolSelect','select'],['toolPlace','place']])$(id).onclick=()=>{endDrag();arcTool?.deactivate();editorTool=tool;$('toolSelect').setAttribute('aria-pressed',String(tool==='select'));$('toolPlace').setAttribute('aria-pressed',String(tool==='place'));canvas.style.cursor=tool==='place'?'crosshair':'default';};
   $('outlineView').onchange=()=>{outlineView=$('outlineView').checked;renderStage();};
   $('clearLogo').onclick=()=>removeArtwork().catch(errorToast);
   if($('clearAllArtwork'))$('clearAllArtwork').onclick=clearAllArtwork;
-  $('transformMode').onclick=()=>{endDrag();objectTransformMode=objectTransformMode==='scale'?'rotate':'scale';objectSelected=true;syncStatus();renderStage();};
+  $('transformMode').onclick=()=>{endDrag();arcTool?.deactivate();objectTransformMode=objectTransformMode==='scale'?'rotate':'scale';objectSelected=true;syncStatus();renderStage();};
   for(const id of ['traceThreshold','traceInvert','traceSpeckle'])$(id).addEventListener('input',()=>{traceGeneration++;trace=null;artworkTraces.delete(project.activeObjectId);project.traceOptions={threshold:clamp(number($('traceThreshold').value,200),1,254),invert:$('traceInvert').checked,speckle:clamp(number($('traceSpeckle').value,0),0,200),maxSize:2400};setText('thresholdValue',String(project.traceOptions.threshold));edited('轮廓参数已调整');clearTimeout(traceTimer);traceTimer=setTimeout(runTrace,250);});
   $('productSearch').oninput=renderProductGrid;$('productCategory').onchange=renderProductGrid;
   $('productViewSelect').onchange=e=>selectProductView(e.target.value).catch(errorToast);
@@ -614,6 +622,7 @@ function bindControls(){
 async function init(){
   logoEditor=createLogoEditor({loadImage,onApply:applyLogoCleanup,onError:errorToast});
   textLogoEditor=createTextLogoEditor({onApply:applyTextLogo,onError:errorToast});
+  arcTool=createArcEditor({canvas,getState:()=>({object:activeArtwork(project),sourceTrace:sourceTracedArtwork(activeArtwork(project)),trace,geometry:geometry(),photoFrame:photoPositionFrame(),scene,projectId:project.id,busy:loading||logoPending||tracePending||productViewPending,dragging:!!drag}),prepareText:buildTextArcLayout,onBusy:busy=>{logoPending=busy;syncStatus();},onError:errorToast,onChange:(placement,reason,mark)=>{project.placement=placement;trace=tracedArtwork(activeArtwork(project));objectSelected=true;if(mark)edited(reason);syncInputs();syncStatus();renderStage();},onFinish:()=>{syncStatus();renderStage();scheduleSave();}});
   const warning=document.createElement('p');warning.id='placementWarning';warning.hidden=true;$('printAreaInfo').after(warning);
   const output=$('downloadPlt').closest('.output-panel'),order=$('customerName').closest('.order-panel');if(output&&order)order.before(output);
   const saveStatus=document.createElement('span');saveStatus.id='draftSaveStatus';saveStatus.className='muted';$('saveDraft').before(saveStatus);

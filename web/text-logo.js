@@ -1,4 +1,5 @@
 import {cleanTextMask} from './text-mask.js?v=411cc1680eb2';
+import {traceRaster} from './trace-core.js';
 import {normalizeFontSelection,validateFontCatalog,validateCoverage,resolveFontFace,fontFaceLabel,filterFontFaces,fontLicenseInfo} from './font-catalog.js?v=3c7191806d20';
 
 export const TEXT_LAYOUT_VERSION='text-raster/3';
@@ -64,7 +65,34 @@ async function renderText(input){
   const mask=document.createElement('canvas');mask.width=Math.max(1,Math.ceil(W*scale));mask.height=Math.max(1,Math.ceil(H*scale));const ctx=mask.getContext('2d');ctx.setTransform(scale,0,0,scale,0,0);ctx.font=measure.font;ctx.textBaseline='alphabetic';ctx.fillStyle='#000';ctx.strokeStyle='#000';ctx.lineWidth=size*recipe.strokeEm;ctx.lineJoin='round';
   for(const line of lines)for(const glyph of line.glyphs){const x=glyph.x-minX+padding,y=glyph.y-minY+padding;if(recipe.style==='outline')ctx.strokeText(glyph.char,x,y);else ctx.fillText(glyph.char,x,y);}
   const pixels=ctx.getImageData(0,0,mask.width,mask.height),clean=cleanTextMask(pixels);pixels.data.set(clean.data);ctx.putImageData(pixels,0,0);const filledHoles=clean.filledHoles;
-  return {mask,filledHoles,recipe:{...recipe,fontId:loaded.font.id,fontFamily:loaded.font.family||loaded.font.familyName||'',weight:loaded.font.weight,fontStyle:loaded.font.style,fontVersion:loaded.font.sha256,fontCatalogVersion:loaded.catalogVersion},dataUrl:mask.toDataURL('image/png')};
+  return {mask,filledHoles,glyphSource:{lines,size,scale,minX,minY,padding,font:measure.font},recipe:{...recipe,fontId:loaded.font.id,fontFamily:loaded.font.family||loaded.font.familyName||'',weight:loaded.font.weight,fontStyle:loaded.font.style,fontVersion:loaded.font.sha256,fontCatalogVersion:loaded.catalogVersion},dataUrl:mask.toDataURL('image/png')};
+}
+
+// Capture each original glyph only when arc layout is requested. The frozen
+// lettering is checked first, so a missing/updated font never silently changes
+// an imported customer's artwork. Saved glyph rings need no font to reopen.
+export async function buildTextArcLayout(recipe,expectedDataUrl){
+  const next=await renderText(recipe);
+  if(recipe.fontVersion&&recipe.fontVersion!==next.recipe.fontVersion)throw new Error('原文字的字体版本已变化，请先点预览编辑文字、核对字样后再开启弧形。');
+  if(expectedDataUrl){
+    const image=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('原文字图片加载失败'));im.src=expectedDataUrl;});
+    if(image.naturalWidth!==next.mask.width||image.naturalHeight!==next.mask.height)throw new Error('原文字的排版版本不同，请先编辑文字并核对后再开启弧形。');
+    const check=document.createElement('canvas');check.width=next.mask.width;check.height=next.mask.height;const ctx=check.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);
+    const a=ctx.getImageData(0,0,check.width,check.height).data,b=next.mask.getContext('2d').getImageData(0,0,check.width,check.height).data;
+    const ink=(p,i)=>Math.round((p[i]*.299+p[i+1]*.587+p[i+2]*.114)*p[i+3]/255+255-p[i+3])<200;
+    for(let i=0;i<a.length;i+=4)if(ink(a,i)!==ink(b,i))throw new Error('原文字与当前字形不同，请先编辑文字并核对后再开启弧形。');
+  }
+  const {lines,size,scale,minX,minY,padding,font}=next.glyphSource,glyphs=[],stroke=next.recipe.style==='outline'?size*next.recipe.strokeEm/2:0;
+  for(const line of lines)for(const glyph of line.glyphs){
+    if(!glyph.char.trim())continue;const m=glyph.metrics,x=glyph.x-minX+padding,y=glyph.y-minY+padding;
+    const left=Math.max(0,Math.floor((x-m.actualBoundingBoxLeft-stroke)*scale)-2),top=Math.max(0,Math.floor((y-m.actualBoundingBoxAscent-stroke)*scale)-2),right=Math.min(next.mask.width,Math.ceil((x+m.actualBoundingBoxRight+stroke)*scale)+2),bottom=Math.min(next.mask.height,Math.ceil((y+m.actualBoundingBoxDescent+stroke)*scale)+2);
+    const c=document.createElement('canvas');c.width=Math.max(1,right-left);c.height=Math.max(1,bottom-top);const ctx=c.getContext('2d',{willReadFrequently:true});ctx.setTransform(scale,0,0,scale,-left,-top);ctx.font=font;ctx.textBaseline='alphabetic';ctx.fillStyle='#000';ctx.strokeStyle='#000';ctx.lineWidth=size*(recipe.strokeEm??.035);ctx.lineJoin='round';
+    if(next.recipe.style==='outline')ctx.strokeText(glyph.char,x,y);else ctx.fillText(glyph.char,x,y);
+    const pixels=ctx.getImageData(0,0,c.width,c.height),clean=cleanTextMask(pixels);pixels.data.set(clean.data);
+    const traced=traceRaster(pixels,{threshold:200,invert:false,speckle:0,maxSize:2400});
+    glyphs.push({anchorX:(glyph.x+m.width/2-minX+padding)*scale,rings:traced.rings.map(ring=>ring.map(([px,py])=>[px+left,py+top]))});
+  }
+  return {version:1,width:next.mask.width,height:next.mask.height,fontVersion:next.recipe.fontVersion,glyphs};
 }
 
 export function createTextLogoEditor({onApply,onError}){
