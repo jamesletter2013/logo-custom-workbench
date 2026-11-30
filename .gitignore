@@ -1,9 +1,0 @@
-.DS_Store
-qa-*.png
-qa-*.json
-product-template-review.jpg
-product_provenance.json
-tests/browser-*
-tests/real-*
-node_modules/
-.env*
