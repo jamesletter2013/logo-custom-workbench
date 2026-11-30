@@ -1,0 +1,94 @@
+import {cleanTextMask} from './text-mask.js?v=411cc1680eb2';
+
+export const TEXT_LAYOUT_VERSION='text-raster/2';
+const MAX_CHARACTERS=120,MAX_LINES=8;
+
+export function validateTextRecipe(input={}){
+  if(typeof input.content!=='string')throw new Error('请输入需要加标的文字');
+  const content=input.content.replace(/\r\n?/g,'\n').replace(/\t/g,'    ').normalize('NFC');
+  if(!content.trim())throw new Error('请输入店名或需要加标的文字');
+  if(Array.from(content).length>MAX_CHARACTERS)throw new Error('文字最多120个字符，请减少字数');
+  if(content.split('\n').length>MAX_LINES)throw new Error('文字最多8行');
+  if(/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(content))throw new Error('文字含有不支持的控制字符');
+  const family=input.fontFamily??'sans',weight=input.weight??400,letterSpacingEm=input.letterSpacingEm??.03,lineHeightEm=input.lineHeightEm??1.35,align=input.align??'center',style=input.style??'solid',strokeEm=input.strokeEm??.035;
+  if(!['sans','serif'].includes(family)||![400,700].includes(weight))throw new Error('请选择可用字体和字重');
+  if(!Number.isFinite(letterSpacingEm)||letterSpacingEm<-.1||letterSpacingEm>.8)throw new Error('字距应在-10%到80%之间');
+  if(!Number.isFinite(lineHeightEm)||lineHeightEm<.8||lineHeightEm>3)throw new Error('行距应在0.8到3倍之间');
+  if(!['left','center','right'].includes(align)||!['solid','outline'].includes(style))throw new Error('文字排版方式无效');
+  if(!Number.isFinite(strokeEm)||strokeEm<.01||strokeEm>.15)throw new Error('描边粗细应在1%到15%之间');
+  return {content,fontFamily:family,weight,letterSpacingEm,lineHeightEm,align,style,strokeEm,layoutVersion:TEXT_LAYOUT_VERSION};
+}
+
+export function unsupportedCharacters(content,coverage){
+  const contains=cp=>{let lo=0,hi=coverage.length-1;while(lo<=hi){const mid=(lo+hi)>>1,[start,end]=coverage[mid];if(cp<start)hi=mid-1;else if(cp>end)lo=mid+1;else return true;}return false;};
+  return [...new Set(Array.from(content).filter(c=>c!=='\n'&&c!=='\t'&&!contains(c.codePointAt(0))))];
+}
+
+let manifestPromise;
+const fontCache=new Map();
+async function manifest(){
+  if(!manifestPromise)manifestPromise=fetch(new URL('./assets/fonts/manifest.json',import.meta.url),{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('字库暂未加载，请稍后重试');return r.json();}).catch(e=>{manifestPromise=null;throw e;});
+  return manifestPromise;
+}
+async function loadFont(recipe){
+  const catalog=await manifest(),id=`${recipe.fontFamily}-${recipe.weight===700?'bold':'regular'}`,font=catalog.fonts.find(f=>f.id===id);
+  if(!font)throw new Error('所选字体暂不可用，请换一种字体');
+  const missing=unsupportedCharacters(recipe.content,font.coverage);if(missing.length)throw new Error(`当前字体没有这些字：${missing.slice(0,12).join(' ')}。请换字体，或上传文字图案。`);
+  const key=font.sha256;
+  if(!fontCache.has(key)){
+    const family='LogoText_'+id.replaceAll('-','_')+'_'+font.sha256.slice(0,10),url=new URL(font.url,import.meta.url);url.searchParams.set('v',font.sha256.slice(0,12));
+    const promise=new FontFace(family,`url("${url.href}")`,{weight:String(font.weight),style:'normal'}).load().then(face=>{document.fonts.add(face);return {family,font,catalogVersion:catalog.version};}).catch(error=>{fontCache.delete(key);throw new Error('字体加载未完成，请检查网络后重新选择字体');});fontCache.set(key,promise);
+  }
+  return fontCache.get(key);
+}
+const graphemes=line=>typeof Intl.Segmenter==='function'?Array.from(new Intl.Segmenter('zh',{granularity:'grapheme'}).segment(line),s=>s.segment):Array.from(line);
+
+async function renderText(input){
+  const recipe=validateTextRecipe(input),loaded=await loadFont(recipe),size=512;
+  const measure=document.createElement('canvas').getContext('2d');measure.font=`${recipe.weight} ${size}px "${loaded.family}"`;measure.textBaseline='alphabetic';
+  const lines=recipe.content.split('\n').map(line=>{let cursor=0;const glyphs=graphemes(line).map((char,i,array)=>{const metrics=measure.measureText(char),glyph={char,x:cursor,metrics};cursor+=metrics.width+(i<array.length-1?recipe.letterSpacingEm*size:0);return glyph;});return {glyphs,width:cursor};});
+  const maxWidth=Math.max(...lines.map(l=>l.width));let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  for(let lineIndex=0;lineIndex<lines.length;lineIndex++){
+    const line=lines[lineIndex],offset=recipe.align==='right'?maxWidth-line.width:recipe.align==='center'?(maxWidth-line.width)/2:0,baseline=size+lineIndex*recipe.lineHeightEm*size;
+    for(const glyph of line.glyphs){glyph.x+=offset;glyph.y=baseline;const m=glyph.metrics;if(!glyph.char.trim())continue;minX=Math.min(minX,glyph.x-m.actualBoundingBoxLeft);maxX=Math.max(maxX,glyph.x+m.actualBoundingBoxRight);minY=Math.min(minY,baseline-m.actualBoundingBoxAscent);maxY=Math.max(maxY,baseline+m.actualBoundingBoxDescent);}
+  }
+  if(!Number.isFinite(minX)||maxX<=minX||maxY<=minY)throw new Error('没有生成有效字形，请检查输入文字');
+  const padding=Math.ceil(recipe.style==='outline'?size*recipe.strokeEm/2+6:6),W=maxX-minX+padding*2,H=maxY-minY+padding*2,scale=Math.min(1,2400/W,2400/H);
+  if(recipe.style==='outline'&&size*recipe.strokeEm*scale<1.5)throw new Error('描边太细，生成轮廓会丢失细节。请增粗描边、减少每行字数或分行。');
+  const mask=document.createElement('canvas');mask.width=Math.max(1,Math.ceil(W*scale));mask.height=Math.max(1,Math.ceil(H*scale));const ctx=mask.getContext('2d');ctx.setTransform(scale,0,0,scale,0,0);ctx.font=measure.font;ctx.textBaseline='alphabetic';ctx.fillStyle='#000';ctx.strokeStyle='#000';ctx.lineWidth=size*recipe.strokeEm;ctx.lineJoin='round';
+  for(const line of lines)for(const glyph of line.glyphs){const x=glyph.x-minX+padding,y=glyph.y-minY+padding;if(recipe.style==='outline')ctx.strokeText(glyph.char,x,y);else ctx.fillText(glyph.char,x,y);}
+  let filledHoles=0;if(recipe.style==='outline'){const pixels=ctx.getImageData(0,0,mask.width,mask.height),clean=cleanTextMask(pixels);pixels.data.set(clean.data);ctx.putImageData(pixels,0,0);filledHoles=clean.filledHoles;}
+  return {mask,filledHoles,recipe:{...recipe,fontId:loaded.font.id,fontVersion:loaded.font.sha256,fontCatalogVersion:loaded.catalogVersion},dataUrl:mask.toDataURL('image/png')};
+}
+
+export function createTextLogoEditor({onApply,onError}){
+  const dialog=document.createElement('dialog');dialog.id='textLogoDialog';dialog.className='text-logo-dialog';
+  dialog.innerHTML=`<div class="dialog-head"><div><h2>直接打字加标</h2><p>输入店名或文字，生成可继续编辑的字样。实际宽高在工作台按毫米调整。</p></div><button id="textLogoCancel" class="btn btn-quiet" type="button">取消</button></div>
+    <div class="text-logo-grid"><div class="text-logo-fields"><label>加标文字<textarea id="textLogoContent" rows="4" maxlength="240" placeholder="例如：聚宝盆柴火桩&#10;支持换行输入"></textarea></label><label>字体<select id="textLogoFont"><option value="sans">黑体 · 清晰简洁</option><option value="serif">宋体 · 传统字形</option></select></label><label>字重<select id="textLogoWeight"><option value="400">常规</option><option value="700">加粗</option></select></label><label>字距（字宽 %）<input id="textLogoSpacing" type="number" min="-10" max="80" step="1" value="3"></label><label>行距（倍）<input id="textLogoLineHeight" type="number" min="0.8" max="3" step="0.05" value="1.35"></label><label>对齐<select id="textLogoAlign"><option value="left">左对齐</option><option value="center" selected>居中</option><option value="right">右对齐</option></select></label><label>文字样式<select id="textLogoStyle"><option value="solid">实心文字</option><option value="outline">空心描边</option></select></label><label>描边粗细（字宽 %）<input id="textLogoStroke" type="number" min="1" max="15" step="0.5" value="3.5"></label></div>
+    <div class="text-logo-preview-wrap"><h3>字样预览</h3><canvas id="textLogoPreview" width="800" height="420" aria-label="生成文字字形预览"></canvas><p class="muted">字形生成后与图片LOGO一样自由移动、缩放和旋转；可随时回来修改文字。</p></div></div>
+    <p id="textLogoStatus" class="muted" role="status">请输入需要加标的文字。</p><div class="dialog-actions"><a class="text-font-license" href="./assets/fonts/LICENSE-SANS.txt" target="_blank" rel="noopener">字体许可</a><button id="textLogoApply" class="btn btn-primary" type="button" disabled>应用文字到产品</button></div>`;
+  document.body.append(dialog);const $=id=>dialog.querySelector('#'+id),preview=$('textLogoPreview');let state=null,result=null,generation=0,timer=null,composing=false,applying=false;
+  function values(){return {content:$('textLogoContent').value,fontFamily:$('textLogoFont').value,weight:Number($('textLogoWeight').value),letterSpacingEm:Number($('textLogoSpacing').value)/100,lineHeightEm:Number($('textLogoLineHeight').value),align:$('textLogoAlign').value,style:$('textLogoStyle').value,strokeEm:Number($('textLogoStroke').value)/100};}
+  function draw(mask){const ctx=preview.getContext('2d');ctx.clearRect(0,0,preview.width,preview.height);for(let y=0;y<preview.height;y+=20)for(let x=0;x<preview.width;x+=20){ctx.fillStyle=((x+y)/20)%2?'#edf0f2':'#fff';ctx.fillRect(x,y,20,20);}if(mask){const scale=Math.min((preview.width-64)/mask.width,(preview.height-64)/mask.height);ctx.drawImage(mask,(preview.width-mask.width*scale)/2,(preview.height-mask.height*scale)/2,mask.width*scale,mask.height*scale);}}
+  async function refresh(){
+    const gen=++generation;result=null;$('textLogoApply').disabled=true;$('textLogoStroke').disabled=$('textLogoStyle').value!=='outline';
+    if(!$('textLogoContent').value.trim()){draw();$('textLogoStatus').textContent='请输入店名或需要加标的文字。';return;}
+    $('textLogoStatus').textContent='正在生成字形…首次使用此字体需加载字库，请稍候。';
+    try{const next=await renderText(values());if(gen!==generation||!dialog.open)return;result=next;draw(next.mask);$('textLogoApply').disabled=false;const changedFont=state?.fontVersion&&state.fontVersion!==next.recipe.fontVersion;$('textLogoStatus').textContent=changedFont?'字体版本已更新，本次编辑将使用新版字形。请核对预览后再应用。':`已生成字样 · ${Array.from(next.recipe.content.replaceAll('\n','')).length} 个字符。应用后可在产品任意位置摆放。`;}
+    catch(error){if(gen!==generation||!dialog.open)return;draw();$('textLogoStatus').textContent=error.message;}
+  }
+  function schedule(){if(applying)return;generation++;result=null;$('textLogoApply').disabled=true;clearTimeout(timer);if(!composing)timer=setTimeout(refresh,180);}
+  for(const id of ['textLogoContent','textLogoFont','textLogoWeight','textLogoSpacing','textLogoLineHeight','textLogoAlign','textLogoStyle','textLogoStroke']){const el=$(id);el.addEventListener('input',schedule);if(el.tagName==='SELECT')el.addEventListener('change',schedule);}
+  $('textLogoContent').addEventListener('compositionstart',()=>{composing=true;schedule();});$('textLogoContent').addEventListener('compositionend',()=>{composing=false;schedule();});
+  $('textLogoCancel').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{generation++;clearTimeout(timer);result=null;composing=false;});
+  dialog.addEventListener('cancel',event=>{if(applying)event.preventDefault();});
+  $('textLogoApply').onclick=async()=>{
+    if(!result||!state||applying)return;const current=state,gen=generation,payload={recipe:structuredClone(result.recipe),dataUrl:result.dataUrl,token:current.token};applying=true;dialog.querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=true);
+    try{await onApply(payload);if(current===state&&gen===generation)dialog.close();}catch(error){onError(error);}finally{if(current===state&&gen===generation){applying=false;dialog.querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=false);$('textLogoStroke').disabled=$('textLogoStyle').value!=='outline';$('textLogoApply').disabled=!result;}}
+  };
+  return {open({recipe=null,token}){
+    generation++;clearTimeout(timer);state={token,fontVersion:recipe?.fontVersion};result=null;applying=false;dialog.querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=false);const s=recipe||{content:'',fontFamily:'sans',weight:400,letterSpacingEm:.03,lineHeightEm:1.35,align:'center',style:'solid',strokeEm:.035};
+    const v={textLogoContent:s.content,textLogoFont:s.fontFamily,textLogoWeight:s.weight,textLogoSpacing:Math.round((s.letterSpacingEm??.03)*10000)/100,textLogoLineHeight:s.lineHeightEm??1.35,textLogoAlign:s.align||'center',textLogoStyle:s.style||'solid',textLogoStroke:Math.round((s.strokeEm??.035)*10000)/100};for(const [id,value]of Object.entries(v))$(id).value=value;
+    if(!dialog.open)dialog.showModal();refresh();$('textLogoContent').focus();
+  },close(){generation++;clearTimeout(timer);if(dialog.open)dialog.close();}};
+}
