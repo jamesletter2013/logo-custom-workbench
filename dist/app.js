@@ -12,7 +12,7 @@ const readableDate = s => new Date(s).toLocaleString('zh-CN',{hour12:false});
 const moneylessOrder = () => 'DZ-'+new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).replaceAll('-','')+'-'+Math.random().toString(36).slice(2,6).toUpperCase();
 const blankProject = () => ({schema:'logo-workbench/1',id:uid(),orderNo:moneylessOrder(),customerName:'',note:'',productId:null,logoData:null,logoName:'',traceOptions:{threshold:200,invert:false,speckle:0,maxSize:2400},placement:{widthMm:40,heightMm:10,x:0,y:0,rotation:0,color:'#7b7b7b',opacity:.8,lockRatio:true},revision:1,confirmed:null,createdAt:now(),updatedAt:now()});
 let project=blankProject(), products=[], customProducts=[], selectedProduct=null, productImage=null, logoImage=null, trace=null;
-let zoom=1, scene=null, drag=null, traceGeneration=0, logoUploadGeneration=0, productGeneration=0, saveTimer=null, traceTimer=null, loading=false, storageErrorShown=false;
+let zoom=1, scene=null, drag=null, traceGeneration=0, logoUploadGeneration=0, productGeneration=0, saveTimer=null, traceTimer=null, loading=false, logoPending=false, storageErrorShown=false;
 const imageCache=new Map();
 const canvas=$('stageCanvas');
 const context=canvas.getContext('2d');
@@ -93,9 +93,28 @@ async function runTrace({preserveSize=false}={}){
 async function uploadLogo(file){
   if(!file)return;
   const generation=++logoUploadGeneration,projectId=project.id;
-  const data=await imageDataUrl(file);if(generation!==logoUploadGeneration||project.id!==projectId)return;project.logoData=data;project.logoName=file.name;edited('LOGO已更换');
-  $('logoPreview').src=data;$('logoPreview').hidden=false;
-  setText('logoFileName',file.name);await runTrace();if(trace)fitLogo(false);
+  logoPending=true;syncStatus();
+  try {
+    const data=await imageDataUrl(file);if(generation!==logoUploadGeneration||project.id!==projectId)return;project.logoData=data;project.logoName=file.name;edited('LOGO已更换');
+    $('logoPreview').src=data;$('logoPreview').hidden=false;
+    setText('logoFileName',file.name);await runTrace();
+    if(generation===logoUploadGeneration&&project.id===projectId&&trace)fitLogo(false);
+  }finally{if(generation===logoUploadGeneration&&project.id===projectId){logoPending=false;syncStatus();}}
+}
+function pasteLogo(event){
+  if(event.defaultPrevented||loading||$('workspaceView').hidden||document.querySelector('dialog[open]'))return;
+  // Keep native paste in order fields, searches and other editable controls.
+  const editable=el=>el instanceof Element&&(el.matches('input,textarea,select')||el.isContentEditable);
+  if(editable(event.target)||editable(document.activeElement))return;
+  const clipboard=event.clipboardData;if(!clipboard)return;
+  const supported=file=>file&&['image/png','image/jpeg','image/webp'].includes(file.type);
+  const imageItems=Array.from(clipboard.items||[]).filter(item=>item.kind==='file'&&item.type.startsWith('image/'));
+  const file=imageItems.map(item=>item.getAsFile()).find(supported)||Array.from(clipboard.files||[]).find(supported);
+  if(!file)return;
+  event.preventDefault();
+  const extension={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[file.type];
+  const logo=new File([file],`粘贴LOGO-${Date.now()}.${extension}`,{type:file.type});
+  uploadLogo(logo).catch(errorToast);
 }
 
 function availableProducts(){return [...customProducts,...products];}
@@ -142,6 +161,7 @@ function dimensions(){
   return {width:Math.abs(p.widthMm*Math.cos(r))+Math.abs(p.heightMm*Math.sin(r)),height:Math.abs(p.widthMm*Math.sin(r))+Math.abs(p.heightMm*Math.cos(r))};
 }
 function placementIssue(){
+  if(logoPending)return '正在读取LOGO，请稍候';
   if(!selectedProduct)return '请先选择产品';if(!productImage)return '产品图片尚未就绪，请重新选择产品';if(!trace)return '请先上传并整理有效LOGO';
   const p=project.placement,dim=dimensions();
   if(!(p.widthMm>0&&p.heightMm>0))return '请输入有效的LOGO宽高';
@@ -161,7 +181,9 @@ function syncStatus(){
   setText('revisionLabel',`V${project.revision}`);
   const status=$('confirmationStatus');status.textContent=confirmed?`已记录确认 · V${project.revision}`:'当前版本待确认';status.classList.toggle('confirmed',confirmed);
   $('downloadPlt').disabled=!confirmed||!!issue;$('downloadSvg').disabled=!confirmed||!!issue;
-  $('openConfirm').disabled=!!issue;$('downloadProof').disabled=!productImage||!trace;
+  $('openConfirm').disabled=!!issue;$('downloadProof').disabled=logoPending||!productImage||!trace;
+  $('logoDropZone').setAttribute('aria-busy',String(logoPending));
+  $('clearLogo').disabled=!project.logoData&&!logoPending;
   if($('placementWarning')){$('placementWarning').textContent=issue||'';$('placementWarning').hidden=!issue||!trace;}
   if($('confirmedDetails'))$('confirmedDetails').textContent=confirmed?`${project.confirmed.person} · ${readableDate(project.confirmed.at)}`:'调整内容后，需要重新确认当前版本。';
   setText('logoSizeSummary',trace?`${round(project.placement.widthMm)} × ${round(project.placement.heightMm)} mm`:'尚未上传LOGO');
@@ -273,7 +295,7 @@ function validateProject(value){
   if(!/^#[0-9a-f]{6}$/i.test(value.placement.color))throw new Error('项目颜色格式无效');
 }
 async function restoreProject(value){
-  loading=true;traceGeneration++;logoUploadGeneration++;productGeneration++;trace=null;project=clone(value);selectedProduct=null;productImage=null;logoImage=null;
+  loading=true;logoPending=false;traceGeneration++;logoUploadGeneration++;productGeneration++;trace=null;project=clone(value);selectedProduct=null;productImage=null;logoImage=null;
   try {
     const snapshot=project.templateSnapshot?.id===project.productId?project.templateSnapshot:null;
     if(snapshot)validateTemplate(snapshot);
@@ -353,8 +375,9 @@ function renderTemplates(){
 
 function bindControls(){
   $('logoInput').onchange=e=>uploadLogo(e.target.files[0]).catch(errorToast);
+  document.addEventListener('paste',pasteLogo);
   const dz=$('logoDropZone');for(const event of ['dragover','dragenter'])dz.addEventListener(event,e=>{e.preventDefault();dz.classList.add('drag-over');});for(const event of ['dragleave','drop'])dz.addEventListener(event,e=>{e.preventDefault();dz.classList.remove('drag-over');});dz.addEventListener('drop',e=>uploadLogo(e.dataTransfer.files[0]).catch(errorToast));
-  $('clearLogo').onclick=()=>{logoUploadGeneration++;project.logoData=null;project.logoName='';traceGeneration++;trace=null;logoImage=null;$('logoPreview').hidden=true;$('logoInput').value='';setText('logoFileName','');setText('traceStatus','上传清晰LOGO后生成轮廓');edited('LOGO已移除');renderStage();};
+  $('clearLogo').onclick=()=>{logoUploadGeneration++;logoPending=false;project.logoData=null;project.logoName='';traceGeneration++;trace=null;logoImage=null;$('logoPreview').hidden=true;$('logoInput').value='';setText('logoFileName','');setText('traceStatus','上传清晰LOGO后生成轮廓');edited('LOGO已移除');renderStage();};
   for(const id of ['traceThreshold','traceInvert','traceSpeckle'])$(id).addEventListener('input',()=>{project.traceOptions={threshold:clamp(number($('traceThreshold').value,200),1,254),invert:$('traceInvert').checked,speckle:clamp(number($('traceSpeckle').value,0),0,200),maxSize:2400};setText('thresholdValue',String(project.traceOptions.threshold));edited('轮廓参数已调整');clearTimeout(traceTimer);traceTimer=setTimeout(runTrace,250);});
   $('productSearch').oninput=renderProductGrid;$('productCategory').onchange=renderProductGrid;
   for(const [id,key]of [['logoWidth','widthMm'],['logoHeight','heightMm'],['posX','x'],['posY','y'],['logoRotation','rotation']])$(id).addEventListener('change',()=>{

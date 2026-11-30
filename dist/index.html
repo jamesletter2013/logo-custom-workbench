@@ -62,11 +62,12 @@
           <aside class="catalog-column">
             <section class="panel logo-panel" aria-labelledby="logo-heading">
               <div class="panel-heading"><div><span class="section-kicker">素材</span><h2 id="logo-heading">客户 LOGO</h2></div><button id="clearLogo" class="text-button subtle" type="button" disabled>清除</button></div>
-              <label id="logoDropZone" class="logo-drop-zone" for="logoInput" tabindex="0">
+              <label id="logoDropZone" class="logo-drop-zone" for="logoInput" tabindex="0" aria-describedby="logoPasteHint">
                 <input id="logoInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
                 <img id="logoPreview" class="logo-preview" alt="已上传的客户 LOGO" hidden>
-                <span class="upload-placeholder"><span class="upload-icon"><svg class="icon"><use href="#i-plus"/></svg></span><strong>放入客户 LOGO</strong><span>点击选择或拖拽图片</span><small>PNG、JPG、WebP</small></span>
+                <span class="upload-placeholder"><span class="upload-icon"><svg class="icon"><use href="#i-plus"/></svg></span><strong>放入客户 LOGO</strong><span>点击、拖拽或粘贴图片</span><small>PNG、JPG、WebP</small></span>
               </label>
+              <p id="logoPasteHint" class="muted">复制图片后，在工作台按 Ctrl+V / ⌘V 粘贴。</p>
               <p id="traceStatus" class="trace-status" role="status">尚未上传 LOGO</p>
               <details class="trace-settings">
                 <summary>图案整理</summary>
