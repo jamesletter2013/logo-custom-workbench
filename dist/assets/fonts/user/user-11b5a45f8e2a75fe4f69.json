@@ -1,0 +1,112 @@
+{
+  "id": "user-11b5a45f8e2a75fe4f69",
+  "faceSha256": "11b5a45f8e2a75fe4f69c9065d7203715ee671f7fcbab56693d76c06865c76cf",
+  "sourceFileSha256": "794766a8f4404f3d7ad3be3da2a923299def6f03aae7517f44b3a4cc4e9ec2a2",
+  "sourceFiles": [
+    "字体/全真古印t.ttf"
+  ],
+  "sourceFaces": [
+    {
+      "sourceFile": "字体/全真古印t.ttf",
+      "faceIndex": 0
+    }
+  ],
+  "faceIndex": 0,
+  "sourceCollectionFaces": 1,
+  "label": "全真古印t",
+  "fullName": "全真古印體",
+  "family": "全真古印體",
+  "weight": 400,
+  "style": "normal",
+  "axes": [],
+  "embedding": {
+    "fsType": 1,
+    "flags": [],
+    "restricted": false,
+    "bitmapOnly": false,
+    "status": "metadata-only-not-authorization",
+    "note": "原字体OS/2元数据；未据此判断网页分发或商业使用授权。"
+  },
+  "legalNames": {
+    "0": [
+      "(c) Copyright Avector Tech. Ltd. 1993"
+    ],
+    "7": [
+      "Trademark of Avector Tech. Ltd."
+    ]
+  },
+  "originalNames": {
+    "1": [
+      "全真古印體"
+    ],
+    "2": [
+      "Regular"
+    ],
+    "4": [
+      "全真古印體"
+    ],
+    "6": [
+      "全真古印體"
+    ]
+  },
+  "sha256": "5bdb9397775439595f68676c54a9fbba9d686a23abe4ccfc7279690e13a6caa5",
+  "url": "assets/fonts/user/user-11b5a45f8e2a75fe4f69.woff2",
+  "coverage": [],
+  "unicodeCount": 0,
+  "glyphCount": 16271,
+  "bytes": 4649260,
+  "allGlyphsPreserved": true,
+  "coverageEqualSource": true,
+  "glyphOrderEqualSource": true,
+  "legalNamesPreserved": true,
+  "internalNamesPreserved": true,
+  "variableInstance": null,
+  "hostingEligible": true,
+  "conversionSeconds": 20.14,
+  "metadataUrl": "assets/fonts/user/user-11b5a45f8e2a75fe4f69.json",
+  "licenseStatus": "customer-provided-unverified",
+  "source": "user-supplied-zip",
+  "compression": {
+    "format": "woff2",
+    "brotliMode": "FONT",
+    "brotliQuality": 11,
+    "lossless": true,
+    "note": "已完成q11缓存，复用原文件不重新压缩。"
+  },
+  "cmapTables": [
+    {
+      "platformId": 1,
+      "encodingId": 0,
+      "format": 0,
+      "unicode": false,
+      "mappingCount": 255
+    },
+    {
+      "platformId": 1,
+      "encodingId": 2,
+      "format": 2,
+      "unicode": false,
+      "mappingCount": 16168
+    },
+    {
+      "platformId": 3,
+      "encodingId": 4,
+      "format": 2,
+      "unicode": false,
+      "mappingCount": 16168
+    }
+  ],
+  "unicodeMappingAvailable": false,
+  "directTextSupported": false,
+  "notice": "原字库没有Unicode字符映射；保留全部原字形和原编码，当前网页不能用普通汉字直接输入此字库。",
+  "familyName": "全真古印體",
+  "format": "woff2",
+  "faceName": "全真古印體",
+  "sourceFile": "字体/全真古印t.ttf",
+  "license": {
+    "status": "customer-provided-unverified",
+    "embeddedText": [],
+    "embeddedUrls": [],
+    "note": "客户提供字库；原字体授权文本及嵌入标志原样记录，未核实商业或网页分发授权。"
+  }
+}
