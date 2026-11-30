@@ -1,0 +1,49 @@
+{
+  "package": "polygon-clipping",
+  "version": "0.15.7",
+  "repository": "https://github.com/mfogel/polygon-clipping",
+  "commit": "25f2a460ca7bd750d958d3d83b0037a32fcf75f6",
+  "files": [
+    {
+      "file": "polygon-clipping.umd.min.js",
+      "url": "https://raw.githubusercontent.com/mfogel/polygon-clipping/25f2a460ca7bd750d958d3d83b0037a32fcf75f6/dist/polygon-clipping.umd.min.js",
+      "sha256": "7f8619e84a86ce8dd400c9b50430e9c8cf8f26027b19eeb479f109f5c1a9d688",
+      "bytes": 29106
+    },
+    {
+      "file": "LICENSE-polygon-clipping.txt",
+      "url": "https://raw.githubusercontent.com/mfogel/polygon-clipping/25f2a460ca7bd750d958d3d83b0037a32fcf75f6/LICENSE.md",
+      "sha256": "864ae9e4ed75e1571a3bcf5dc9070264213445b32e7e2af5bf60eba46fb656d0",
+      "bytes": 1327
+    },
+    {
+      "file": "LICENSE-robust-predicates.txt",
+      "url": "https://raw.githubusercontent.com/mourner/robust-predicates/v3.0.2/LICENSE",
+      "sha256": "88d9b4eb60579c191ec391ca04c16130572d7eedc4a86daa58bf28c6e14c9bcd",
+      "bytes": 1210
+    },
+    {
+      "file": "LICENSE-Apache-2.0.txt",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    },
+    {
+      "file": "polygon-clipping.js",
+      "sha256": "d994c0026e2008f82c203a3d8967d44f84f6f0baf285cc9cd9b3210812f629d1",
+      "bytes": 29503,
+      "transformation": "Unmodified upstream UMD wrapped in a private CommonJS scope; ESM default export added."
+    },
+    {
+      "file": "LICENSE-splaytree.txt",
+      "url": "https://raw.githubusercontent.com/w8r/splay-tree/24a97e4a7309b874db8e62b2ccd50c74458620d4/Readme.md",
+      "retrievedVia": "https://api.github.com/repos/w8r/splay-tree/git/blobs/2e51d6de20862e7ac952b8fe30c02b3dcb1ea290",
+      "sourceGitBlobSha1": "2e51d6de20862e7ac952b8fe30c02b3dcb1ea290",
+      "section": "License",
+      "sha256": "ee0abf2ef497474b599b4bda829e8bb52ef6a29feb2aff2d497fee9c110f44f6",
+      "bytes": 1101,
+      "repository": "https://github.com/w8r/splay-tree",
+      "commit": "24a97e4a7309b874db8e62b2ccd50c74458620d4"
+    }
+  ]
+}
