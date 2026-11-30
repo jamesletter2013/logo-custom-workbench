@@ -1,0 +1,30 @@
+/* Multiple independent artwork objects. Load after text-editor.css. */
+.logo-panel .logo-source-switch { gap: 8px; padding: 0; margin-bottom: 9px; border: 0; border-radius: 0; background: transparent; }
+.logo-panel .logo-source-switch .logo-source-button { min-height: 38px; padding: 8px 10px; border: 1px solid var(--studio-control-border, #ceced3); border-radius: 9px; color: var(--studio-secondary, #515154); background: #fff; box-shadow: none; font-size: 14px; font-weight: 500; }
+.logo-panel .logo-source-switch .logo-source-button:not(:disabled):hover { color: var(--studio-accent-hover, #a94211); border-color: #c59a7e; background: #fff8f2; }
+.artwork-starter-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 0 0 11px; }
+#addDumpling { flex: 1 1 108px; min-height: 36px; padding: 7px 8px; border-radius: 9px; color: var(--studio-secondary, #515154); font-size: 14px; font-weight: 500; line-height: 1.4; }
+.artwork-starter-note { flex: 0 1 auto; color: var(--studio-muted, #636368); font-size: 14px; line-height: 1.5; }
+.artwork-count, #artworkCount { margin: 0 0 7px; color: var(--studio-secondary, #515154); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.artwork-list, #artworkList { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-height: 176px; padding: 2px; margin: 0 0 11px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #c5c5cb #f5f5f7; }
+.artwork-list:empty, #artworkList:empty { display: none; }
+.artwork-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 8px; min-width: 0; min-height: 58px; width: 100%; padding: 8px; border: 1px solid #dedbd8; border-radius: 9px; color: var(--studio-ink, #1d1d1f); background: #fff; box-shadow: none; text-align: left; cursor: pointer; }
+.artwork-row:hover { border-color: #c59a7e; background: #fffaf6; }
+.artwork-row[aria-pressed="true"], .artwork-row.selected { color: var(--studio-ink, #1d1d1f); border-color: var(--studio-accent, #b94b15); background: #fff2e7; box-shadow: inset 3px 0 0 var(--studio-accent, #b94b15); }
+.artwork-row:focus-visible { outline: 2px solid var(--studio-accent, #b94b15); outline-offset: 2px; }
+.artwork-row img, .artwork-thumb { display: block; grid-column: 1; grid-row: 1 / span 2; width: 36px; height: 36px; border: 1px solid #e3dedb; border-radius: 6px; object-fit: contain; background: repeating-conic-gradient(#efedeb 0 25%, #fff 0 50%) 50% / 10px 10px; pointer-events: none; }
+.artwork-text, .artwork-copy { display: block; min-width: 0; grid-column: 2; }
+.artwork-row strong, .artwork-name, .artwork-title { display: block; margin: 0; color: var(--studio-ink, #1d1d1f); font-size: 14px; font-weight: 550; line-height: 1.4; overflow-wrap: anywhere; }
+.artwork-row small, .artwork-meta { display: block; margin-top: 3px; color: var(--studio-secondary, #515154); font-size: 14px; font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; }
+.artwork-row > :is(strong, small, .artwork-name, .artwork-title, .artwork-meta) { grid-column: 2; }
+.logo-panel #logoPasteHint { display: block; margin: 8px 0 0; color: var(--studio-secondary, #515154); font-size: 14px; line-height: 1.55; }
+.logo-panel #clearLogo { white-space: nowrap; }
+
+@media (max-width: 1180px) and (min-width: 761px) {
+  .artwork-list, #artworkList { max-height: 158px; }
+}
+@media (max-width: 760px) {
+  .artwork-list, #artworkList { max-height: 196px; }
+  .artwork-starter-row { gap: 7px 10px; }
+  #addDumpling { flex: 0 1 auto; padding-left: 12px; padding-right: 12px; }
+}

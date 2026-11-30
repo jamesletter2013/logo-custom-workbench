@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./logo-editor.css">
   <link rel="stylesheet" href="./studio-theme.css?v=08806f3e0f8b">
   <link rel="stylesheet" href="./text-editor.css?v=e0303cc16b25">
+  <link rel="stylesheet" href="./artwork-editor.css?v=14d9a34b6459">
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -50,8 +51,8 @@
           <p id="projectTitle" class="project-order">当前项目</p>
         </div>
         <div class="topbar-actions">
-          <button id="addTextLogoHeader" class="btn btn-secondary" type="button">打字加标</button>
-          <button id="uploadLogoHeader" class="btn btn-primary header-logo-upload" type="button"><svg class="icon"><use href="#i-image"/></svg>放入 LOGO</button>
+          <button id="addTextLogoHeader" class="btn btn-secondary" type="button">加文字</button>
+          <button id="uploadLogoHeader" class="btn btn-primary header-logo-upload" type="button"><svg class="icon"><use href="#i-image"/></svg>加图案</button>
           <label class="btn btn-quiet file-button">导入项目<input id="importProjectInput" type="file" accept="application/json,.json" hidden></label>
           <button id="exportProject" class="btn btn-quiet" type="button">导出项目</button>
           <button id="newProject" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-plus"/></svg>新建项目</button>
@@ -76,14 +77,17 @@
             </section>
 
             <section class="panel logo-panel" aria-labelledby="logo-heading">
-              <div class="panel-heading"><div><span class="section-kicker">素材</span><h2 id="logo-heading">文字与 LOGO</h2></div><button id="clearLogo" class="text-button subtle" type="button" disabled>清除</button></div>
-              <div class="logo-source-switch" role="group" aria-label="加标素材来源"><button id="addImageLogo" class="logo-source-button" type="button" aria-pressed="true">上传图案</button><button id="addTextLogo" class="logo-source-button" type="button" aria-pressed="false">直接打字</button></div>
+              <div class="panel-heading"><div><span class="section-kicker">素材</span><h2 id="logo-heading">文字与 LOGO</h2></div><button id="clearLogo" class="text-button subtle" type="button" disabled>删除选中</button></div>
+              <div class="logo-source-switch" role="group" aria-label="添加文字或图案"><button id="addImageLogo" class="logo-source-button" type="button">加图案</button><button id="addTextLogo" class="logo-source-button" type="button">加文字</button></div>
+              <div class="artwork-starter-row"><button id="addDumpling" class="btn btn-secondary" type="button" title="添加通用饺子起始线稿，可单独移动和缩放">加饺子线稿</button><span class="artwork-starter-note">通用起始图案</span></div>
+              <p id="artworkCount" class="artwork-count" role="status" aria-live="polite">还没有文字或图案</p>
+              <div id="artworkList" class="artwork-list" role="group" aria-label="文字与图案对象列表"></div>
               <label id="logoDropZone" class="logo-drop-zone" for="logoInput" tabindex="0" aria-describedby="logoPasteHint">
                 <input id="logoInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-                <img id="logoPreview" class="logo-preview" alt="已上传的客户 LOGO" hidden>
-                <span class="upload-placeholder"><span class="upload-icon"><svg class="icon"><use href="#i-plus"/></svg></span><strong>放入客户 LOGO</strong><span>点击、拖拽或粘贴图片</span><small>PNG、JPG、WebP</small></span>
+                <img id="logoPreview" class="logo-preview" alt="当前选中的文字或图案预览" hidden>
+                <span class="upload-placeholder"><span class="upload-icon"><svg class="icon"><use href="#i-plus"/></svg></span><strong>添加文字或图案</strong><span>点击选择图片，或拖拽添加</span><small>PNG、JPG、WebP</small></span>
               </label>
-              <p id="logoPasteHint" class="muted">支持 Ctrl+V / ⌘V 粘贴图片。</p>
+              <p id="logoPasteHint" class="muted">点当前预览编辑；Ctrl+V / ⌘V 新增图案。</p>
               <button id="editLogo" class="btn btn-secondary logo-edit-button" type="button" disabled>抠图 / 去底色 / 擦除杂字</button>
               <p id="traceStatus" class="trace-status" role="status">输入文字或放入LOGO开始</p>
               <details id="traceSettings" class="trace-settings">
@@ -100,7 +104,7 @@
             <div class="panel canvas-panel">
               <div class="canvas-header"><div><span class="section-kicker">效果预览</span><h2 id="preview-heading"><span id="selectedProductName">选择一款产品</span></h2></div><select id="productViewSelect" class="product-view-select" aria-label="切换产品照片或加工面" hidden></select></div>
               <div id="printAreaInfo" class="print-area-info" hidden>实际尺寸与可加工区域以产品模板为准。</div>
-              <div class="editor-tools" role="group" aria-label="对象编辑工具"><button id="toolSelect" class="editor-tool-button" type="button" aria-pressed="true">选择 / 移动</button><button id="toolPlace" class="editor-tool-button" type="button" aria-pressed="false">点放置</button><label class="editor-outline-toggle"><input id="outlineView" type="checkbox">轮廓查看</label><span class="editor-tool-help">拖角缩放 · 拖边拉伸</span></div>
+              <div class="editor-tools" role="group" aria-label="对象编辑工具"><button id="toolSelect" class="editor-tool-button" type="button" aria-pressed="true">选择 / 移动</button><button id="toolPlace" class="editor-tool-button" type="button" aria-pressed="false">点放置</button><button id="transformMode" class="editor-tool-button" type="button" title="再次点击选中对象切换旋转">缩放模式</button><label class="editor-outline-toggle"><input id="outlineView" type="checkbox">轮廓查看</label><span class="editor-tool-help">拖角缩放 · 拖边拉伸</span></div>
 
               <div class="stage-viewport">
                 <div class="stage-board stage-shell">
@@ -113,7 +117,7 @@
                 <div id="productViewStrip" class="product-view-strip"></div>
                 <p id="productPhotoSource" class="product-photo-source"></p>
               </section>
-              <p class="stage-help">选择文字或图案后自由拖动。拖角点缩放、拖边点拉伸、拖上方圆柄旋转；“点放置”可直接选落点。轮廓查看不改变导出图案。</p>
+              <p class="stage-help">点选文字或图案可拖动；拖角缩放、拖边拉伸。再次点击已选对象切换旋转，再拖角旋转；文字与图案可分别摆放。</p>
               <div class="canvas-toolbar"><p id="stageCaption">拖动 LOGO 调整位置，使用参数设置实际尺寸。</p><div class="zoom-controls" aria-label="画布缩放"><button id="zoomOut" class="icon-button" type="button" aria-label="缩小预览">−</button><button id="resetPlacement" class="icon-button reset-button" type="button" aria-label="重置 LOGO 位置"><svg class="icon"><use href="#i-reset"/></svg></button><button id="zoomIn" class="icon-button" type="button" aria-label="放大预览">+</button></div></div>
             </div>
             <div class="workflow-note"><svg class="icon"><use href="#i-check"/></svg><p>效果图用于核对外观。生产轮廓保留 LOGO 原稿，并按实际毫米尺寸输出。</p></div>
@@ -183,6 +187,6 @@
     <div class="dialog-actions"><button id="confirmCancel" class="btn btn-secondary" type="button">取消</button><button id="confirmSubmit" class="btn btn-primary" type="button">保存确认记录</button></div>
   </dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=f8d719000c41"></script>
+  <script type="module" src="./app.js?v=1f8cb2465973"></script>
 </body>
 </html>
