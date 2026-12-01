@@ -30,6 +30,7 @@ function fixture({products=[product('bowl'),product('spoon')],sku=null}={}){
     select:async()=>{},
     skuIndex:async()=>sku?.index,
     recognize:async()=>({text:sku?.text||''}),
+    subject:async()=>({subject:null,method:'vision-foreground-v1'}),
   };
   let dialog,document;
   function element(tag){
@@ -105,6 +106,7 @@ function fixture({products=[product('bowl'),product('spoon')],sku=null}={}){
       ...(sku?{
         loadSkuIndex:async options=>{calls.push({kind:'sku-index',options});return hooks.skuIndex(options);},
         recognizeProductScreenshot:async(image,options)=>{calls.push({kind:'sku-ocr',image,options});return hooks.recognize(image,options);},
+        locateProductSubject:async(image,options)=>{calls.push({kind:'subject',image,options});return hooks.subject(image,options);},
       }:{}),
     },
   });
@@ -453,4 +455,39 @@ test('the actual finder routes a real SKU subject to visual matching and display
   assert.match(f.$('finderEvidence').textContent,/已定位商品主体/);
   assert.ok(f.calls.filter(c=>c.kind==='match').length>=2);
   assert.deepEqual(f.selected,[]);assert.deepEqual(f.errors,[]);
+});
+
+
+test('learned subject matching finds the real compressed framed SKU without OCR and never auto-selects',async()=>{
+  const products=JSON.parse(await readFile(new URL('../web/products.json',import.meta.url),'utf8'));
+  const index=JSON.parse(await readFile(new URL('../web/sku-search-index.json',import.meta.url),'utf8'));
+  const image=JSON.parse(await readFile(new URL('./fixtures/sku-cup-3008-foreground.json',import.meta.url),'utf8'));
+  const raw=Buffer.from(image.previewRgb,'base64'),data=new Uint8ClampedArray(128*128*4);
+  for(let i=0;i<128*128;i++){for(let c=0;c<3;c++)data[i*4+c]=raw[i*3+c];data[i*4+3]=255;}
+  const preview={width:128,height:128,data},full=subjectDescriptor(preview,{x:0,y:0,width:128,height:128}).rgb,rgba16=new Uint8ClampedArray(1024);
+  for(let i=0;i<256;i++){for(let c=0;c<3;c++)rgba16[i*4+c]=full[i*3+c];rgba16[i*4+3]=255;}
+  const f=fixture({products,sku:{text:'',index}}),r=image.region;
+  f.hooks.load=async url=>({naturalWidth:image.width,naturalHeight:image.height,key:url});
+  const create=f.document.createElement;
+  f.document.createElement=tag=>{const el=create(tag),get=el.getContext.bind(el);el.getContext=()=>{const ctx=get();ctx.getImageData=(x,y,width,height)=>({width,height,data:width===128?data:rgba16});return ctx;};return el;};
+  f.hooks.connect=async()=>({session:'learned-session',capabilities:['product-image-search','product-image-cache','product-image-subject']});
+  f.hooks.subject=async()=>({method:'vision-foreground-v1',subject:{x:r.x/128,y:r.y/128,width:r.width/128,height:r.height/128}});
+  for(const product of products)for(const view of product.views||[])if(view.searchId)f.stored.add(view.searchId);
+  f.hooks.match=async(url,ids)=>{
+    const args=decodedImage(url).draw.args,isSubject=Math.abs(args[0]-r.x/128*image.width)<.01&&Math.abs(args[1]-r.y/128*image.height)<.01;
+    const allowed=new Set(ids);return{matches:(isSubject?image.subjectMatches:image.posterMatches).filter(x=>allowed.has(x.id)),missing:[]};
+  };
+  f.finder.open();f.upload(file());await f.ready();await f.search();
+  assert.equal(f.cards()[0].dataset.productId,image.expected[0]);
+  assert.equal(f.calls.filter(c=>c.kind==='subject').length,1);
+  assert.match(f.$('finderEvidence').textContent,/已定位商品主体/);assert.deepEqual(f.selected,[]);assert.deepEqual(f.errors,[]);
+});
+
+test('a late learned region is cancelled when the finder closes',async()=>{
+  const f=fixture({sku:{text:'',index:{schema:'logo-studio-sku-search/1',entries:[]}}}),gate=deferred(),entered=deferred();
+  f.hooks.connect=async()=>({session:'learned-session',capabilities:['product-image-search','product-image-subject']});
+  f.hooks.subject=async(image,options)=>{entered.resolve(options);return gate.promise;};
+  f.finder.open();f.upload(file());await f.ready();const pending=f.search(),options=await entered.promise;
+  f.finder.close();assert.equal(options.signal.aborted,true);gate.resolve({subject:{x:.2,y:.2,width:.6,height:.6},method:'vision-foreground-v1'});await pending;
+  assert.equal(f.calls.some(x=>x.kind==='match'),false);assert.equal(f.cards().length,0);assert.deepEqual(f.selected,[]);
 });

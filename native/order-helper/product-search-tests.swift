@@ -26,6 +26,21 @@ func productSearchRows(_ result: [String: Any]) throws -> [(String, Double)] {
 
 do {
     guard CommandLine.arguments.count >= 3 else { throw HelperError("原生测试需要两张本机商品图片") }
+    if #available(macOS 14.0, *), CommandLine.arguments.count >= 4 {
+        let cup = try productImageDataAtPath(CommandLine.arguments[3])
+        func checkCup(_ bytes: Data) throws {
+            let result = try locateProductSubject(bytes)
+            guard let box = result["subject"] as? [String: CGFloat],
+                  let x = box["x"], let y = box["y"], let width = box["width"], let height = box["height"] else { throw HelperError("真实 SKU 未定位到商品主体") }
+            try productSearchCheck(x > 0.20 && x < 0.35 && y > 0.20 && y < 0.35 && width > 0.4 && width < 0.6 && height > 0.5 && height < 0.7,
+                "主体范围必须覆盖完整杯子并排除顶部标题，低画质碎片不得只保留半个杯子")
+        }
+        try checkCup(cup)
+        let compressed = NSBitmapImageRep(cgImage: try imageFrom(cup)).representation(using: .jpeg, properties: [.compressionFactor: 0.35])!
+        try checkCup(compressed)
+        try productSearchRejects("主体 HTTP 不得读取外部路径或 URL") { _ = try locateProductSubjectJSON(["image": "file:///private/test.jpg"]) }
+        try productSearchRejects("主体 HTTP 必须拒绝无效图像") { _ = try locateProductSubjectJSON(["image": "data:image/jpeg;base64,YmFk"]) }
+    }
     let firstPath = CommandLine.arguments[1], secondPath = CommandLine.arguments[2]
     let first = try productImageDataAtPath(firstPath), second = try productImageDataAtPath(secondPath)
     let cache = ProductImageIndex(capacity: 2)
@@ -172,5 +187,5 @@ do {
                    "fullRank": true, "missingIDs": true, "atomicBatch": true, "lru": true,
                    "idValidation": true, "httpAdapters": true, "localPathCLI": true, "available10000": true,
                    "secureArchiveRestart": true, "hashOnlyPersistence": true, "corruptArchiveRejected": true,
-                   "preheatCLI": true, "pasteboardTouched": false])
+                   "preheatCLI": true, "realSkuSubject": true, "pasteboardTouched": false])
 } catch { try? printJSON(["error": error.localizedDescription]); exit(1) }

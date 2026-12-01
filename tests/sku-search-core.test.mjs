@@ -95,3 +95,15 @@ test('generated offline index covers every current catalogue view with valid ima
   const references=catalogueReferences(products),index=decodeSkuIndex(source,references);
   assert.equal(index.size,references.length);assert.ok([...index.values()].some(e=>e.text.includes('直径')));
 });
+
+test('foreground color evidence distinguishes a blue rim from a red rim on mostly white tableware',()=>{
+  const refs=[ref('red','参考甲'),ref('blue','参考乙')];
+  const rim=color=>{const rgb=grid([240,240,240]);for(let x=2;x<14;x++)for(const y of [2,13])rgb.splice((y*16+x)*3,3,...color);return{rgb,width:100,height:70};};
+  const blue=rim([40,150,200]),red=rim([200,45,35]),encode=d=>({...d,rgb:Buffer.from(d.rgb).toString('base64')});
+  const rows=refs.map((r,i)=>({...entry(r,'',[100,100,100]),foreground:encode(i?blue:red),subject:encode(i?red:blue)}));
+  const index=decodeSkuIndex({schema:'logo-studio-sku-search/1',foregroundMethod:'vision-foreground-v1',entries:rows},refs);
+  const matches=refs.map(r=>({id:r.id,distance:1})),options={index,queries:[blue],subjects:[blue],posterMatches:matches,subjectMatches:matches,limit:2};
+  assert.equal(rankSkuMatches(refs,matches,{...options,foreground:true})[0].productId,'blue');
+  assert.equal(rankSkuMatches(refs,matches,options)[0].productId,'red','older helpers use their compatible heuristic descriptors');
+  assert.equal('confidence' in rankSkuMatches(refs,matches,{...options,foreground:true})[0],false);
+});

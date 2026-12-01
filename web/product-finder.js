@@ -1,17 +1,17 @@
 import {catalogueReferences,rankProductMatches,normalizeProductCrop} from './product-match-core.js?v=8c024d287246';
-import {connectOrderHelper,indexProductImages,availableProductImages,matchProductImage,recognizeProductScreenshot} from './order-helper-client.js?v=sku-search-1';
-import {decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary} from './sku-search-core.js?v=5bb451efbdc6';
+import {connectOrderHelper,indexProductImages,availableProductImages,matchProductImage,recognizeProductScreenshot,locateProductSubject} from './order-helper-client.js?v=5efb4cf41f12';
+import {decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary} from './sku-search-core.js?v=dc58553c7600';
 import {detectSkuFrame,detectSkuSubject,subjectDescriptor} from './subject-search-core.js?v=d98a17089936';
 
 const supported=file=>file&&['image/png','image/jpeg','image/webp'].includes(file.type);
 const aborted=()=>new DOMException('已取消查找','AbortError');
 
-export function createProductFinder({anchor=null,getProducts,getState,loadImage,readImage,onSelect,onError,fetchReference,services={connectOrderHelper,indexProductImages,availableProductImages,matchProductImage,recognizeProductScreenshot}}){
+export function createProductFinder({anchor=null,getProducts,getState,loadImage,readImage,onSelect,onError,fetchReference,services={connectOrderHelper,indexProductImages,availableProductImages,matchProductImage,recognizeProductScreenshot,locateProductSubject}}){
   const dialog=document.createElement('dialog');dialog.id='productFinderDialog';dialog.className='product-finder-dialog';
   dialog.innerHTML=`<div class="finder-heading"><h2 id="finderHeading">按图片搜索</h2><button id="finderClose" class="finder-close" type="button" aria-label="关闭识图找产品">×</button></div>
     <div class="finder-layout"><section class="finder-query"><div id="finderDrop" class="finder-drop" tabindex="0" role="button" aria-label="上传、粘贴或拖入商品图片"><svg class="finder-camera" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-camera"/></svg><strong>点击上传商品图片</strong><span>或拖入、Ctrl+V / ⌘V 粘贴</span></div><div id="finderControls" class="finder-actions" hidden><button id="finderChoose" class="text-button" type="button">更换图片</button><button id="finderZoom" class="text-button" type="button" disabled>放大框选</button><button id="finderResetCrop" class="text-button" type="button" disabled>恢复整图</button></div><input id="finderInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
     <div id="finderImageWrap" class="finder-image-wrap" hidden><canvas id="finderSource" aria-label="拖动框选要查找的商品"></canvas></div><p id="finderCropHint" class="muted" hidden>保留 SKU 图文字和规格，可框去聊天窗口等外框。</p><p id="finderEvidence" class="muted" hidden></p><div class="finder-submit-row"><button id="finderSearch" class="btn btn-primary finder-submit" type="button" disabled>搜索</button></div>
-    <p id="finderStatus" class="finder-status muted" role="status" aria-live="polite"></p><div id="finderHelper" class="finder-helper" hidden><p>大图库使用本机图片缓存。请退出旧版定制交接助手，下载并打开 1.3.0 或更新版本，再点击查找。</p><a href="./downloads/order-helper-macos.zip?v=1.3.0" download>下载 Mac 助手</a><a href="logo-studio-helper://open">打开已安装的助手</a></div></section>
+    <p id="finderStatus" class="finder-status muted" role="status" aria-live="polite"></p><div id="finderHelper" class="finder-helper" hidden><p>大图库使用本机图片缓存。请退出旧版定制交接助手，下载并打开 1.4.0 或更新版本，再点击查找。</p><a href="./downloads/order-helper-macos.zip?v=1.4.0" download>下载 Mac 助手</a><a href="logo-studio-helper://open">打开已安装的助手</a></div></section>
     <section id="finderResultsSection" class="finder-results-section" hidden><h3>相似产品</h3><p id="finderLibrary" class="muted"></p><p class="muted">核对款式、花色和尺寸后选择。</p><div id="finderEmpty" class="finder-empty">放入商品图后，点击“搜索”。</div><div id="finderResults" class="finder-results"></div></section></div>`;
   dialog.setAttribute('aria-labelledby','finderHeading');
   document.body.append(dialog);
@@ -66,7 +66,7 @@ export function createProductFinder({anchor=null,getProducts,getState,loadImage,
     const out=document.createElement('canvas');out.width=Math.max(1,Math.round(c.width*ratio));out.height=Math.max(1,Math.round(c.height*ratio));
     const ctx=out.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,out.width,out.height);ctx.drawImage(image,c.x,c.y,c.width,c.height,0,0,out.width,out.height);return out.toDataURL('image/jpeg',.88);
   }
-  function skuQuerySamples(image,crop){
+  function skuQuerySamples(image,crop,foreground=null){
     const out=document.createElement('canvas');out.width=16;out.height=16;
     const ctx=out.getContext('2d',{willReadFrequently:true});if(typeof ctx?.getImageData!=='function')return[];
     const sample=box=>{ctx.fillStyle='#ffffff';ctx.fillRect(0,0,16,16);ctx.drawImage(image,box.x,box.y,box.width,box.height,0,0,16,16);return{width:box.width,height:box.height,crop:box,rgb:skuPixels(ctx.getImageData(0,0,16,16))};};
@@ -77,7 +77,7 @@ export function createProductFinder({anchor=null,getProducts,getState,loadImage,
     const preview=document.createElement('canvas');preview.width=128;preview.height=128;
     const context=preview.getContext('2d',{willReadFrequently:true});context.fillStyle='#ffffff';context.fillRect(0,0,128,128);
     context.drawImage(image,crop.x,crop.y,crop.width,crop.height,0,0,128,128);
-    const pixels=context.getImageData(0,0,128,128),frame=detectSkuFrame(pixels),subject=detectSkuSubject(pixels);
+    const pixels=context.getImageData(0,0,128,128),frame=detectSkuFrame(pixels),subject=foreground?{x:foreground.x*128,y:foreground.y*128,width:foreground.width*128,height:foreground.height*128}:detectSkuSubject(pixels);
     if(frame){const descriptor=subjectDescriptor(pixels,frame,crop.width,crop.height);samples.push({...descriptor,kind:'frame',crop:{x:crop.x+frame.x/128*crop.width,y:crop.y+frame.y/128*crop.height,width:descriptor.width,height:descriptor.height}});}
     if(subject){
       const descriptor=subjectDescriptor(pixels,subject,crop.width,crop.height);
@@ -85,22 +85,27 @@ export function createProductFinder({anchor=null,getProducts,getState,loadImage,
     }
     return samples;
   }
-  async function prepareSkuSearch(references,op){
+  async function prepareSkuSearch(references,op,useForeground=false){
     const queries=skuQuerySamples(state.image,state.crop);if(!queries.length)return{queries,index:null,text:'',warning:''};
     const signal=controller.signal;
     const tasks=await Promise.allSettled([
       (async()=>{
         if(!skuIndexData){
           if(services.loadSkuIndex)skuIndexData=await services.loadSkuIndex({signal});
-          else{const response=await fetch('./sku-search-index.json?v=subject-search-1',{signal,cache:'no-cache'});if(!response.ok)throw new Error('SKU 图库索引加载失败');skuIndexData=await response.json();}
+          else{const response=await fetch('./sku-search-index.json?v=4b1946be28e1',{signal,cache:'no-cache'});if(!response.ok)throw new Error('SKU 图库索引加载失败');skuIndexData=await response.json();}
         }
         active(op);return decodeSkuIndex(skuIndexData,references);
       })(),
-      services.recognizeProductScreenshot?services.recognizeProductScreenshot(imageForVision(state.image,state.crop,1200),{signal}):Promise.reject(new Error('SKU 文字识别不可用'))
+      services.recognizeProductScreenshot?services.recognizeProductScreenshot(imageForVision(state.image,state.crop,1200),{signal}):Promise.reject(new Error('SKU 文字识别不可用')),
+      useForeground&&services.locateProductSubject?services.locateProductSubject(imageForVision(state.image,state.crop,1200),{signal}):Promise.resolve(null)
     ]);active(op);
     const index=tasks[0].status==='fulfilled'?tasks[0].value:null,text=tasks[1].status==='fulfilled'?tasks[1].value.text:'';
     const warnings=[];if(!index?.size)warnings.push('SKU 图库索引暂不可用，仅按外观查找');else if(tasks[1].status!=='fulfilled')warnings.push('文字识别未完成，规格未参与排序');
-    return{queries,subjects:queries.filter(sample=>sample.kind==='subject'),index,text,warning:warnings.join('；')};
+    if(useForeground&&tasks[2].status==='rejected')warnings.push('商品主体识别未完成，暂按原有外观查找');
+    const region=tasks[2].status==='fulfilled'?tasks[2].value?.subject:null;
+    const foreground=!!region&&!![...(index?.values()||[])].some(entry=>entry.foreground);
+    const samples=foreground?skuQuerySamples(state.image,state.crop,region):queries;
+    return{queries:samples,subjects:samples.filter(sample=>sample.kind==='subject'),foreground,index,text,warning:warnings.join('；')};
   }
   const preparedKey=reference=>reference.searchId?'sha256:'+reference.searchId:reference.sourceKey;
   const hex=buffer=>Array.from(new Uint8Array(buffer),v=>v.toString(16).padStart(2,'0')).join('');
@@ -210,7 +215,7 @@ export function createProductFinder({anchor=null,getProducts,getState,loadImage,
       if(!ready.length)throw new Error(firstFailure?.message||'产品图加载失败，请检查网络后重试。');
       const unique=[...new Map(ready.map(ref=>[ref.id,ref])).values()];
       active(op);status('正在识别 SKU 文字、规格和画面…');
-      const skuSearch=await prepareSkuSearch(ready,op);active(op);
+      const skuSearch=await prepareSkuSearch(ready,op,health.capabilities?.includes('product-image-subject'));active(op);
       const summary=skuQuerySummary(skuSearch.text),subjectLocated=!!skuSearch.subjects?.length;
       $('finderEvidence').textContent=[subjectLocated?'已定位商品主体，按形状、颜色和花纹比对。':'',summary?`识别到：${summary}`:''].filter(Boolean).join(' ');$('finderEvidence').hidden=!summary&&!subjectLocated;
       const queries=[{image:imageForVision(state.image,state.crop),kind:'poster'},...skuSearch.queries.slice(1).map(sample=>({image:imageForVision(state.image,sample.crop),kind:sample.kind==='subject'?'subject':'poster'}))],ids=unique.map(ref=>ref.id);

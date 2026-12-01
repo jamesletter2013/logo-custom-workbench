@@ -3,6 +3,7 @@ let session = null;
 let copySupported = false;
 let productSearchSupported = false;
 let productCacheSupported = false;
+let productSubjectSupported = false;
 const COPY_CAPABILITIES = ['order-text-and-files', 'logo-plt-filename'];
 
 function cancelled() {
@@ -45,6 +46,7 @@ export async function connectOrderHelper({forCopy = false, forProductSearch = fa
   copySupported = Array.isArray(health.capabilities) && COPY_CAPABILITIES.every(capability => health.capabilities.includes(capability));
   productSearchSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-search');
   productCacheSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-cache');
+  productSubjectSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-subject');
   if (forCopy && !copySupported) {session = null;throw new Error('请更新定制交接助手至 1.1.0 或更新版本：退出旧助手，下载并打开新版后再复制订单文字和附件。');}
   if (forProductCache && !productCacheSupported) throw new Error('大图库与产品图片缓存需要定制交接助手 1.3.0 或更新版本：请退出旧助手，下载并打开新版后重试。');
   if (forProductSearch && !productSearchSupported) throw new Error('产品图片识别需要定制交接助手 1.2.0 或更新版本：请退出旧助手，下载并打开新版后重试。');
@@ -142,4 +144,21 @@ export async function matchProductImage(image, referenceIds, {signal} = {}) {
     seen.add(id);
   }
   return {matches: result.matches.map(({id, distance}) => ({id, distance})), missing: result.missing.slice()};
+}
+
+/** Locate the physical product before matching shape, color and pattern. The
+ * normalized region is relative to the supplied image, with top-left origin. */
+export async function locateProductSubject(image, {signal} = {}) {
+  checkCancellation(signal);
+  if (!validImage(image)) throw new Error('商品主体识别需要有效图片');
+  if (!session || !productSubjectSupported) await connectOrderHelper({forProductSearch: true, signal});
+  if (!productSubjectSupported) throw new Error('商品主体识别需要 1.4.0 助手与 macOS 14 或更新版本');
+  const result = await request('/v1/products/subject', {body: {image}, timeout: 60000, signal, preserveAbort: true});
+  if (result?.method !== 'vision-foreground-v1' || !Object.hasOwn(result, 'subject')) throw new Error('本机助手返回的商品主体无效');
+  const box = result.subject;
+  if (box === null) return {subject: null, method: result.method};
+  if (!box || ['x','y','width','height'].some(key => typeof box[key] !== 'number' || !Number.isFinite(box[key])) ||
+      box.x < 0 || box.y < 0 || box.width <= 0 || box.height <= 0 || box.x + box.width > 1.000001 || box.y + box.height > 1.000001)
+    throw new Error('本机助手返回的商品主体范围无效');
+  return {subject: {x: box.x, y: box.y, width: box.width, height: box.height}, method: result.method};
 }

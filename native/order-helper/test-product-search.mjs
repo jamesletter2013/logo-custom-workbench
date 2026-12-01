@@ -29,7 +29,7 @@ try {
   const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64';
   await run('xcrun', ['swiftc', '-swift-version', '5', '-O', '-target', `${arch}-apple-macosx13.0`,
     '-framework', 'AppKit', '-framework', 'Vision', '-framework', 'Network', main, '-o', binary], { maxBuffer: 1024 * 1024 });
-  const { stdout } = await run(binary, fixtures.map(value => path.resolve(value)), { maxBuffer: 1024 * 1024 });
+  const { stdout } = await run(binary, [...fixtures.map(value => path.resolve(value)), path.join(root, 'tests/fixtures/sku-cup-3008.jpg')], { maxBuffer: 1024 * 1024 });
   const result = JSON.parse(stdout);
   if (!result.ok || result.selfDistance >= .00001 || result.pasteboardTouched !== false) throw new Error('原生商品检索回归未通过');
   console.log(JSON.stringify(result));

@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "2a8b201c33f339a50407a9df9c39fd5d448d35ee750ea57846ac9a802e2812cc",
+  "sourceSha256": "0a68c22af18f7433c6ca3cb2efd6c9782a44f0f2b0d8c69ff1e6879f60b79856",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "0ca86099d7dee012c1dab417adde2f4dc7d3209c26cea7cf5cc9dc906f4c972f",
+      "sha256": "f789fae2333459c19cda645003561ebf8a7955724a4ea59b879dfde7c1c15505",
       "bytes": 97960,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 28798
+      "compressedBytes": 28797
     },
     {
       "logicalPath": "arc-core.js",
@@ -1536,10 +1536,10 @@
     {
       "logicalPath": "downloads/order-helper-macos.zip",
       "source": "downloads/order-helper-macos.zip",
-      "sha256": "a4ab0b02558858bdd2193c5cfd86a7134b20c1a659b155c7a3c37158b718e879",
-      "bytes": 270275,
+      "sha256": "b83cf9f53ebffa295a11dfb521ee8e0939c536ad0c884b659d6429531b125958",
+      "bytes": 289993,
       "contentType": "application/octet-stream",
-      "compressedBytes": 266685
+      "compressedBytes": 286407
     },
     {
       "logicalPath": "font-catalog.js",
@@ -1552,10 +1552,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "64e7be014100467d0d36a6ee6cea03fd8202b01da363e479d6e75ccc989a650d",
+      "sha256": "2a195d5de271c4af62bc5602a9c1e86ea5da28a9dc6f2e467d110d499c589427",
       "bytes": 23681,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 6732
+      "compressedBytes": 6735
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1592,18 +1592,18 @@
     {
       "logicalPath": "order-helper-client.js",
       "source": "order-helper-client.js",
-      "sha256": "d1d0a6c3f82345f7bcf3e6bde37e8a8d35038cb005039a48f935861f387a6710",
-      "bytes": 9423,
+      "sha256": "5efb4cf41f121e215a819491bfbe39263ed94c839cb469f9837e91244c580142",
+      "bytes": 10926,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 2923
+      "compressedBytes": 3323
     },
     {
       "logicalPath": "order-tools.js",
       "source": "order-tools.js",
-      "sha256": "bc2caf3aa532ee6767ea653b1b18d30b617f406d13c81c9bcd8cf39af41cc8c0",
+      "sha256": "ade5480c015cd5e56003ec7a5ff0e3c001ba910dc4a4d5f9c614cab627873b17",
       "bytes": 8772,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 3029
+      "compressedBytes": 3028
     },
     {
       "logicalPath": "pick-handles.js",
@@ -1640,10 +1640,10 @@
     {
       "logicalPath": "product-finder.js",
       "source": "product-finder.js",
-      "sha256": "1ed6207f1937472f14b054169459086bd6e597b75fc56873cfc3ff323ef12c11",
-      "bytes": 30016,
+      "sha256": "9870185e78edcc4e3439939414d36c0566a0c9b346b7277adb628dd68e6ba6d4",
+      "bytes": 30806,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 9771
+      "compressedBytes": 9998
     },
     {
       "logicalPath": "product-match-core.js",
@@ -1672,18 +1672,18 @@
     {
       "logicalPath": "sku-search-core.js",
       "source": "sku-search-core.js",
-      "sha256": "5bb451efbdc62b2afb035b95e523fa56491ef2e1d37f68d03951087b946b18c6",
-      "bytes": 12131,
+      "sha256": "dc58553c7600d8a9bcbd74071cffce91cc20406eb2f2f9d210f53e68d91b8977",
+      "bytes": 13426,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 5043
+      "compressedBytes": 5569
     },
     {
       "logicalPath": "sku-search-index.json",
       "source": "sku-search-index.json",
-      "sha256": "248fe7fc22dedc36c87344461a3babb08b68ff75002f9ff8915517ffed08b430",
-      "bytes": 7190684,
+      "sha256": "4b1946be28e148608b36596edd2535934d933fbde34777506cf2f963e01df97c",
+      "bytes": 10654235,
       "contentType": "application/json; charset=utf-8",
-      "compressedBytes": 3975624
+      "compressedBytes": 5992174
     },
     {
       "logicalPath": "studio-theme.css",

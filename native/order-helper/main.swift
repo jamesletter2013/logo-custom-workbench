@@ -4,6 +4,7 @@ import Network
 import ImageIO
 import Foundation
 import CryptoKit
+import CoreVideo
 
 let allowedOrigins: Set<String> = [
     "https://logo-custom-studio-1129.jamesletter2013.chatgpt.site",
@@ -11,8 +12,11 @@ let allowedOrigins: Set<String> = [
 ]
 let port: UInt16 = 47831
 let maximumBody = 24 * 1024 * 1024
-let helperVersion = "1.3.0"
-let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search", "product-image-cache"]
+let helperVersion = "1.4.0"
+let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search", "product-image-cache"] + { () -> [String] in
+    if #available(macOS 14.0, *) { return ["product-image-subject"] }
+    return []
+}()
 let session = UUID().uuidString + UUID().uuidString
 let workQueue = DispatchQueue(label: "studio.order.work")
 var latestFolder: URL?
@@ -150,6 +154,89 @@ func productDataFromImageURL(_ value: String) throws -> Data {
     if value.hasPrefix("data:image/webp;base64,"), let comma = value.firstIndex(of: ","),
        let data = Data(base64Encoded: String(value[value.index(after: comma)...])) { return data }
     return try dataFromImageURL(value)
+}
+
+// Bounds use top-left normalized coordinates, matching Canvas drawImage and
+// the catalogue descriptor builder. No query image, mask or path is persisted.
+struct ProductSubjectBox {
+    var rect: CGRect
+    let area: Int
+    let instance: Int
+}
+
+func mergeProductSubjectRegions(_ regions: [ProductSubjectBox]) -> CGRect? {
+    let ordered = regions.sorted { $0.area == $1.area ? $0.instance < $1.instance : $0.area > $1.area }
+    guard let seed = ordered.first else { return nil }
+    var bounds = seed.rect
+    // Compression can split one patterned item into two foreground instances.
+    // Join substantial vertically aligned fragments; unrelated side-by-side
+    // props and small captions do not extend the selected product region.
+    for region in ordered.dropFirst() {
+        let other = region.rect
+        let overlap = max(0, min(bounds.maxX, other.maxX) - max(bounds.minX, other.minX))
+        let gap = max(0, max(bounds.minY, other.minY) - min(bounds.maxY, other.maxY))
+        if Double(region.area) >= Double(seed.area) * 0.25 &&
+            overlap >= min(bounds.width, other.width) * 0.7 && gap <= max(bounds.height, other.height) * 0.22 {
+            bounds = bounds.union(other)
+        }
+    }
+    let px = min(0.03, bounds.width * 0.04), py = min(0.03, bounds.height * 0.04)
+    let padded = bounds.insetBy(dx: -px, dy: -py).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+    return padded.width > 0 && padded.height > 0 ? padded : nil
+}
+
+func locateProductSubject(_ data: Data) throws -> [String: Any] {
+    _ = try imageFrom(data) // Apply the shared input size/format limits first.
+    guard #available(macOS 14.0, *) else { throw HelperError("商品主体识别需要 macOS 14 或更新版本") }
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 768,
+            kCGImageSourceCreateThumbnailWithTransform: true
+          ] as CFDictionary) else { throw HelperError("未能读取商品主体图片") }
+    let request = VNGenerateForegroundInstanceMaskRequest()
+    try VNImageRequestHandler(cgImage: image).perform([request])
+    guard let observation = request.results?.first else { return ["subject": NSNull(), "method": "vision-foreground-v1"] }
+    let mask = observation.instanceMask
+    guard CVPixelBufferGetPixelFormatType(mask) == kCVPixelFormatType_OneComponent8,
+          CVPixelBufferLockBaseAddress(mask, .readOnly) == kCVReturnSuccess else { throw HelperError("商品主体蒙版格式无效") }
+    defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddress(mask) else { throw HelperError("商品主体蒙版为空") }
+    let width = CVPixelBufferGetWidth(mask), height = CVPixelBufferGetHeight(mask), stride = CVPixelBufferGetBytesPerRow(mask)
+    var instances: [Int: [Int]] = [:]
+    for y in 0..<height { for x in 0..<width {
+        let id = Int(base.advanced(by: y * stride + x).assumingMemoryBound(to: UInt8.self).pointee)
+        if id > 0 {
+            let old = instances[id] ?? [width, height, 0, 0, 0]
+            instances[id] = [min(old[0], x), min(old[1], y), max(old[2], x + 1), max(old[3], y + 1), old[4] + 1]
+        }
+    }}
+    let regions = instances.map { id, b in ProductSubjectBox(rect: CGRect(
+        x: Double(b[0]) / Double(width), y: Double(b[1]) / Double(height),
+        width: Double(b[2] - b[0]) / Double(width), height: Double(b[3] - b[1]) / Double(height)), area: b[4], instance: id) }
+    guard let box = mergeProductSubjectRegions(regions) else { return ["subject": NSNull(), "method": "vision-foreground-v1"] }
+    return ["subject": ["x": box.minX, "y": box.minY, "width": box.width, "height": box.height], "method": "vision-foreground-v1"]
+}
+
+func locateProductSubjectJSON(_ json: [String: Any]) throws -> [String: Any] {
+    guard let image = json["image"] as? String else { throw HelperError("请提供商品主体图片") }
+    return try locateProductSubject(productDataFromImageURL(image))
+}
+
+// Explicit local paths are accepted only by the offline CLI, never HTTP.
+func locateProductSubjectsFromPaths(_ json: [String: Any]) throws -> [String: Any] {
+    guard let rows = json["references"] as? [[String: Any]], rows.count <= maximumProductFeatures else { throw HelperError("请提供最多 10000 张本机商品图片") }
+    var subjects: [[String: Any]] = []
+    var seen = Set<String>()
+    for row in rows {
+        guard let id = row["id"] as? String, !id.isEmpty, id.utf8.count <= 1024, seen.insert(id).inserted,
+              let path = row["path"] as? String else { throw HelperError("商品主体图片缺少或重复编号、本机路径") }
+        try autoreleasepool {
+            var result = try locateProductSubject(productImageDataAtPath(path)); result["id"] = id
+            subjects.append(result)
+        }
+    }
+    return ["subjects": subjects]
 }
 
 func defaultProductFeatureCacheDirectory() -> URL {
@@ -605,7 +692,7 @@ final class HTTPPeer {
             respond(403, ["error": "只允许定制工作台连接此助手"], origin: nil); return true
         }
         let method = String(request[0]), path = String(request[1])
-        guard ["/v1/health", "/v1/recognize", "/v1/copy", "/v1/products/index", "/v1/products/match", "/v1/products/available"].contains(path) else { respond(404, ["error": "接口不存在"], origin: origin); return true }
+        guard ["/v1/health", "/v1/recognize", "/v1/copy", "/v1/products/index", "/v1/products/match", "/v1/products/available", "/v1/products/subject"].contains(path) else { respond(404, ["error": "接口不存在"], origin: origin); return true }
         guard headers["transfer-encoding"] == nil, let length = Int(headers["content-length"] ?? "0"), length >= 0, length <= maximumBody else {
             respond(400, ["error": "请求长度无效"], origin: origin); return true
         }
@@ -632,6 +719,8 @@ final class HTTPPeer {
                         do { send(200, try copyPacket(json), origin: origin) }
                         catch { send(422, ["error": error.localizedDescription], origin: origin) }
                     }
+                } else if path == "/v1/products/subject" {
+                    send(200, try locateProductSubjectJSON(json), origin: origin)
                 } else if path == "/v1/products/index" {
                     send(200, try indexProductImages(json), origin: origin)
                 } else if path == "/v1/products/match" {
@@ -712,6 +801,12 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--product-se
         guard input.count <= maximumBody,
               let json = try JSONSerialization.jsonObject(with: input) as? [String: Any] else { throw HelperError("商品图片预热 JSON 无效或过大") }
         try printJSON(preheatProductsFromPaths(json))
+    } catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
+} else if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--product-subjects" {
+    do {
+        let input = FileHandle.standardInput.readData(ofLength: maximumBody + 1)
+        guard input.count <= maximumBody, let json = try JSONSerialization.jsonObject(with: input) as? [String: Any] else { throw HelperError("商品主体 JSON 无效或过大") }
+        try printJSON(locateProductSubjectsFromPaths(json))
     } catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
 } else if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--recognize" {
     do { try printJSON(recognize(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))) }

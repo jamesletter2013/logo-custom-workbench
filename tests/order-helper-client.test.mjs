@@ -268,3 +268,25 @@ test('SKU OCR reuses the authenticated product session and suppresses aborted or
   }});
   await assert.rejects(late.context.recognizeProductScreenshot(picture,{signal:lateController.signal}),e=>e.name==='AbortError');
 });
+
+
+test('learned foreground localization preserves coordinates and requires the advertised capability',async()=>{
+  const subject={x:.28,y:.27,width:.46,height:.62};
+  const f=fixture({health:{capabilities:['product-image-search','product-image-subject']},fetchHook:async path=>path==='/v1/products/subject'?{ok:true,json:async()=>({subject,method:'vision-foreground-v1'})}:null});
+  const result=await f.context.locateProductSubject('data:image/jpeg;base64,Y3Vw');
+  assert.deepEqual(JSON.parse(JSON.stringify(result.subject)),subject);
+  assert.deepEqual(f.calls.map(x=>x.path),['/v1/health','/v1/products/subject']);
+  assert.equal(f.calls[1].headers['X-Logo-Studio-Session'],'fixture-session');
+  const old=fixture({health:{capabilities:['product-image-search']}});
+  await assert.rejects(old.context.locateProductSubject('data:image/jpeg;base64,Y3Vw'),/1\.4\.0/);
+  assert.equal(old.calls.some(x=>x.path==='/v1/products/subject'),false);
+});
+
+test('foreground localization rejects out-of-image regions and aborts late responses',async()=>{
+  for(const subject of [{x:-.1,y:0,width:1,height:1},{x:.8,y:0,width:.5,height:1},{x:0,y:0,width:0,height:1}]){
+    const f=fixture({health:{capabilities:['product-image-search','product-image-subject']},fetchHook:async path=>path==='/v1/products/subject'?{ok:true,json:async()=>({subject,method:'vision-foreground-v1'})}:null});
+    await assert.rejects(f.context.locateProductSubject('data:image/jpeg;base64,Y3Vw'),/范围无效/);
+  }
+  const controller=new AbortController();controller.abort();const f=fixture();
+  await assert.rejects(f.context.locateProductSubject('data:image/jpeg;base64,Y3Vw',{signal:controller.signal}),{name:'AbortError'});assert.equal(f.calls.length,0);
+});

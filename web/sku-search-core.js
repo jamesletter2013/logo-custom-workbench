@@ -91,6 +91,31 @@ export function skuVisualDistance(query, reference) {
   return .72 * color / (768 * 255) + .20 * edge / (240 * 510) + .08 * ratio;
 }
 
+// The white interior of tableware dominates an average RGB grid. Give the
+// smaller colored rim or pattern its own hue evidence after subject isolation.
+// This remains a ranking term; it cannot establish a SKU or physical size.
+function accentDistance(query,reference){
+  const histogram=rgb=>{
+    const bins=new Array(12).fill(0);let total=0;
+    for(let i=0;i<768;i+=3){
+      const r=rgb[i],g=rgb[i+1],b=rgb[i+2],hi=Math.max(r,g,b),lo=Math.min(r,g,b),chroma=hi-lo;
+      if(chroma<18||hi<35)continue;
+      const hue=hi===r?((g-b)/chroma+6)%6:hi===g?(b-r)/chroma+2:(r-g)/chroma+4;
+      bins[Math.floor(hue*2)%12]+=chroma;total+=chroma;
+    }
+    return{bins,total};
+  };
+  const a=histogram(query.rgb),b=histogram(reference.rgb);
+  if(a.total<384)return null;
+  if(b.total<384)return .5;
+  return a.bins.reduce((sum,value,i)=>sum+Math.abs(value/a.total-b.bins[i]/b.total),0)/2;
+}
+function foregroundDistance(query,reference){
+  const base=skuVisualDistance(query,reference);if(base===null)return null;
+  const color=accentDistance(query,reference);
+  return color===null?base:.9*base+.1*color;
+}
+
 const referenceKey = reference => JSON.stringify([reference.productId, reference.viewId]);
 const conflictPriority = candidate => Number(!!candidate.specConflicts.length &&
   (candidate.specConflicts.includes('配色不同') || !candidate.matchReasons.includes('型号一致')));
@@ -113,12 +138,13 @@ export function decodeSkuIndex(value, references) {
     // Pure camera numbers and IMG/DSC names never become invented SKUs.
     const prefix=/^(\d{3,6}(?:[.-]\d+)*)(?=[-_]?[\u3400-\u9fff])/.exec(name);
     evidence.fileModels=prefix?[prefix[1]]:[];
-    let subject=null;
-    if(entry.subject&&typeof entry.subject.rgb==='string'&&entry.subject.rgb.length===1024&&/^[A-Za-z0-9+/]+$/.test(entry.subject.rgb)&&
-        Number.isFinite(entry.subject.width)&&entry.subject.width>0&&Number.isFinite(entry.subject.height)&&entry.subject.height>0){
-      const raw=atob(entry.subject.rgb);if(raw.length===768)subject={width:entry.subject.width,height:entry.subject.height,rgb:Array.from(raw,c=>c.charCodeAt(0))};
-    }
-    out.set(key, {...entry, subject, rgb:Array.from(bytes, byte => byte.charCodeAt(0)), evidence});
+    const decodeSubject=value=>{
+      if(!value||typeof value.rgb!=='string'||value.rgb.length!==1024||!/^[A-Za-z0-9+/]+$/.test(value.rgb)||!Number.isFinite(value.width)||value.width<=0||!Number.isFinite(value.height)||value.height<=0)return null;
+      const raw=atob(value.rgb);return raw.length===768?{width:value.width,height:value.height,rgb:Array.from(raw,c=>c.charCodeAt(0))}:null;
+    };
+    const subject=decodeSubject(entry.subject);
+    const foreground=value.foregroundMethod==='vision-foreground-v1'?decodeSubject(entry.foreground):null;
+    out.set(key, {...entry, subject, foreground, rgb:Array.from(bytes, byte => byte.charCodeAt(0)), evidence});
   }
   return out;
 }
@@ -127,7 +153,7 @@ export function decodeSkuIndex(value, references) {
  * OCR evidence. The index is joined by product AND view, never by basename.
  * Every candidate remains reviewable, with conflicting specifications labeled.
  */
-export function rankSkuMatches(references, matches, {index, queries = [], subjects = [], posterMatches, subjectMatches, queryText = '', limit = 5} = {}) {
+export function rankSkuMatches(references, matches, {index, queries = [], subjects = [], posterMatches, subjectMatches, foreground = false, queryText = '', limit = 5} = {}) {
   if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('候选数量必须是非负整数');
   if (!(index instanceof Map) || !index.size || !queries.length) return rankProductMatches(references, matches, {limit});
   const native = new Map();
@@ -149,7 +175,7 @@ export function rankSkuMatches(references, matches, {index, queries = [], subjec
     if (!native.has(ref.id)) continue;
     const entry = index.get(referenceKey(ref)), distance = native.get(ref.id);
     const poster = entry ? Math.min(...queries.map(query => skuVisualDistance(query,entry) ?? 1)) : null;
-    const subject = entry&&subjects.length?Math.min(...subjects.map(query=>skuVisualDistance(query,entry.subject||entry)??1)):null;
+    const subject = entry&&subjects.length?Math.min(...subjects.map(query=>(foreground?foregroundDistance:skuVisualDistance)(query,(foreground?entry.foreground:null)||entry.subject||entry)??1)):null;
     const evidence = entry?.evidence || skuEvidence([ref.sku,ref.productName,ref.variant].filter(Boolean).join('\n'));
     const {adjustment,reasons,conflicts,coverage} = comparison(queryEvidence,evidence);
     const visual = poster ?? .30;
