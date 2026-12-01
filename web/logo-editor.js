@@ -1,9 +1,9 @@
-import {extractLogoPixels} from './cutout-core.js?v=24980394653c';
+import {extractLogoPixels} from './cutout-core.js?v=d0d321d3a13e';
 
 export function createLogoEditor({loadImage,onApply,onError}){
   const dialog=document.createElement('dialog');dialog.id='logoEditorDialog';dialog.className='logo-editor-dialog';
   dialog.innerHTML=`<div class="dialog-head"><div><h2>抠图与字形精修</h2><p>先框选 LOGO，再去底色。木纹、反光和立体字可放大后擦除杂物、补笔，或从空白底稿描摹。</p></div><button id="cutoutCancel" class="btn btn-quiet" type="button">取消</button></div>
-    <div class="cutout-toolbar" role="group" aria-label="抠图工具"><button id="cutoutCropTool" class="btn btn-secondary" type="button">框选保留</button><button id="cutoutEraseTool" class="btn btn-secondary" type="button">框选擦除</button><button id="cutoutBrushErase" class="btn btn-secondary" type="button">画笔擦除</button><button id="cutoutBrushAdd" class="btn btn-secondary" type="button">补笔 / 描摹</button><button id="cutoutPickTool" class="btn btn-secondary" type="button">取色</button><button id="cutoutUndo" class="btn btn-quiet" type="button">撤销</button><button id="cutoutRedo" class="btn btn-quiet" type="button">重做</button></div>
+    <div class="cutout-toolbar" role="group" aria-label="抠图工具"><button id="cutoutCropTool" class="btn btn-secondary" type="button">框选保留</button><button id="cutoutEraseTool" class="btn btn-secondary" type="button">框选擦除</button><button id="cutoutBrushErase" class="btn btn-secondary" type="button">画笔擦除</button><button id="cutoutBrushAdd" class="btn btn-secondary" type="button">补笔 / 描摹</button><button id="cutoutPickTool" class="btn btn-secondary" type="button">取色</button><button id="cutoutFlip" class="btn btn-secondary" type="button" title="图案和背景反了时，切换保留深色或浅色">切换深浅</button><button id="cutoutUndo" class="btn btn-quiet" type="button">撤销</button><button id="cutoutRedo" class="btn btn-quiet" type="button">重做</button></div>
     <div class="cutout-view-controls"><label>放大查看<select id="cutoutZoom"><option value="1">适合窗口</option><option value="2">2 倍</option><option value="4">4 倍</option><option value="8">8 倍</option></select></label><label>画笔直径 <output id="cutoutBrushValue">8 px</output><input id="cutoutBrushSize" type="range" min="1" max="100" step="1" value="8"></label><label class="cutout-check-label"><input id="cutoutOverlay" type="checkbox" checked>原图叠加青色蒙版</label><label class="cutout-check-label"><input id="cutoutBlank" type="checkbox">从空白底稿描摹</label><button id="cutoutReset" class="btn btn-quiet" type="button">恢复原图设置</button></div>
     <div class="cutout-images"><section><h3>原图 · 青色表示保留笔画</h3><div class="cutout-scroll"><canvas id="cutoutSource" width="800" height="400" aria-label="原图：框选、取色或手工描摹"></canvas></div></section><section><h3>透明底预览 · 可直接擦除或补笔</h3><div class="cutout-scroll cutout-checker"><canvas id="cutoutPreview" width="800" height="400" aria-label="透明背景LOGO：可手工擦除和补笔"></canvas></div></section></div>
     <div class="cutout-controls"><label>去底方式<select id="cutoutMode"><option value="auto">自动识别深浅</option><option value="light">保留浅色字（红底白字）</option><option value="dark">保留深色字（白底黑字）</option><option value="color">保留取样颜色</option><option value="background">去掉取样底色</option></select></label><label>深浅阈值 <output id="cutoutThresholdValue">180</output><input id="cutoutThreshold" type="range" min="1" max="254" value="180"></label><label>过滤半透明杂点 <output id="cutoutAlphaValue">128</output><input id="cutoutAlpha" type="range" min="1" max="255" value="128"></label><label>取色容差 <output id="cutoutToleranceValue">80</output><input id="cutoutTolerance" type="range" min="1" max="440" value="80"></label><label>取样颜色<input id="cutoutColor" type="color" value="#ffffff"></label></div>
@@ -28,6 +28,7 @@ export function createLogoEditor({loadImage,onApply,onError}){
     $('cutoutUndo').disabled=applying||!history.length;$('cutoutRedo').disabled=applying||!future.length;
     for(const id of ['cutoutMode','cutoutThreshold','cutoutAlpha','cutoutTolerance','cutoutColor'])$(id).disabled=applying||s.blankBase;
     $('cutoutApply').disabled=applying||!result?.foregroundCount;
+    $('cutoutFlip').disabled=applying||s.blankBase||!['light','dark'].includes(result?.mode);
   }
   function zoom(center=false){for(const canvas of [source,preview]){canvas.style.width=`${Number($('cutoutZoom').value)*100}%`;if(center&&state){const wrap=canvas.parentElement,r=canvas.getBoundingClientRect(),c=state.settings.crop,cx=canvas===source?(c.x+c.width/2)/source.width:.5,cy=canvas===source?(c.y+c.height/2)/source.height:.5;wrap.scrollLeft=Math.max(0,cx*r.width-wrap.clientWidth/2);wrap.scrollTop=Math.max(0,cy*r.height-wrap.clientHeight/2);}}}
   function draw(){
@@ -41,13 +42,13 @@ export function createLogoEditor({loadImage,onApply,onError}){
   function refresh(){
     if(!state||!pixels)return;
     try{
-      const s=state.settings;if(s.mode==='auto'&&!['dark','light'].includes(s.autoMode))s.autoMode=extractLogoPixels(pixels,{...s,mode:'auto',threshold:127.5,manualStrokes:[],blankBase:false}).mode;
+      const s=state.settings;if(s.mode==='auto'&&(s.autoModeVersion!==2||!['dark','light'].includes(s.autoMode))){s.autoMode=extractLogoPixels(pixels,{...s,mode:'auto',threshold:127.5,manualStrokes:[],blankBase:false}).mode;s.autoModeVersion=2;}
       result=extractLogoPixels(pixels,{...s,mode:s.mode==='auto'?s.autoMode:s.mode});if(!result.width||!result.height)throw new Error('请在原图内选择有效的保留范围');
       maskCanvas.width=result.width;maskCanvas.height=result.height;maskCanvas.getContext('2d').putImageData(new ImageData(result.data,result.width,result.height),0,0);
       preview.width=result.width;preview.height=result.height;preview.getContext('2d').drawImage(maskCanvas,0,0);zoom();
       const manual=s.manualStrokes.length,mode=s.blankBase?'空白底稿':result.mode==='light'?'保留浅色':result.mode==='dark'?'保留深色':'按取样颜色';
       $('cutoutStatus').textContent=result.foregroundCount?`${mode} · ${result.width} × ${result.height} px · 手工 ${manual} 笔 · 框选擦除 ${s.eraseRects.length} 处`:'当前没有笔画。可更换去底方式、调整阈值，或用「补笔 / 描摹」画出需要的字形。';
-      const dense=result.foregroundCount/(result.width*result.height)>.58;$('cutoutQuality').hidden=!dense;$('cutoutQuality').textContent=dense?'当前保留区域较多，可能包含整块底色。请检查透明预览，可尝试切换深/浅色、缩小保留范围或用画笔擦除。轮廓数量不能代表抠图正确。':'';
+      const dense=result.foregroundCount/(result.width*result.height)>.58;$('cutoutQuality').hidden=!dense;$('cutoutQuality').textContent=dense?'当前保留区域较多，可能包含整块底色。若图案被挖空、背景变黑，请点「切换深浅」；外框或杂物可用「框选保留」排除。请对照原图核对笔画。':'';
     }catch(error){result=null;preview.width=1;preview.height=1;$('cutoutStatus').textContent=error.message;$('cutoutQuality').hidden=true;}
     sync();draw();
   }
@@ -73,7 +74,8 @@ export function createLogoEditor({loadImage,onApply,onError}){
   $('cutoutUndo').onclick=()=>{if(applying||!history.length)return;future.push(clone(state.settings));state.settings=history.pop();refresh();};$('cutoutRedo').onclick=()=>{if(applying||!future.length)return;history.push(clone(state.settings));state.settings=future.pop();refresh();};
   const defaults=()=>({mode:'auto',threshold:180,alphaThreshold:128,tolerance:80,color:[255,255,255],crop:{x:0,y:0,width:pixels.width,height:pixels.height},eraseRects:[],manualStrokes:[],blankBase:false});
   $('cutoutReset').onclick=()=>change(()=>{state.settings=defaults();});
-  $('cutoutMode').onchange=()=>change(()=>{state.settings.mode=$('cutoutMode').value;});
+  $('cutoutMode').onchange=()=>change(()=>{state.settings.mode=$('cutoutMode').value;if(state.settings.mode==='auto'){delete state.settings.autoMode;delete state.settings.autoModeVersion;}});
+  $('cutoutFlip').onclick=()=>{if($('cutoutFlip').disabled)return;change(()=>{state.settings.mode=result.mode==='light'?'dark':'light';});};
   $('cutoutBlank').onchange=()=>change(()=>{state.settings.blankBase=$('cutoutBlank').checked;});
   for(const[id,key]of[['cutoutThreshold','threshold'],['cutoutAlpha','alphaThreshold'],['cutoutTolerance','tolerance'],['cutoutColor','color']]){
     $(id).addEventListener('input',()=>{if(applying)return;if(!rangeBefore)rangeBefore=clone(state.settings);state.settings[key]=key==='color'?$(id).value.match(/[a-f0-9]{2}/gi).map(v=>parseInt(v,16)):Number($(id).value);refresh();});

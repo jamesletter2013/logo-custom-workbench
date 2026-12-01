@@ -14,6 +14,8 @@
  *
  * Modes: light/dark compare Rec.709 luminance to threshold (default 160).
  * auto chooses the opposite polarity to the visible crop-edge background.
+ * On opaque images, multiple inset rings can identify a neutral background
+ * inside a narrow decorative frame. This changes polarity, never the crop.
  * When the edge is transparent, auto instead retains the dominant visible ink
  * polarity. color keeps pixels within RGB Euclidean tolerance of color;
  * background keeps pixels OUTSIDE it. background can infer its reference color
@@ -186,7 +188,7 @@ function median(histogram, count) {
   return 255;
 }
 
-function samplePixels(image, crop, erased, edgeOnly, alphaThreshold) {
+function samplePixels(image, crop, erased, edgeOnly, alphaThreshold, inset = 0) {
   const histograms = Array.from({ length: 4 }, () => new Uint32Array(256));
   let count = 0;
   const add = (x, y) => {
@@ -199,13 +201,13 @@ function samplePixels(image, crop, erased, edgeOnly, alphaThreshold) {
     count++;
   };
   if (edgeOnly) {
-    for (let x = 0; x < crop.width; x++) {
-      add(x, 0);
-      if (crop.height > 1) add(x, crop.height - 1);
+    for (let x = inset; x < crop.width - inset; x++) {
+      add(x, inset);
+      if (crop.height - inset * 2 > 1) add(x, crop.height - inset - 1);
     }
-    for (let y = 1; y < crop.height - 1; y++) {
-      add(0, y);
-      if (crop.width > 1) add(crop.width - 1, y);
+    for (let y = inset + 1; y < crop.height - inset - 1; y++) {
+      add(inset, y);
+      if (crop.width - inset * 2 > 1) add(crop.width - inset - 1, y);
     }
   } else {
     for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) add(x, y);
@@ -214,7 +216,30 @@ function samplePixels(image, crop, erased, edgeOnly, alphaThreshold) {
     count,
     lightness: median(histograms[0], count),
     color: histograms.slice(1).map(histogram => median(histogram, count)),
+    brightFraction: count ? histograms[0].slice(220).reduce((sum, n) => sum + n, 0) / count : 0,
   };
+}
+
+function autoMode(image, crop, erased, edge, alphaThreshold, threshold) {
+  if (!edge.count) {
+    const content = samplePixels(image, crop, erased, false, alphaThreshold);
+    return content.count && content.lightness >= threshold ? 'light' : 'dark';
+  }
+  const mode = edge.lightness < threshold ? 'light' : 'dark';
+  const shortSide = Math.min(crop.width, crop.height);
+  const perimeter = inset => 2 * (crop.width + crop.height - 4 * inset) - 4;
+  // A transparent or sparsely erased perimeter is not evidence of a frame.
+  // Only a colored dark edge with a white inner panel is treated as a frame.
+  // A neutral light edge must still preserve a dense dark logo, even when the
+  // logo covers several inset rings. No sampling heuristic removes pixels.
+  if (mode !== 'light' || Math.max(...edge.color) - Math.min(...edge.color) < 48 || shortSide < 25 || edge.count < perimeter(0) * .9) return mode;
+  let agreeing = 0;
+  const insets = new Set([.04, .06, .08, .12].map(ratio => Math.max(1, Math.round(shortSide * ratio))));
+  for (const inset of insets) {
+    const inner = samplePixels(image, crop, erased, true, alphaThreshold, inset);
+    if (inner.count >= perimeter(inset) * .9 && inner.brightFraction >= .75 && inner.lightness - edge.lightness >= 48) agreeing++;
+  }
+  return agreeing >= 2 ? 'dark' : mode;
 }
 
 /**
@@ -266,11 +291,7 @@ export function extractLogoPixels(imageData, options = {}) {
   if (!blankBase && (requestedMode === 'auto' || (requestedMode === 'background' && !referenceColor))) {
     const edge = samplePixels(imageData, crop, erased, true, alphaThreshold);
     if (requestedMode === 'auto') {
-      if (edge.count) mode = edge.lightness < threshold ? 'light' : 'dark';
-      else {
-        const content = samplePixels(imageData, crop, erased, false, alphaThreshold);
-        mode = content.count && content.lightness >= threshold ? 'light' : 'dark';
-      }
+      mode = autoMode(imageData, crop, erased, edge, alphaThreshold, threshold);
     } else {
       const sample = edge.count ? edge : samplePixels(imageData, crop, erased, false, alphaThreshold);
       referenceColor = sample.color;

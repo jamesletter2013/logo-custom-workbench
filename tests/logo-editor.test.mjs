@@ -95,7 +95,7 @@ test('a rectangle erasure after hand painting removes that paint and undo restor
 
 test('asynchronous apply freezes controls and blocks cancellation until its submitted mask finishes',async t=>{
   let resolve;const p=platform(t,{onApply:()=>new Promise(done=>resolve=done)});await p.editor.open({source:'source-A',token:{generation:3}});
-  const submitted=p.click('cutoutApply');assert.equal(p.controls.get('cutoutApply').disabled,true);assert.equal(p.controls.get('cutoutCancel').disabled,true);
+  const submitted=p.click('cutoutApply');assert.equal(p.controls.get('cutoutApply').disabled,true);assert.equal(p.controls.get('cutoutCancel').disabled,true);assert.equal(p.controls.get('cutoutFlip').disabled,true);
   p.click('cutoutCancel');assert.equal(p.dialog.open,true);assert.equal(p.dialog.dispatch('cancel').defaultPrevented,true);p.editor.close();assert.equal(p.dialog.open,true);
   resolve();await submitted;assert.equal(p.applied.length,1);assert.equal(p.dialog.open,false);assert.deepEqual(p.applied[0].token,{generation:3});assert.deepEqual(p.errors,[]);
 });
@@ -106,4 +106,104 @@ test('a stale image load cannot reopen or replace a newer editor session',async 
   const p=platform(t,{loadImage:src=>src==='a'?delayed:Promise.resolve(images.b)}),old=p.editor.open({source:'a',token:{id:'a'}});
   await p.editor.open({source:'b',token:{id:'b'}});release(images.a);await old;
   assert.equal(p.controls.get('cutoutSource').width,10);assert.equal(p.controls.get('cutoutSource').height,8);await p.click('cutoutApply');assert.equal(p.applied[0].source,'b');assert.deepEqual(p.applied[0].token,{id:'b'});
+});
+
+test('flipping a reversed mask preserves crop and manual edits through undo, redo, saving, and reopening',async t=>{
+  const p=platform(t),settings={
+    mode:'light',threshold:180,alphaThreshold:128,tolerance:80,color:[255,255,255],
+    crop:{x:2,y:1,width:16,height:10},eraseRects:[{x:9,y:4,width:1,height:1}],
+    manualStrokes:[{mode:'add',radius:.25,points:[[6.5,6.5]]}],blankBase:false,
+  },original=structuredClone(settings);
+  await p.editor.open({source:'reversed-mask',settings,token:{id:'fix'}});
+  const reversed=structuredClone(p.controls.get('cutoutPreview').bitmap);
+  assert.equal(p.alpha(reversed,1,1),255,'the wrong polarity retains the white rectangular background');
+  assert.equal(p.alpha(reversed,8,5),0,'the dark logo is incorrectly transparent before the repair');
+  assert.equal(p.controls.get('cutoutFlip').disabled,false);
+  p.click('cutoutFlip');
+  const corrected=structuredClone(p.controls.get('cutoutPreview').bitmap);
+  assert.equal(p.controls.get('cutoutMode').value,'dark');
+  assert.equal(p.alpha(corrected,1,1),0,'the repaired background must be transparent');
+  assert.equal(p.alpha(corrected,8,5),255,'the repaired dark logo must remain ink');
+  assert.equal(p.alpha(corrected,7,3),0,'explicit rectangle erasures remain in effect');
+  assert.equal(p.alpha(corrected,4,5),255,'explicit added strokes remain in effect');
+  p.click('cutoutUndo');assert.equal(p.controls.get('cutoutMode').value,'light');assert.deepEqual(p.controls.get('cutoutPreview').bitmap,reversed);
+  p.click('cutoutRedo');assert.equal(p.controls.get('cutoutMode').value,'dark');assert.deepEqual(p.controls.get('cutoutPreview').bitmap,corrected);
+  await p.click('cutoutApply');
+  const saved=p.applied[0];assert.equal(saved.settings.mode,'dark');
+  for(const key of ['crop','eraseRects','manualStrokes'])assert.deepEqual(saved.settings[key],original[key],key);
+  assert.deepEqual(settings,original,'opening and repairing must not mutate the caller-owned recipe');
+  await p.editor.open({source:saved.source,settings:JSON.parse(JSON.stringify(saved.settings)),token:{id:'reopen'}});
+  assert.equal(p.controls.get('cutoutMode').value,'dark');await p.click('cutoutApply');
+  assert.deepEqual(p.output(p.applied[1]),p.output(saved));assert.deepEqual(p.errors,[]);
+});
+
+test('flipping automatic dark artwork selects explicit light and a second flip restores the original ink',async t=>{
+  const p=platform(t);await p.editor.open({source:'source-A',token:{}});
+  const original=structuredClone(p.controls.get('cutoutPreview').bitmap);
+  assert.equal(p.controls.get('cutoutMode').value,'auto');
+  p.click('cutoutFlip');assert.equal(p.controls.get('cutoutMode').value,'light');
+  assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,0,0),255);
+  assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,9,4),0);
+  p.click('cutoutFlip');assert.equal(p.controls.get('cutoutMode').value,'dark');
+  assert.deepEqual(p.controls.get('cutoutPreview').bitmap,original);assert.deepEqual(p.errors,[]);
+});
+
+test('unversioned and obsolete automatic polarity caches are recomputed without changing supplied recipes',async t=>{
+  const p=platform(t);
+  for(const autoModeVersion of [undefined,1]){
+    const settings={mode:'auto',autoMode:'light',...(autoModeVersion===undefined?{}:{autoModeVersion})},before=structuredClone(settings);
+    await p.editor.open({source:'source-A',settings,token:{autoModeVersion}});
+    assert.match(p.controls.get('cutoutStatus').textContent,/保留深色/);
+    assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,0,0),0);
+    assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,9,4),255);
+    await p.click('cutoutApply');const saved=p.applied.at(-1).settings;
+    assert.equal(saved.mode,'auto');assert.equal(saved.autoMode,'dark');assert.equal(saved.autoModeVersion,2);
+    assert.deepEqual(settings,before);
+  }
+  assert.deepEqual(p.errors,[]);
+});
+
+test('an explicit light selection is retained and choosing automatic again discards its stale cached polarity',async t=>{
+  const p=platform(t);
+  await p.editor.open({source:'source-A',settings:{mode:'light',autoMode:'light'},token:{id:'manual'}});
+  assert.equal(p.controls.get('cutoutMode').value,'light');
+  assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,0,0),255);
+  await p.click('cutoutApply');assert.equal(p.applied[0].settings.mode,'light');
+  await p.editor.open({source:'source-A',settings:{mode:'auto',autoMode:'light',autoModeVersion:2},token:{id:'cached'}});
+  assert.match(p.controls.get('cutoutStatus').textContent,/保留浅色/,'a current cache remains stable until the user requests recalculation');
+  p.set('cutoutMode','light');p.set('cutoutMode','auto');
+  assert.match(p.controls.get('cutoutStatus').textContent,/保留深色/);
+  assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,0,0),0);
+  await p.click('cutoutApply');const saved=p.applied.at(-1).settings;
+  assert.equal(saved.mode,'auto');assert.equal(saved.autoMode,'dark');assert.equal(saved.autoModeVersion,2);
+  assert.deepEqual(p.errors,[]);
+});
+
+test('threshold dragging adjusts retained pixels without switching an automatic light polarity',async t=>{
+  const p=platform(t);
+  for(let i=0;i<p.image.data.length;i+=4){const value=p.image.data[i]===0?255:100;p.image.data[i]=p.image.data[i+1]=p.image.data[i+2]=value;}
+  await p.editor.open({source:'gray-background-white-logo',token:{}});
+  assert.match(p.controls.get('cutoutStatus').textContent,/保留浅色/);
+  assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,0,0),0);
+  p.set('cutoutThreshold',80,'input');
+  assert.match(p.controls.get('cutoutStatus').textContent,/保留浅色/);
+  assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,0,0),255);
+  p.set('cutoutThreshold',140,'input');
+  assert.match(p.controls.get('cutoutStatus').textContent,/保留浅色/);
+  assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,0,0),0);
+  assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,9,4),255);
+  p.controls.get('cutoutThreshold').dispatch('change');
+  await p.click('cutoutApply');const saved=p.applied[0].settings;
+  assert.equal(saved.mode,'auto');assert.equal(saved.autoMode,'light');assert.equal(saved.autoModeVersion,2);assert.equal(saved.threshold,140);
+  assert.deepEqual(p.errors,[]);
+});
+
+test('flipping is available only for brightness extraction and is disabled on a blank tracing base',async t=>{
+  const p=platform(t);await p.editor.open({source:'source-A',token:{}});
+  for(const mode of ['auto','light','dark']){p.set('cutoutMode',mode);assert.equal(p.controls.get('cutoutFlip').disabled,false,mode);}
+  for(const mode of ['color','background']){p.set('cutoutMode',mode);assert.equal(p.controls.get('cutoutFlip').disabled,true,mode);}
+  p.set('cutoutMode','dark');p.controls.get('cutoutBlank').checked=true;p.controls.get('cutoutBlank').dispatch('change');
+  assert.equal(p.controls.get('cutoutFlip').disabled,true);
+  p.controls.get('cutoutBlank').checked=false;p.controls.get('cutoutBlank').dispatch('change');assert.equal(p.controls.get('cutoutFlip').disabled,false);
+  assert.deepEqual(p.errors,[]);
 });

@@ -28,6 +28,47 @@ test('auto extracts dark artwork on a white background without filling its hole'
   assert.equal(pixel(result,4,4)[3],0);
 });
 
+test('a narrow red frame does not invert a green logo on its white inner panel',()=>{
+  for(const frameWidth of [1,4,7]){
+    const source=image(120,100,(x,y)=>{
+      if(x<frameWidth||x>=120-frameWidth||y<frameWidth||y>=100-frameWidth)return red;
+      if(x>=30&&x<90&&y>=25&&y<75&&!(x>=50&&x<70&&y>=40&&y<60))return [15,145,65,255];
+      return white;
+    }),before=source.data.slice();
+    for(const threshold of [127.5,160,180]){
+      const result=extractLogoPixels(source,{threshold,alphaThreshold:128});
+      assert.equal(result.mode,'dark',`frame ${frameWidth}px at threshold ${threshold}`);
+      assert.equal(pixel(result,35,30)[3],255,'green artwork is retained');
+      assert.equal(pixel(result,20,20)[3],0,'white panel is transparent');
+      assert.equal(pixel(result,60,50)[3],0,'the genuine logo hole stays transparent');
+      assert.equal(pixel(result,0,0)[3],255,'frame detection must not silently crop or delete pixels');
+    }
+    const cropped=extractLogoPixels(source,{crop:{x:12,y:12,width:96,height:76}});
+    assert.equal(cropped.foregroundCount,2600,'cropping excludes only the unwanted frame, retaining the logo and hole');
+    assert.deepEqual(source.data,before);
+  }
+});
+
+test('inset sampling preserves red signs, dense dark logos, and explicit user polarity',()=>{
+  const redSign=image(120,100,(x,y)=>x>=8&&x<112&&y>=25&&y<75?white:red);
+  const light=extractLogoPixels(redSign);
+  assert.equal(light.mode,'light');assert.equal(pixel(light,60,50)[3],255);assert.equal(pixel(light,0,0)[3],0);
+  const dense=image(120,100,(x,y)=>x>=3&&x<117&&y>=3&&y<97?black:white);
+  const dark=extractLogoPixels(dense);
+  assert.equal(dark.mode,'dark');assert.equal(pixel(dark,60,50)[3],255);assert.equal(pixel(dark,0,0)[3],0);
+  const framed=image(120,100,(x,y)=>x<4||x>=116||y<4||y>=96?red:white);
+  const manual=extractLogoPixels(framed,{mode:'light'});
+  assert.equal(manual.mode,'light');assert.equal(pixel(manual,60,50)[3],255);
+});
+
+test('large transparent PNGs retain black and white ink regardless of inset brightness',()=>{
+  for(const [ink,mode]of [[black,'dark'],[white,'light']]){
+    const source=image(120,100,(x,y)=>x>=10&&x<110&&y>=10&&y<90?ink:[200,20,40,0]);
+    const result=extractLogoPixels(source,{alphaThreshold:128});
+    assert.equal(result.mode,mode);assert.equal(result.foregroundCount,8000);assert.equal(pixel(result,0,0)[3],0);
+  }
+});
+
 test('transparent source RGB never turns into foreground in either brightness mode',()=>{
   for(const [mode,hidden,ink] of [['light',[255,255,255,0],white],['dark',[0,0,0,0],black]]){
     const result=extractLogoPixels(image(5,5,(x,y)=>x===2&&y===2?ink:hidden),{mode});
