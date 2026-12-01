@@ -27,15 +27,22 @@ function fixture({products=[product('bowl'),product('spoon')]}={}){
     match:async(image,ids)=>({matches:ids.map((id,i)=>({id,distance:i/10})),missing:[]}),
     select:async()=>{},
   };
-  let dialog;
+  let dialog,document;
   function element(tag){
     const classes=new Set();
-    const el={tagName:tag.toUpperCase(),id:'',value:'',hidden:false,disabled:false,open:false,textContent:'',children:[],listeners:new Map(),dataset:{},width:640,height:480,
-      classList:{toggle(name,force){const add=force??!classes.has(name);if(add)classes.add(name);else classes.delete(name);return add;},add(name){classes.add(name);},remove(name){classes.delete(name);},contains(name){return classes.has(name);}},style:{},
-      append(...children){this.children.push(...children);},replaceChildren(...children){this.children=[...children];},
+    const el={tagName:tag.toUpperCase(),id:'',value:'',hidden:false,disabled:false,open:false,textContent:'',children:[],listeners:new Map(),dataset:{},width:640,height:480,parentElement:null,hovered:false,focusCalls:0,showCalls:0,modalCalls:0,
+      classList:{toggle(name,force){const add=force??!this.contains(name);if(add)classes.add(name);else classes.delete(name);return add;},add(name){classes.add(name);},remove(name){classes.delete(name);},contains(name){return classes.has(name)||(el.className||'').split(/\s+/).includes(name);}},
+      style:{setProperty(name,value){this[name]=value;},removeProperty(name){delete this[name];}},
+      append(...children){for(const child of children){child.parentElement=this;this.children.push(child);}},
+      replaceChildren(...children){for(const child of this.children)child.parentElement=null;this.children=[];this.append(...children);},
       addEventListener(type,handler){if(!this.listeners.has(type))this.listeners.set(type,[]);this.listeners.get(type).push(handler);},
-      setAttribute(name,value){this[name]=value;},focus(){this.focused=true;},setPointerCapture(){},
-      showModal(){this.open=true;},close(){this.open=false;this.dispatch('close');},
+      removeEventListener(type,handler){this.listeners.set(type,(this.listeners.get(type)||[]).filter(item=>item!==handler));},
+      setAttribute(name,value){this[name]=String(value);},getAttribute(name){return this[name]??null;},removeAttribute(name){delete this[name];},
+      focus(){this.focused=true;this.focusCalls++;if(document)document.activeElement=this;this.dispatch('focus');},blur(){if(document?.activeElement===this)document.activeElement=document.body;this.dispatch('blur');},setPointerCapture(){},
+      contains(node){return node===this||this.children.some(child=>child.contains(node));},
+      matches(selector){return selector.split(',').some(part=>{const s=part.trim();if(s===':hover')return this.hovered;if(s===':focus')return document?.activeElement===this;if(s===':focus-within')return this.contains(document?.activeElement);if(s.startsWith('#'))return this.id===s.slice(1);if(s.startsWith('.'))return this.classList.contains(s.slice(1));const attribute=/^([a-z]+)\[([a-z-]+)\]$/i.exec(s);if(attribute)return this.tagName===attribute[1].toUpperCase()&&!!this[attribute[2]];return this.tagName===s.toUpperCase();});},
+      closest(selector){for(let node=this;node;node=node.parentElement)if(node.matches(selector))return node;return null;},
+      show(){this.open=true;this.showCalls++;},showModal(){this.open=true;this.modalCalls++;},close(){this.open=false;this.dispatch('close');},
       click(){if(!this.disabled)return this.onclick?.({target:this});},
       querySelector(selector){return controls.get(selector.slice(1));},
       querySelectorAll(selector){return this.children.flatMap(child=>[...(selector==='button'&&child.tagName==='BUTTON'?[child]:[]),...child.querySelectorAll(selector)]);},
@@ -44,23 +51,44 @@ function fixture({products=[product('bowl'),product('spoon')]}={}){
         for(const fn of this.listeners.get(type)||[])fn(event);this['on'+type]?.(event);
         if(type==='cancel'&&!event.defaultPrevented)this.close();return event;
       },
-      getBoundingClientRect(){return{left:20,top:30,width:500,height:500*this.height/this.width};},
+      getBoundingClientRect(){const rect={left:20,top:30,width:500,height:500*this.height/this.width,...this.rect};return{...rect,right:rect.left+rect.width,bottom:rect.top+rect.height,x:rect.left,y:rect.top};},
       getContext(){return this.context??={drawImage:(image,...args)=>{this.draw={key:image.key,args};},fillRect(){},strokeRect(){}};},
       toDataURL(type,quality){return`data:${type};base64,`+Buffer.from(JSON.stringify({width:this.width,height:this.height,draw:this.draw,quality})).toString('base64');},
     };
     Object.defineProperty(el,'innerHTML',{set(html){
       for(const match of html.matchAll(/<([a-z]+)\b([^>]*\bid="([^"]+)"[^>]*)>/g)){
-        const child=element(match[1]);child.id=match[3];child.disabled=/\bdisabled\b/.test(match[2]);child.hidden=/\bhidden\b/.test(match[2]);controls.set(child.id,child);this.children.push(child);
+        const child=element(match[1]);child.id=match[3];child.disabled=/\bdisabled\b/.test(match[2]);child.hidden=/\bhidden\b/.test(match[2]);child.className=/\bclass="([^"]*)"/.exec(match[2])?.[1]||'';controls.set(child.id,child);this.append(child);
       }
     }});
     return el;
   }
-  const context=vm.createContext({document:{createElement:element,body:{append(value){dialog=value;}}},crypto:webcrypto,TextEncoder,AbortController,DOMException,
+  const body=element('body'),searchRow=element('div'),anchor=element('button'),searchInput=element('input'),outside=element('textarea'),logoEntry=element('button');
+  searchRow.className='product-search-row';anchor.id='findProduct';searchInput.id='productSearch';outside.id='orderNote';logoEntry.id='addImageLogo';
+  searchRow.append(searchInput,anchor);body.append(searchRow,outside,logoEntry);
+  anchor.rect={left:266,top:100,width:40,height:40};searchRow.rect={left:20,top:100,width:286,height:40};
+  for(const el of [anchor,searchInput,outside,logoEntry])controls.set(el.id,el);
+  const documentEvents=new Map(),windowEvents=new Map();
+  const dispatch=(listeners,type,values={})=>{const event={type,target:document.activeElement,defaultPrevented:false,propagationStopped:false,immediatePropagationStopped:false,
+    preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.propagationStopped=true;},stopImmediatePropagation(){this.propagationStopped=true;this.immediatePropagationStopped=true;},...values};
+    for(const handler of listeners.get(type)||[]){handler(event);if(event.immediatePropagationStopped)break;}return event;};
+  const listen=(listeners,type,handler)=>{if(!listeners.has(type))listeners.set(type,[]);listeners.get(type).push(handler);};
+  const descendants=node=>node.children.flatMap(child=>[child,...descendants(child)]);
+  document={createElement:element,body,activeElement:body,documentElement:{clientWidth:1280,clientHeight:900},
+    getElementById:id=>controls.get(id),querySelector:selector=>selector.startsWith('#')?controls.get(selector.slice(1)):descendants(body).find(child=>child.matches(selector)),
+    addEventListener:(type,handler)=>listen(documentEvents,type,handler),removeEventListener:(type,handler)=>documentEvents.set(type,(documentEvents.get(type)||[]).filter(item=>item!==handler)),
+    dispatch:(type,values)=>dispatch(documentEvents,type,values),
+  };
+  const appendBody=body.append.bind(body);body.append=(...children)=>{for(const child of children)if(child.id==='productFinderDialog')dialog=child;appendBody(...children);};
+  const window={innerWidth:1280,innerHeight:900,scrollX:0,scrollY:0,
+    addEventListener:(type,handler)=>listen(windowEvents,type,handler),removeEventListener:(type,handler)=>windowEvents.set(type,(windowEvents.get(type)||[]).filter(item=>item!==handler)),
+    dispatch:(type,values)=>dispatch(windowEvents,type,values),
+  };
+  const context=vm.createContext({document,window,requestAnimationFrame:fn=>setImmediate(fn),cancelAnimationFrame:clearImmediate,setTimeout,clearTimeout,crypto:webcrypto,TextEncoder,AbortController,DOMException,
     btoa:binary=>Buffer.from(binary,'binary').toString('base64'),
     atob:encoded=>Buffer.from(encoded,'base64').toString('binary'),
     catalogueReferences,rankProductMatches,normalizeProductCrop});
   vm.runInContext(source,context,{filename:'actual-product-finder.js'});
-  const finder=context.createProductFinder({getProducts:()=>products,getState:()=>state,
+  const finder=context.createProductFinder({anchor,getProducts:()=>products,getState:()=>state,
     readImage:async(upload,maxSize)=>{calls.push({kind:'read',file:upload,maxSize});return hooks.read(upload,maxSize);},
     loadImage:async url=>{calls.push({kind:'load',url});return hooks.load(url);},
     fetchReference:async(url,options)=>{calls.push({kind:'fetch',url,options});return hooks.fetch(url,options);},
@@ -76,7 +104,10 @@ function fixture({products=[product('bowl'),product('spoon')]}={}){
   const upload=upload=>{$('finderInput').onchange({target:{files:[upload],value:upload.name}});};
   const paste=upload=>dialog.dispatch('paste',{clipboardData:{items:[{kind:'file',getAsFile:()=>upload}],files:[upload]}});
   const pointer=(type,x,y)=>{const canvas=$('finderSource'),r=canvas.getBoundingClientRect();return canvas.dispatch(type,{clientX:r.left+x/canvas.width*r.width,clientY:r.top+y/canvas.height*r.height});};
-  return{finder,$,click,upload,paste,pointer,calls,errors,selected,state,hooks,stored,
+  const quickPaste=(upload,values={})=>document.dispatch('paste',{clipboardData:{items:[{kind:'file',getAsFile:()=>upload}],files:[upload]},...values});
+  const hover=(value=true)=>{anchor.hovered=value;anchor.dispatch(value?'pointerenter':'pointerleave');anchor.dispatch(value?'mouseenter':'mouseleave');};
+  const resize=(width,height)=>{window.innerWidth=width;window.innerHeight=height;document.documentElement.clientWidth=width;document.documentElement.clientHeight=height;window.dispatch('resize');};
+  return{finder,$,click,upload,paste,pointer,quickPaste,hover,resize,document,window,anchor,searchRow,searchInput,outside,logoEntry,calls,errors,selected,state,hooks,stored,
     get dialog(){return dialog;},cards:()=>$('finderResults').children,buttons:()=>$('finderResults').querySelectorAll('button'),
     search:()=>click('finderSearch'),ready:()=>until(()=>$('finderSearch').disabled===false),
   };
@@ -146,7 +177,7 @@ test('closing and reopening invalidates a pending health response before indexin
   const pending=f.search();assert.equal(f.calls.filter(call=>call.kind==='connect').length,1);f.finder.close();f.finder.open();
   gate.resolve({session:'late-health'});await pending;
   assert.equal(f.calls.filter(call=>call.kind==='index'||call.kind==='match').length,0);assert.equal(f.cards().length,0);
-  assert.match(f.$('finderStatus').textContent,/照片在本机比较/);assert.equal(f.$('finderSearch').disabled,true);
+  assert.equal(f.$('finderStatus').textContent,'','late health must not replace the reopened panel’s empty status');assert.equal(f.$('finderSearch').disabled,true);
 });
 
 test('a stable helper session reuses its index and a changed session indexes every prepared reference again',async()=>{
@@ -195,14 +226,15 @@ const rawResponse=bytes=>({ok:true,arrayBuffer:async()=>bytes.buffer.slice(bytes
 const referenceLoads=f=>f.calls.filter(call=>call.kind==='load'&&!call.url.startsWith('query:'));
 
 test('declared byte identities index original photos once, then use persisted cache without decoding or fetching references',async()=>{
-  const searchId=await rawHash(rawPNG),products=[product('raw',{searchId,catalogEntryKind:'photo',sourceFile:'盘/客户底图.png'})];
+  const searchId=await rawHash(rawPNG),products=[product('raw',{searchId,catalogEntryKind:'reference-photo',sourceFile:'盘/客户底图.png'})];
   const f=fixture({products});f.hooks.connect=async()=>cachedHealth();f.hooks.fetch=async()=>rawResponse(rawPNG);
   f.finder.open();f.upload(file());await f.ready();await f.search();
   assert.equal(f.calls.filter(call=>call.kind==='fetch').length,1);assert.equal(referenceLoads(f).length,0);
   const payload=f.calls.find(call=>call.kind==='index').refs[0];
   assert.deepEqual(payload,{id:searchId,image:'data:image/png;base64,'+rawPNG.toString('base64')},'the declared raw bytes must never be decoded/reencoded on the browser');
   assert.match(f.$('finderStatus').textContent,/1 个可选条目、1 张参考图/);
-  assert.match(f.cards()[0].children[1].children[1].textContent,/参考照片.*盘\/客户底图.png/);
+  const details=f.cards()[0].children[1].children[1],view=f.cards()[0].children[1].children[2];
+  assert.match(details.textContent,/参考照片/);assert.match(details.title,/盘\/客户底图.png/);assert.match(view.textContent,/盘\/客户底图.png/);
   await f.search();f.hooks.connect=async()=>cachedHealth('restarted-helper');await f.search();
   assert.equal(f.calls.filter(call=>call.kind==='index').length,1);
   assert.equal(f.calls.filter(call=>call.kind==='fetch').length,1);
@@ -279,4 +311,77 @@ test('late availability and raw-byte responses cannot index or render after canc
     gate.resolve(at==='available'?{indexed:[],missing:[searchId]}:rawResponse(rawPNG));await pending;
     assert.equal(f.calls.filter(call=>['index','match'].includes(call.kind)).length,0);assert.equal(f.cards().length,0);assert.deepEqual(f.errors,[]);
   }
+});
+
+test('the camera opens a nonmodal anchored panel with synchronized expanded state and collapsed initial controls',async()=>{
+  const f=fixture();assert.equal(f.finder.isOpen,false);f.finder.open();
+  assert.equal(f.finder.isOpen,true);assert.equal(f.dialog.showCalls,1);assert.equal(f.dialog.modalCalls,0);
+  assert.equal(f.anchor.getAttribute('aria-expanded'),'true');assert.equal(f.$('finderControls').hidden,true);assert.equal(f.$('finderResultsSection').hidden,true);
+  assert.equal(f.document.activeElement,f.$('finderDrop'));
+  f.upload(file());await f.ready();assert.equal(f.$('finderDrop').hidden,true);assert.equal(f.$('finderControls').hidden,false);
+  await f.search();assert.equal(f.$('finderResultsSection').hidden,false);assert.deepEqual(f.selected,[]);
+  f.click('finderClose');assert.equal(f.finder.isOpen,false);assert.equal(f.anchor.getAttribute('aria-expanded'),'false');
+});
+
+test('the floating panel stays below its search row when space permits and clamps after viewport resize',()=>{
+  const f=fixture();f.finder.open();
+  const position=()=>({left:parseFloat(f.dialog.style.left),top:parseFloat(f.dialog.style.top),width:parseFloat(f.dialog.style.width),height:parseFloat(f.dialog.style.maxHeight)});
+  const initial=position();assert.equal(initial.left,f.searchRow.getBoundingClientRect().left);assert.ok(initial.top>f.anchor.getBoundingClientRect().bottom);assert.ok(initial.width<=400);
+  f.anchor.rect={left:935,top:710,width:40,height:40};f.searchRow.rect={left:800,top:710,width:175,height:40};f.resize(1000,780);
+  const upper=position();assert.ok(upper.left>=12);assert.ok(upper.left+upper.width<=988);assert.ok(upper.top<f.anchor.rect.top,'a bottom-edge camera uses the available space above');
+  f.anchor.rect={left:345,top:245,width:40,height:40};f.searchRow.rect={left:250,top:245,width:135,height:40};f.resize(400,300);
+  const narrow=position();assert.ok(narrow.left>=12);assert.ok(narrow.left+narrow.width<=388);assert.ok(narrow.top>=12);assert.ok(narrow.height<=276);
+  assert.equal(f.dialog.modalCalls,0);assert.equal(f.finder.isOpen,true);
+});
+
+test('outside clicks dismiss without stealing outside focus, while camera clicks stay available for its toggle',()=>{
+  const f=fixture();f.finder.open();
+  f.document.dispatch('pointerdown',{target:f.$('finderDrop')});assert.equal(f.finder.isOpen,true);
+  f.document.dispatch('pointerdown',{target:f.anchor});assert.equal(f.finder.isOpen,true,'the trigger owns its click toggle');
+  f.outside.focus();const anchorFocus=f.anchor.focusCalls;
+  const outside=f.document.dispatch('pointerdown',{target:f.outside});
+  assert.equal(outside.defaultPrevented,false);assert.equal(f.finder.isOpen,false);assert.equal(f.document.activeElement,f.outside);assert.equal(f.anchor.focusCalls,anchorFocus);
+  assert.equal(f.anchor.getAttribute('aria-expanded'),'false');
+  f.finder.open();const escape=f.document.dispatch('keydown',{key:'Escape',target:f.$('finderDrop')});
+  assert.equal(escape.defaultPrevented,true);assert.equal(escape.propagationStopped,true);assert.equal(f.finder.isOpen,false);assert.equal(f.document.activeElement,f.anchor);
+  f.finder.open();const normalKey=f.document.dispatch('keydown',{key:'a',target:f.searchInput});assert.equal(normalKey.defaultPrevented,false);assert.equal(f.finder.isOpen,true);
+});
+
+test('closed-panel image paste opens the finder only for camera hover, camera focus or search-row focus',async()=>{
+  for(const activate of [f=>f.hover(),f=>f.anchor.focus(),f=>f.searchInput.focus()]){
+    const f=fixture();activate(f);const paste=f.quickPaste(file('quick-paste.png'));
+    assert.equal(paste.defaultPrevented,true);assert.equal(paste.propagationStopped,true);assert.equal(f.finder.isOpen,true);await f.ready();
+    assert.equal(f.calls.find(call=>call.kind==='read').file.name,'quick-paste.png');assert.equal(f.dialog.modalCalls,0);assert.deepEqual(f.selected,[]);
+    assert.equal(f.calls.some(call=>['connect','index','match'].includes(call.kind)),false,'paste prepares an image without committing a product or starting native work');
+  }
+});
+
+test('inactive camera, plain text, another modal and busy projects retain their original paste behavior',()=>{
+  const inactive=fixture();inactive.outside.focus();let paste=inactive.quickPaste(file());assert.equal(paste.defaultPrevented,false);assert.equal(inactive.finder.isOpen,false);assert.equal(inactive.calls.length,0);
+  inactive.logoEntry.focus();paste=inactive.quickPaste(file());assert.equal(paste.defaultPrevented,false);assert.equal(inactive.finder.isOpen,false);
+  const left=fixture();left.hover();left.hover(false);paste=left.quickPaste(file());assert.equal(paste.defaultPrevented,false);assert.equal(left.finder.isOpen,false);
+  const text=fixture();text.searchInput.focus();paste=text.document.dispatch('paste',{clipboardData:{items:[{kind:'string',type:'text/plain'}],files:[]}});assert.equal(paste.defaultPrevented,false);assert.equal(text.finder.isOpen,false);
+  const modal=fixture();modal.hover();const other=modal.document.createElement('dialog');other.id='orderScreenshotDialog';modal.document.body.append(other);other.showModal();
+  paste=modal.quickPaste(file());assert.equal(paste.defaultPrevented,false);assert.equal(modal.finder.isOpen,false);assert.equal(modal.calls.length,0);
+  const busy=fixture();busy.hover();busy.state.busy=true;paste=busy.quickPaste(file());assert.equal(paste.defaultPrevented,false);assert.equal(busy.finder.isOpen,false);assert.equal(busy.calls.length,0);
+});
+
+test('outside dismissal and document Escape abort late native results without selecting or reopening',async()=>{
+  for(const dismiss of [f=>f.document.dispatch('pointerdown',{target:f.outside}),f=>f.document.dispatch('keydown',{key:'Escape',target:f.$('finderDrop')})]){
+    const f=fixture(),gate=deferred(),entered=deferred();f.finder.open();f.upload(file());await f.ready();
+    f.hooks.match=(image,ids)=>{entered.resolve(ids);return gate.promise;};const pending=f.search(),ids=await entered.promise;
+    const native=f.calls.find(call=>call.kind==='match');dismiss(f);assert.equal(native.options.signal.aborted,true);
+    gate.resolve({matches:ids.map(id=>({id,distance:0})),missing:[]});await pending;
+    assert.equal(f.finder.isOpen,false);assert.equal(f.cards().length,0);assert.deepEqual(f.selected,[]);assert.equal(f.anchor.getAttribute('aria-expanded'),'false');
+  }
+});
+
+test('selecting from a nonmodal finder blocks background pointer, click and keyboard changes until the host finishes',async()=>{
+  const f=fixture(),gate=deferred();f.finder.open();f.upload(file());await f.ready();await f.search();f.hooks.select=()=>gate.promise;
+  const pending=f.buttons()[0].click();
+  for(const [type,values] of [['pointerdown',{}],['click',{}],['keydown',{key:'Escape'}],['keydown',{key:'Delete'}]]){
+    const event=f.document.dispatch(type,{target:f.outside,...values});assert.equal(event.defaultPrevented,true,type);assert.equal(event.propagationStopped,true,type);
+    assert.equal(f.finder.isOpen,true);assert.deepEqual(f.selected,['bowl']);
+  }
+  gate.resolve();await pending;assert.equal(f.finder.isOpen,false);assert.equal(f.anchor.getAttribute('aria-expanded'),'false');
 });

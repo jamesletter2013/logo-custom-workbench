@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "23e482cc17926903b2aa9cfb1f110c157204caf0276977382a7a9daf75e41800",
+  "sourceSha256": "7e11eed14224e6177a16c9fd5b484672495b1fd5cc4e30817e0f1eb944d8f3e1",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "92f2421e1ec47c7d933fa36ac48ea696596a250b9dba7462686a97c5e4f366f7",
-      "bytes": 96029,
+      "sha256": "d2f0a5efb2cc4feadae309d1082d3f71352173595f7e4fac35fccb5270953a1a",
+      "bytes": 96096,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 28138
+      "compressedBytes": 28160
     },
     {
       "logicalPath": "arc-core.js",
@@ -1520,10 +1520,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "b9bcb3edd7ca7e749f78a2e9cb391a598d2d497c12e42e20e53dc27a0161ca90",
-      "bytes": 24021,
+      "sha256": "e5180646fc26ed2ceb10f660285f820af4258420f363c3c0dd312dc9fa1ad2cc",
+      "bytes": 24531,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 7064
+      "compressedBytes": 7230
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1600,18 +1600,18 @@
     {
       "logicalPath": "product-finder.css",
       "source": "product-finder.css",
-      "sha256": "1d67cc0b61ac8547074c0dca1e15513476649c6b8550344e879af70462efff76",
-      "bytes": 2905,
+      "sha256": "15e546d056b9da2672dffa8ddcd6445c99cff09d89d154cad58b01d0b1e8d059",
+      "bytes": 5230,
       "contentType": "text/css; charset=utf-8",
-      "compressedBytes": 992
+      "compressedBytes": 1654
     },
     {
       "logicalPath": "product-finder.js",
       "source": "product-finder.js",
-      "sha256": "ac405925de5164ec47310ece396e2b3c997d845dedd75093ff0a58599f5baacb",
-      "bytes": 21304,
+      "sha256": "fd5922285e0fbe240322ef4c6b16d8d927ac6fbbc17adcceec5fe5208a62a696",
+      "bytes": 24265,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 7360
+      "compressedBytes": 8022
     },
     {
       "logicalPath": "product-match-core.js",
