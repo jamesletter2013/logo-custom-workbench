@@ -10,7 +10,8 @@ import {getColorArtworkImage} from './color-artwork.js?v=f38131566019';
 import {cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing} from './preview-core.js?v=bad0e80b6a48';
 import {createTemporaryProductEditor} from './temporary-product-editor.js?v=62d21914cd90';
 import {createSurfaceEditor} from './surface-editor.js?v=95cb8f92bb48';
-import {createOrderTools} from './order-tools.js?v=5dda55c00774';
+import {createOrderTools} from './order-tools.js?v=88997da97b35';
+import {createProductFinder} from './product-finder.js?v=3f3c9aca1e98';
 import {orderFieldsFromRecognition,buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=1d732d9fbd20';
 
 import {curveTrace,validateArc,validateArcGlyphs,maxArcAngle} from './arc-core.js?v=61419bb55483';
@@ -33,7 +34,7 @@ let restoreGeneration=0,draftOpening=false;
 const imageCache=new Map();
 const artworkTraces=new Map();
 const artworkColorImages=new Map(),colorImageLoads=new Map();
-let logoEditor,textLogoEditor,arcTool,temporaryProductEditor,surfaceTool,orderTools;
+let logoEditor,textLogoEditor,arcTool,temporaryProductEditor,surfaceTool,orderTools,productFinder;
 let editorTool='select',objectSelected=true,outlineView=false,objectTransformMode='scale';
 let viewCenter=null,viewPan=null,spacePanning=false,previewExpanded=false,previewPointerInside=false;
 const canvas=$('stageCanvas');
@@ -279,6 +280,17 @@ function pasteLogo(event){
 }
 
 function availableProducts(){return [...customProducts.filter(p=>p.temporary),...products,...customProducts.filter(p=>!p.temporary&&p.catalogVersion===catalogVersion)];}
+function loadProductSearchImage(src){return new Promise((resolve,reject)=>{const image=new Image();image.crossOrigin='anonymous';image.onload=()=>resolve(image);image.onerror=()=>reject(new Error('产品图片加载失败'));image.src=src;});}
+async function selectFoundProduct(id){
+  const projectId=project.id,candidate=availableProducts().find(p=>p.id===id);
+  if(!candidate)throw new Error('这款产品已不在图库中，请重新查找');
+  await loadImage(productView(candidate).image);
+  if(project.id!==projectId||loading||logoPending||tracePending||productViewPending)throw new Error('当前订单或制作状态已变化，请重新选择产品');
+  if(!availableProducts().some(p=>p.id===id))throw new Error('产品图库已更新，请重新查找');
+  await selectProduct(id);
+  if(project.id!==projectId||selectedProduct?.id!==id||!productImage)throw new Error('产品底图未能加载，请重试');
+  switchView('workspace');
+}
 async function useTemporaryProduct({imageDataUrl,name}){
   if(loading||logoPending||tracePending||productViewPending)throw new Error('正在处理当前项目，请稍后再添加临时产品');
   if(typeof imageDataUrl!=='string'||!/^data:image\/png;base64,/.test(imageDataUrl))throw new Error('临时产品需要有效的PNG图片');
@@ -757,6 +769,7 @@ function renderTemplates(){
 }
 
 function bindControls(){
+  $('findProduct').onclick=()=>productFinder.open();
   $('openTemporaryProduct').onclick=()=>temporaryProductEditor.open().catch(errorToast);
   $('calibrateTemporaryProduct').onclick=()=>openTemplateEditor(selectedProduct).catch(errorToast);
   $('uploadLogoHeader').onclick=()=>$('logoInput').click();
@@ -814,6 +827,7 @@ async function init(){
   const saveStatus=document.createElement('span');saveStatus.id='draftSaveStatus';saveStatus.className='muted';$('saveDraft').before(saveStatus);
   const positionHint=document.createElement('p');positionHint.className='muted';positionHint.textContent='位置自由选择；以画面中心为0，向右、向下为正。方向键微调，Shift加快移动。';$('centerLogo').parentElement.after(positionHint);
   orderTools=createOrderTools({getState:()=>({project,issue:productionIssue()||placementIssue(),busy:loading||logoPending||tracePending||productViewPending}),readImage:imageDataUrl,applyOrder:applyRecognizedOrder,makePacket:makeHandoffPacket,onStateChange:syncStatus,onError:errorToast});
+  productFinder=createProductFinder({getProducts:availableProducts,getState:()=>({projectId:project.id,busy:loading||logoPending||tracePending||productViewPending}),loadImage:loadProductSearchImage,readImage:imageDataUrl,onSelect:selectFoundProduct,onError:errorToast});
   bindControls();mountTemplateEditor();
   products=await fetch('./products.json?v=20261130-products',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('产品模板加载失败');return r.json();});
   catalogVersion=products[0]?.catalogVersion||'legacy-v1';

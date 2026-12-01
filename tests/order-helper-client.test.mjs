@@ -8,14 +8,18 @@ const capabilities=['order-text-and-files','logo-plt-filename'];
 const packet=()=>({orderNo:'6931234567890123456',revision:4,orderText:'订单号：6931234567890123456\n订单备注：保留绿色',pltFilename:'绿色贝壳.plt',proof:'data:image/png;base64,cHJvb2Y=',plt:'IN;PA0,0;'});
 const copied=p=>({fileCount:2,textCopied:!!p.orderText.trim(),files:['效果确认.png',p.pltFilename]});
 
-function fixture({health={},recognition={text:'订单编号：6931234567890123456'},copy}={}){
+function fixture({health={},recognition={text:'订单编号：6931234567890123456'},copy,index,match,fetchHook,timers}={}){
   const calls=[];
-  const current={health:{name:'logo-studio-order-helper',protocol:1,version:'1.1.0',session:'fixture-session',capabilities,...health},recognition,copy};
-  const context=vm.createContext({AbortController,setTimeout,clearTimeout,
+  const current={health:{name:'logo-studio-order-helper',protocol:1,version:'1.1.0',session:'fixture-session',capabilities,...health},recognition,copy,index,match};
+  const context=vm.createContext({AbortController,setTimeout:(fn,delay)=>{timers?.push(delay);return setTimeout(fn,delay);},clearTimeout,
     fetch:async(url,options)=>{
       const path=new URL(url).pathname,body=options.body?JSON.parse(options.body):undefined;
       calls.push({path,...options,body});
-      const value=path==='/v1/health'?current.health:path==='/v1/recognize'?current.recognition:typeof current.copy==='function'?await current.copy(body):current.copy??copied(body);
+      if(fetchHook){const response=await fetchHook(path,options,body);if(response)return response;}
+      const value=path==='/v1/health'?current.health:path==='/v1/recognize'?current.recognition:
+        path==='/v1/products/index'?typeof current.index==='function'?await current.index(body,options):current.index??{indexed:body.references.map(item=>item.id)}:
+        path==='/v1/products/match'?typeof current.match==='function'?await current.match(body,options):current.match??{matches:body.referenceIds.map((id,i)=>({id,distance:i/10})),missing:[]}:
+        typeof current.copy==='function'?await current.copy(body):current.copy??copied(body);
       return {ok:!value?.error,json:async()=>value};
     },
   });
@@ -75,4 +79,129 @@ test('empty editable fields permit two attachments without falsely requiring or 
 test('helper-reported clipboard errors propagate instead of returning an apparent copy result',async()=>{
   const f=fixture({copy:{error:'剪贴板写入失败'}});await assert.rejects(f.context.copyOrderFiles(packet()),/剪贴板写入失败/);
   assert.equal(f.calls.filter(call=>call.path==='/v1/copy').length,1);
+});
+
+const productCapabilities=[...capabilities,'product-image-search'];
+const picture='data:image/png;base64,aW1hZ2U=';
+const references=()=>[{id:'bowl-front:sha-a',image:picture},{id:'spoon-front:sha-b',image:'data:image/jpeg;base64,cGhvdG8='}];
+const plain=value=>JSON.parse(JSON.stringify(value));
+
+test('product search requires its advertised capability and returns health session without changing protocol',async()=>{
+  const legacy=fixture({health:{version:'1.1.0',capabilities:[...capabilities,'screenshot-ocr']}});
+  await assert.rejects(legacy.context.connectOrderHelper({forProductSearch:true}),/1\.2\.0.*退出旧助手.*下载并打开新版/);
+  assert.deepEqual(legacy.calls.map(call=>call.path),['/v1/health']);
+  const modern=fixture({health:{version:'1.2.0',capabilities:productCapabilities,session:'catalog-session'}});
+  const health=await modern.context.connectOrderHelper({forProductSearch:true});
+  assert.equal(health.protocol,1);assert.equal(health.session,'catalog-session');
+  const noFeature=fixture({health:{version:'1.2.0',capabilities}});
+  await assert.rejects(noFeature.context.indexProductImages(references()),/产品图片识别.*1\.2\.0/);
+  assert.deepEqual(noFeature.calls.map(call=>call.path),['/v1/health']);
+});
+
+test('an unavailable product feature leaves existing screenshot OCR and clipboard workflows usable',async()=>{
+  const f=fixture();await f.context.connectOrderHelper({forCopy:true});
+  await assert.rejects(f.context.connectOrderHelper({forProductSearch:true}),/1\.2\.0/);
+  await f.context.copyOrderFiles(packet());
+  assert.deepEqual(f.calls.map(call=>call.path),['/v1/health','/v1/health','/v1/copy'],'feature gating must not clear a usable existing session');
+  const result=await f.context.recognizeOrderScreenshot(picture);assert.match(result.text,/6931234567890123456/);
+  assert.deepEqual(f.calls.slice(-2).map(call=>call.path),['/v1/health','/v1/recognize']);
+  const searchOnly=fixture({health:{version:'1.2.0',capabilities:['product-image-search']}});
+  await searchOnly.context.matchProductImage(picture,['bowl']);
+  await assert.rejects(searchOnly.context.copyOrderFiles(packet()),/1\.1\.0/);
+});
+
+test('product APIs send the exact authenticated local payload and allow 90 seconds for native image work',async()=>{
+  const timers=[],f=fixture({health:{version:'1.2.0',capabilities:productCapabilities},timers}),refs=references();
+  refs[0].privateNote='must not enter the helper API';
+  const indexed=await f.context.indexProductImages(refs);
+  assert.deepEqual(plain(indexed),{indexed:refs.map(item=>item.id)});
+  const ids=refs.map(item=>item.id),matches=await f.context.matchProductImage(picture,ids);
+  assert.deepEqual(plain(matches),{matches:[{id:ids[0],distance:0},{id:ids[1],distance:.1}],missing:[]});
+  assert.deepEqual(f.calls.map(call=>call.path),['/v1/health','/v1/products/index','/v1/products/match']);
+  assert.deepEqual(f.calls[1].body,{references:refs.map(({id,image})=>({id,image}))});assert.deepEqual(f.calls[2].body,{image:picture,referenceIds:ids});
+  for(const call of f.calls.slice(1)){
+    assert.equal(call.method,'POST');assert.equal(call.credentials,'omit');assert.equal(call.cache,'no-store');
+    assert.equal(call.headers['X-Logo-Studio-Session'],'fixture-session');assert.equal(call.headers['Content-Type'],'application/json');
+    assert.equal(call.signal.aborted,false);
+  }
+  assert.deepEqual(timers,[3500,90000,90000]);
+});
+
+test('product requests validate image data, unique IDs and native batch limits before contacting the helper',async()=>{
+  const f=fixture();
+  const invalidReferences=[null,{},[],new Array(13).fill(null).map((_,i)=>({id:`id-${i}`,image:picture})),[{id:'a',image:picture},{id:'a',image:picture}],
+    [{id:'',image:picture}],[{id:'  ',image:picture}],[{id:12,image:picture}],[{id:'a',image:'https://example.com/a.png'}],[{id:'a',image:'data:image/png;base64,'}],[null]];
+  for(const refs of invalidReferences)await assert.rejects(f.context.indexProductImages(refs),/产品参考/);
+  for(const ids of [null,{},[],Array.from({length:2001},(_,i)=>`id-${i}`),['a','a'],[''],['  '],[null],[5]])
+    await assert.rejects(f.context.matchProductImage(picture,ids),/待匹配参考图/);
+  for(const value of ['',null,'https://example.com/image.png','data:text/plain;base64,aW1hZ2U=','data:image/png;base64,??'])
+    await assert.rejects(f.context.matchProductImage(value,['a']),/待识别产品/);
+  assert.equal(f.calls.length,0);
+  const modern=fixture({health:{capabilities:productCapabilities}});
+  await modern.context.indexProductImages(Array.from({length:12},(_,i)=>({id:`id-${i}`,image:picture})));
+  await modern.context.matchProductImage(picture,Array.from({length:2000},(_,i)=>`id-${i}`));
+  assert.equal(modern.calls[1].body.references.length,12);assert.equal(modern.calls[2].body.referenceIds.length,2000);
+});
+
+test('index acknowledgements reject duplicates, missing IDs and IDs outside the explicit request',async()=>{
+  for(const value of [null,{}, {indexed:null},{indexed:[]},{indexed:['bowl-front:sha-a']},
+    {indexed:['bowl-front:sha-a','bowl-front:sha-a']},{indexed:['bowl-front:sha-a','unexpected']},
+    {indexed:['bowl-front:sha-a','spoon-front:sha-b','extra']}]){
+    const f=fixture({health:{capabilities:productCapabilities},fetchHook:async path=>path==='/v1/products/index'?{ok:true,json:async()=>value}:undefined});
+    await assert.rejects(f.context.indexProductImages(references()),/产品参考图索引不完整/);
+  }
+});
+
+test('match results reject unknown IDs, duplicates, overlap and invalid distances while allowing ranked subsets',async()=>{
+  const invalid=[null,{}, {matches:[],missing:null},{matches:null,missing:[]},
+    {matches:[null],missing:[]},{matches:[{id:'unknown',distance:0}],missing:[]},
+    {matches:[{id:'a',distance:0},{id:'a',distance:.1}],missing:[]},
+    ...[-1,NaN,Infinity,'0',null,undefined].map(distance=>({matches:[{id:'a',distance}],missing:[]})),
+    {matches:[],missing:['a','a']},{matches:[],missing:['unknown']},{matches:[{id:'a',distance:0}],missing:['a']},
+  ];
+  for(const value of invalid){
+    const f=fixture({health:{capabilities:productCapabilities},fetchHook:async path=>path==='/v1/products/match'?{ok:true,json:async()=>value}:undefined});
+    await assert.rejects(f.context.matchProductImage(picture,['a','b','c']),/产品识别结果无效/);
+  }
+  const f=fixture({health:{capabilities:productCapabilities},match:{matches:[{id:'b',distance:.15,extra:true}],missing:['c'],private:'omit'}});
+  assert.deepEqual(plain(await f.context.matchProductImage(picture,['a','b','c'])),{matches:[{id:'b',distance:.15}],missing:['c']});
+});
+
+test('pre-aborted product work sends no health or image requests, even with an existing session',async()=>{
+  for(const connected of [false,true]){
+    const f=fixture({health:{capabilities:productCapabilities}}),controller=new AbortController();
+    if(connected)await f.context.connectOrderHelper({forProductSearch:true});
+    const before=f.calls.length;controller.abort();
+    await assert.rejects(f.context.indexProductImages(references(),{signal:controller.signal}),e=>e.name==='AbortError');
+    await assert.rejects(f.context.matchProductImage(picture,['a'],{signal:controller.signal}),e=>e.name==='AbortError');
+    await assert.rejects(f.context.connectOrderHelper({forProductSearch:true,signal:controller.signal}),e=>e.name==='AbortError');
+    assert.equal(f.calls.length,before);
+  }
+});
+
+test('aborted health, index and match operations suppress late responses even when transport ignores the signal',async()=>{
+  for(const path of ['/v1/health','/v1/products/index','/v1/products/match']){
+    const controller=new AbortController(),f=fixture({health:{capabilities:productCapabilities},fetchHook:async called=>{
+      if(called!==path)return;
+      return {ok:true,json:async()=>{
+        controller.abort();
+        return path==='/v1/health'?{name:'logo-studio-order-helper',protocol:1,session:'late',capabilities:productCapabilities}:path==='/v1/products/index'?{indexed:references().map(item=>item.id)}:{matches:[{id:'a',distance:0}],missing:[]};
+      }};
+    }});
+    if(path==='/v1/products/match')await assert.rejects(f.context.matchProductImage(picture,['a'],{signal:controller.signal}),e=>e.name==='AbortError');
+    else await assert.rejects(f.context.indexProductImages(references(),{signal:controller.signal}),e=>e.name==='AbortError');
+    const last=f.calls.at(-1);assert.equal(last.path,path);assert.equal(last.signal.aborted,true);
+    assert.equal(f.calls.length,path==='/v1/health'?1:2);
+  }
+});
+
+test('product API failures propagate and transport cancellation remains identifiable',async()=>{
+  const failure=fixture({health:{capabilities:productCapabilities},index:{error:'参考图片无法解码'}});
+  await assert.rejects(failure.context.indexProductImages(references()),/参考图片无法解码/);
+  const offline=fixture({fetchHook:async()=>{throw new TypeError('Failed to fetch');}});
+  await assert.rejects(offline.context.matchProductImage(picture,['a']),/请先打开/);
+  const aborted=fixture({health:{capabilities:productCapabilities},fetchHook:async path=>{
+    if(path==='/v1/products/match'){const error=new Error('transport aborted');error.name='AbortError';throw error;}
+  }});
+  await assert.rejects(aborted.context.matchProductImage(picture,['a']),e=>e.name==='AbortError');
 });

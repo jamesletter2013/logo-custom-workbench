@@ -10,8 +10,8 @@ let allowedOrigins: Set<String> = [
 ]
 let port: UInt16 = 47831
 let maximumBody = 24 * 1024 * 1024
-let helperVersion = "1.1.0"
-let helperCapabilities = ["order-text-and-files", "logo-plt-filename"]
+let helperVersion = "1.2.0"
+let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search"]
 let session = UUID().uuidString + UUID().uuidString
 let workQueue = DispatchQueue(label: "studio.order.work")
 var latestFolder: URL?
@@ -30,16 +30,16 @@ func imageFrom(_ data: Data) throws -> CGImage {
           let height = properties[kCGImagePropertyPixelHeight] as? Int,
           width > 0, height > 0, width <= 10000, height <= 10000, width * height <= 24_000_000,
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-        throw HelperError("截图尺寸过大或不是有效图片，请截取单个订单")
+        throw HelperError("图片尺寸过大或格式无效，请缩小图片后重试")
     }
     return image
 }
 
 func dataFromImageURL(_ value: String) throws -> Data {
-    guard value.hasPrefix("data:image/png;base64,") || value.hasPrefix("data:image/jpeg;base64,"),
-          let comma = value.firstIndex(of: ","),
+    guard let comma = value.firstIndex(of: ","),
+          ["data:image/png;base64", "data:image/jpeg;base64", "data:image/jpg;base64", "data:image/webp;base64"].contains(String(value[..<comma]).lowercased()),
           let data = Data(base64Encoded: String(value[value.index(after: comma)...])) else {
-        throw HelperError("请粘贴或选择 PNG、JPG 订单截图")
+        throw HelperError("请粘贴或选择 PNG、JPG 或 WebP 图片")
     }
     return data
 }
@@ -102,6 +102,147 @@ func recognize(_ data: Data) throws -> [String: Any] {
     let text = textLines.joined(separator: "\n")
     let remark = sorted.filter { $0.2 }.map { $0.0 }.joined(separator: "\n")
     return ["text": text, "remarkText": remark, "lineCount": sorted.count]
+}
+
+struct ProductImageReference {
+    let id: String
+    let image: Data
+}
+
+func validateProductReferenceIDs(_ ids: [String], maximum: Int) throws {
+    guard ids.count <= maximum else { throw HelperError("商品参考图片数量超出限制") }
+    var seen = Set<String>()
+    for id in ids {
+        guard !id.isEmpty, id.utf8.count <= 128,
+              id.utf8.allSatisfy({ byte in
+                  (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte) ||
+                      byte == 45 || byte == 46 || byte == 58 || byte == 95
+              }), seen.insert(id).inserted else {
+            throw HelperError("商品图片 ID 无效或重复")
+        }
+    }
+}
+
+func productFeaturePrint(_ data: Data) throws -> VNFeaturePrintObservation {
+    let image = try imageFrom(data)
+    let request = VNGenerateImageFeaturePrintRequest()
+    // Revision 1 works on every supported macOS release. Both indexing and
+    // queries must use the same revision and retain the complete product.
+    request.revision = VNGenerateImageFeaturePrintRequestRevision1
+    request.imageCropAndScaleOption = .scaleFit
+    try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+    guard let observation = request.results?.first else { throw HelperError("未能提取商品图片特征，请换一张清晰商品图") }
+    return observation
+}
+
+// All HTTP callers run on workQueue. CLI/tests use a single synchronous caller;
+// no feature, ID or source image leaves this process or is written to disk.
+final class ProductImageIndex {
+    private struct Entry {
+        let feature: VNFeaturePrintObservation
+        var lastUsed: UInt64
+    }
+    private var entries: [String: Entry] = [:]
+    private var clock: UInt64 = 0
+    private let capacity: Int
+
+    init(capacity: Int = 2000) { self.capacity = min(2000, max(1, capacity)) }
+
+    func index(_ references: [ProductImageReference]) throws -> [String] {
+        let ids = references.map { $0.id }
+        try validateProductReferenceIDs(ids, maximum: 12)
+        // Generate every observation first. A bad image in a batch must never
+        // install earlier entries, replace existing ones or cause LRU eviction.
+        let prepared = try references.map { reference in
+            try autoreleasepool { (reference.id, try productFeaturePrint(reference.image)) }
+        }
+        for (id, feature) in prepared {
+            clock &+= 1
+            entries[id] = Entry(feature: feature, lastUsed: clock)
+        }
+        while entries.count > capacity {
+            guard let oldest = entries.min(by: { $0.value.lastUsed < $1.value.lastUsed })?.key else { break }
+            entries.removeValue(forKey: oldest)
+        }
+        return ids
+    }
+
+    func match(_ image: Data, referenceIDs: [String]) throws -> [String: Any] {
+        try validateProductReferenceIDs(referenceIDs, maximum: 2000)
+        let query = try productFeaturePrint(image)
+        var matches: [(id: String, distance: Float)] = []
+        var missing: [String] = []
+        for id in referenceIDs {
+            guard let entry = entries[id] else { missing.append(id); continue }
+            var distance: Float = 0
+            try query.computeDistance(&distance, to: entry.feature)
+            guard distance.isFinite, distance >= 0 else { throw HelperError("商品图片相似距离无效，请重新建立参考图库") }
+            matches.append((id, distance))
+        }
+        // A raw Vision distance is a ranking measure, never a confidence or
+        // probability. Include the complete rank and resolve ties consistently.
+        matches.sort { $0.distance == $1.distance ? $0.id < $1.id : $0.distance < $1.distance }
+        for match in matches {
+            clock &+= 1
+            entries[match.id]?.lastUsed = clock
+        }
+        return ["matches": matches.map { ["id": $0.id, "distance": Double($0.distance)] as [String: Any] }, "missing": missing]
+    }
+}
+
+let productImages = ProductImageIndex()
+
+func indexProductImages(_ json: [String: Any]) throws -> [String: Any] {
+    guard let references = json["references"] as? [[String: Any]], references.count <= 12 else {
+        throw HelperError("请每批提供最多 12 张商品参考图片")
+    }
+    let fields = try references.map { reference -> (String, String) in
+        guard let id = reference["id"] as? String, let image = reference["image"] as? String else {
+            throw HelperError("商品参考图片缺少 ID 或图片")
+        }
+        return (id, image)
+    }
+    try validateProductReferenceIDs(fields.map { $0.0 }, maximum: 12)
+    let decoded = try fields.map { ProductImageReference(id: $0.0, image: try dataFromImageURL($0.1)) }
+    return ["indexed": try productImages.index(decoded)]
+}
+
+func matchProductImage(_ json: [String: Any]) throws -> [String: Any] {
+    guard let image = json["image"] as? String, let ids = json["referenceIds"] as? [String] else {
+        throw HelperError("请选择商品图片并提供参考图库 ID")
+    }
+    try validateProductReferenceIDs(ids, maximum: 2000)
+    return try productImages.match(dataFromImageURL(image), referenceIDs: ids)
+}
+
+func productImageDataAtPath(_ path: String) throws -> Data {
+    guard !path.isEmpty else { throw HelperError("缺少本机商品图片路径") }
+    let url = URL(fileURLWithPath: path)
+    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+    guard let size = attributes[.size] as? NSNumber, size.int64Value <= 18 * 1024 * 1024 else {
+        throw HelperError("商品图片文件过大")
+    }
+    return try Data(contentsOf: url, options: .mappedIfSafe)
+}
+
+func searchProductsFromPaths(_ json: [String: Any]) throws -> [String: Any] {
+    guard let references = json["references"] as? [[String: Any]], references.count <= 2000,
+          let query = json["query"] as? String else { throw HelperError("请提供商品参考图片路径和查询图片路径") }
+    let fields = try references.map { reference -> (id: String, path: String) in
+        guard let id = reference["id"] as? String, let path = reference["path"] as? String else {
+            throw HelperError("商品参考图片缺少 ID 或本机路径")
+        }
+        return (id, path)
+    }
+    try validateProductReferenceIDs(fields.map { $0.id }, maximum: 2000)
+    let index = ProductImageIndex()
+    for start in stride(from: 0, to: fields.count, by: 12) {
+        let batch = try fields[start..<min(start + 12, fields.count)].map {
+            ProductImageReference(id: $0.id, image: try productImageDataAtPath($0.path))
+        }
+        _ = try index.index(batch)
+    }
+    return try index.match(productImageDataAtPath(query), referenceIDs: fields.map { $0.id })
 }
 
 func safeName(_ value: String) -> String {
@@ -238,7 +379,7 @@ final class HTTPPeer {
             respond(403, ["error": "只允许定制工作台连接此助手"], origin: nil); return true
         }
         let method = String(request[0]), path = String(request[1])
-        guard ["/v1/health", "/v1/recognize", "/v1/copy"].contains(path) else { respond(404, ["error": "接口不存在"], origin: origin); return true }
+        guard ["/v1/health", "/v1/recognize", "/v1/copy", "/v1/products/index", "/v1/products/match"].contains(path) else { respond(404, ["error": "接口不存在"], origin: origin); return true }
         guard headers["transfer-encoding"] == nil, let length = Int(headers["content-length"] ?? "0"), length >= 0, length <= maximumBody else {
             respond(400, ["error": "请求长度无效"], origin: origin); return true
         }
@@ -265,6 +406,10 @@ final class HTTPPeer {
                         do { send(200, try copyPacket(json), origin: origin) }
                         catch { send(422, ["error": error.localizedDescription], origin: origin) }
                     }
+                } else if path == "/v1/products/index" {
+                    send(200, try indexProductImages(json), origin: origin)
+                } else if path == "/v1/products/match" {
+                    send(200, try matchProductImage(json), origin: origin)
                 } else { send(404, ["error": "接口不存在"], origin: origin) }
             } catch { send(422, ["error": error.localizedDescription], origin: origin) }
         }
@@ -325,7 +470,14 @@ func printJSON(_ value: [String: Any]) throws {
     FileHandle.standardOutput.write(data + Data("\n".utf8))
 }
 
-if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--recognize" {
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--product-search" {
+    do {
+        let input = FileHandle.standardInput.readData(ofLength: maximumBody + 1)
+        guard input.count <= maximumBody,
+              let json = try JSONSerialization.jsonObject(with: input) as? [String: Any] else { throw HelperError("商品图片查询 JSON 无效或过大") }
+        try printJSON(searchProductsFromPaths(json))
+    } catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
+} else if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--recognize" {
     do { try printJSON(recognize(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))) }
     catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
 } else if CommandLine.arguments.contains("--self-test") {

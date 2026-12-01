@@ -1,12 +1,13 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "capabilities": [
     "order-text-and-files",
-    "logo-plt-filename"
+    "logo-plt-filename",
+    "product-image-search"
   ],
   "platforms": [
     "macOS 13+ arm64",
     "macOS 13+ x86_64"
   ],
-  "sha256": "92b8c48c567ace6494b3aa5b566cdb0d302baf69fa12deea2566154b02bd2367"
+  "sha256": "ebf370be947f004ef1e71c470301c32356d29b46298fc06fbf2e9be92649497f"
 }

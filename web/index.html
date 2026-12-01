@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="./preview-controls.css?v=a9aa4f8f3059">
   <link rel="stylesheet" href="./order-handoff.css?v=d7abdfc8d4d4">
   <link rel="stylesheet" href="./workspace-layout.css?v=1580c24b864a">
+  <link rel="stylesheet" href="./product-finder.css?v=1d67cc0b61ac">
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -68,6 +69,7 @@
           <aside class="catalog-column">
             <section class="panel product-panel" aria-labelledby="product-heading">
               <div class="panel-heading"><div><span class="section-kicker">底图</span><h2 id="product-heading">选择产品</h2></div></div>
+              <button id="findProduct" class="btn btn-primary full-width product-find-entry" type="button">识图找产品</button>
               <button id="openTemporaryProduct" class="btn btn-secondary full-width temporary-product-entry" type="button">＋ 临时产品 / 上传商品图</button>
               <button id="calibrateTemporaryProduct" class="text-button temporary-product-calibrate" type="button" hidden>标定当前临时产品</button>
               <p id="catalogSummary" class="catalog-summary">正在加载最新产品资料</p>
@@ -158,7 +160,7 @@
                 <button id="orderPasteZone" class="order-paste-zone" type="button"><strong>粘贴订单截图或复制文本</strong><span>千牛 / 抖店 / 拼多多 · 含备注</span></button>
                 <div class="order-capture-actions"><button id="chooseOrderScreenshot" class="text-button" type="button">选择截图</button><button id="connectOrderHelper" class="text-button" type="button">连接本机助手</button><button id="copyOrderText" class="text-button" type="button" disabled>复制订单文字</button><input id="orderScreenshotInput" type="file" accept="image/png,image/jpeg,image/webp" aria-label="选择订单截图" hidden></div>
                 <p id="orderCaptureStatus" class="order-capture-status" role="status" aria-live="polite">点上方后按 Ctrl+V / ⌘V，截图在本机识别。</p>
-                <div id="orderHelperLinks" class="order-helper-links"><a href="logo-studio-helper://open">打开助手</a><a href="./downloads/order-helper-macos.zip?v=1.1.0" download>下载 macOS 助手 1.1.0</a></div>
+                <div id="orderHelperLinks" class="order-helper-links"><a href="logo-studio-helper://open">打开助手</a><a href="./downloads/order-helper-macos.zip?v=1.2.0" download>下载 macOS 助手 1.2.0</a></div>
               </div>
               <label class="field" for="customerName"><span class="field-label">客户名称</span><input id="customerName" maxlength="100" type="text" placeholder="填写客户或店名" autocomplete="off"></label>
               <label class="field" for="orderNo"><span class="field-label">订单编号</span><input id="orderNo" maxlength="100" type="text" placeholder="用于区分本次定制" autocomplete="off"></label>
@@ -199,6 +201,6 @@
   </div>
 
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=0f600c1c6933"></script>
+  <script type="module" src="./app.js?v=b1f5e1798804"></script>
 </body>
 </html>
