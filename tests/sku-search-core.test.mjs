@@ -52,6 +52,13 @@ test('unlabeled photos remain candidates and multi-variant posters do not force 
   assert.equal(ranked.length,2);assert.ok(ranked.every(x=>x.specConflicts.length===0));
 });
 
+test('a matching height cannot hide conflicting top and base diameters',()=>{
+  const refs=[ref('eight','红白'),ref('raw','红白')];
+  const index=indexFor(refs,[entry(refs[0],'直径20.3cm 直径12.5cm 高2.5cm 红白'),entry(refs[1],'红白')]);
+  const ranked=rankSkuMatches(refs,[{id:'eight',distance:1},{id:'raw',distance:2}],{index,queries:[query],queryText:'7英寸红白 直径17.7cm 高2.5cm'});
+  assert.equal(ranked[0].productId,'raw');assert.ok(ranked[1].specConflicts.includes('直径不同'));
+});
+
 test('pixel descriptors ignore JPEG bytes, preserve color, and flatten transparent pixels to white',()=>{
   const white=new Uint8ClampedArray(1024).fill(255),red=new Uint8ClampedArray(1024);
   for(let i=0;i<1024;i+=4){red[i]=255;red[i+3]=255;}

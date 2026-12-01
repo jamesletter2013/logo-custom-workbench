@@ -33,8 +33,11 @@ function comparison(query, reference) {
     // Multi-variant posters are ambiguous: retain rather than force a color or size.
     if (a.length !== 1) return;
     required++;
-    if (b.length !== 1) return;
-    const same = tolerance ? Math.abs(a[0] - b[0]) <= tolerance : a[0] === b[0];
+    if (!b.length) return;
+    const same = b.some(value=>tolerance ? Math.abs(a[0] - value) <= tolerance : a[0] === value);
+    // A poster can show both the top and base diameter. A value matching one
+    // is ambiguous; a value matching neither is an explicit disagreement.
+    if (b.length > 1 && same) return;
     adjustment += same ? -matchBonus : mismatchPenalty;
     (same ? reasons : conflicts).push(`${label}${same ? '一致' : '不同'}`);
   };

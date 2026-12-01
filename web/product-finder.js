@@ -159,7 +159,7 @@ export function createProductFinder({anchor=null,getProducts,getState,loadImage,
         try{await onSelect(result.productId);dialog.close();anchor?.setAttribute('aria-expanded','false');}catch(error){status(error.message||String(error),true);onError(error);}finally{selecting=false;sync();}
       };
       info.append(title,details,view);
-      if(result.matchReasons?.length||result.specConflicts?.length){const evidence=document.createElement('span');evidence.className=result.specConflicts?.length?'error':'muted';evidence.textContent=[...(result.matchReasons||[]),...(result.specConflicts||[])].join(' · ');info.append(evidence);}
+      if(result.matchReasons?.length||result.specConflicts?.length||result.specCoverage?.required){const evidence=document.createElement('span');evidence.className=result.specConflicts?.length?'error':'muted';evidence.textContent=[...(result.matchReasons||[]),...(result.specConflicts||[]),...(result.specCoverage?.required>result.specCoverage?.matched&&!result.specConflicts?.length?['部分规格未知']:[])].join(' · ');info.append(evidence);}
       card.append(image,info,choose);$('finderResults').append(card);
     }
     if(results.length>limit){const more=document.createElement('button');more.type='button';more.className='btn btn-quiet full-width';more.textContent='查看更多相似产品';more.onclick=()=>renderResults(results,limit+5);$('finderResults').append(more);}
