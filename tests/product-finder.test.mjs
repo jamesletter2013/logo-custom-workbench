@@ -15,13 +15,15 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 const decodedImage=url=>JSON.parse(Buffer.from(url.split(',')[1],'base64').toString());
 
 function fixture({products=[product('bowl'),product('spoon')]}={}){
-  const controls=new Map(),calls=[],errors=[],selected=[];
+  const controls=new Map(),calls=[],errors=[],selected=[],stored=new Set();
   const state={projectId:'order-1',busy:false};
   const hooks={
     read:async upload=>`query:${upload.name}`,
     load:async url=>({naturalWidth:1000,naturalHeight:800,key:url}),
     connect:async()=>({protocol:1,version:'1.2.0',session:'helper-session-1'}),
-    index:async refs=>({indexed:refs.map(ref=>ref.id)}),
+    index:async refs=>{for(const ref of refs)stored.add(ref.id);return{indexed:refs.map(ref=>ref.id)};},
+    available:async ids=>({indexed:ids.filter(id=>stored.has(id)),missing:ids.filter(id=>!stored.has(id))}),
+    fetch:async()=>{throw new Error('unexpected reference fetch');},
     match:async(image,ids)=>({matches:ids.map((id,i)=>({id,distance:i/10})),missing:[]}),
     select:async()=>{},
   };
@@ -54,15 +56,19 @@ function fixture({products=[product('bowl'),product('spoon')]}={}){
     return el;
   }
   const context=vm.createContext({document:{createElement:element,body:{append(value){dialog=value;}}},crypto:webcrypto,TextEncoder,AbortController,DOMException,
+    btoa:binary=>Buffer.from(binary,'binary').toString('base64'),
+    atob:encoded=>Buffer.from(encoded,'base64').toString('binary'),
     catalogueReferences,rankProductMatches,normalizeProductCrop});
   vm.runInContext(source,context,{filename:'actual-product-finder.js'});
   const finder=context.createProductFinder({getProducts:()=>products,getState:()=>state,
     readImage:async(upload,maxSize)=>{calls.push({kind:'read',file:upload,maxSize});return hooks.read(upload,maxSize);},
     loadImage:async url=>{calls.push({kind:'load',url});return hooks.load(url);},
+    fetchReference:async(url,options)=>{calls.push({kind:'fetch',url,options});return hooks.fetch(url,options);},
     onSelect:async id=>{selected.push(id);return hooks.select(id);},onError:error=>errors.push(error.message),
     services:{
       connectOrderHelper:async options=>{calls.push({kind:'connect',options});return hooks.connect(options);},
       indexProductImages:async(refs,options)=>{calls.push({kind:'index',refs:plain(refs),options});return hooks.index(refs,options);},
+      availableProductImages:async(ids,options)=>{calls.push({kind:'available',ids:plain(ids),options});return hooks.available(ids,options);},
       matchProductImage:async(image,ids,options)=>{calls.push({kind:'match',image,ids:plain(ids),options});return hooks.match(image,ids,options);},
     },
   });
@@ -70,7 +76,7 @@ function fixture({products=[product('bowl'),product('spoon')]}={}){
   const upload=upload=>{$('finderInput').onchange({target:{files:[upload],value:upload.name}});};
   const paste=upload=>dialog.dispatch('paste',{clipboardData:{items:[{kind:'file',getAsFile:()=>upload}],files:[upload]}});
   const pointer=(type,x,y)=>{const canvas=$('finderSource'),r=canvas.getBoundingClientRect();return canvas.dispatch(type,{clientX:r.left+x/canvas.width*r.width,clientY:r.top+y/canvas.height*r.height});};
-  return{finder,$,click,upload,paste,pointer,calls,errors,selected,state,hooks,
+  return{finder,$,click,upload,paste,pointer,calls,errors,selected,state,hooks,stored,
     get dialog(){return dialog;},cards:()=>$('finderResults').children,buttons:()=>$('finderResults').querySelectorAll('button'),
     search:()=>click('finderSearch'),ready:()=>until(()=>$('finderSearch').disabled===false),
   };
@@ -180,4 +186,97 @@ test('choosing a product freezes cancellation and duplicate selection until the 
   const pending=f.buttons()[0].click();assert.deepEqual(f.selected,['bowl']);assert.equal(f.$('finderClose').disabled,true);assert.equal(f.$('finderChoose').disabled,true);
   assert.equal(f.dialog.dispatch('cancel').defaultPrevented,true);f.finder.close();assert.equal(f.dialog.open,true);await f.buttons()[1].click();assert.deepEqual(f.selected,['bowl']);
   gate.resolve();await pending;assert.equal(f.dialog.open,false);assert.deepEqual(f.errors,[]);
+});
+
+const cachedHealth=(session='persistent-helper')=>({protocol:1,version:'1.3.0',session,capabilities:['product-image-search','product-image-cache']});
+const rawPNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXuoAAAAASUVORK5CYII=','base64');
+const rawHash=async bytes=>Buffer.from(await webcrypto.subtle.digest('SHA-256',bytes)).toString('hex');
+const rawResponse=bytes=>({ok:true,arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)});
+const referenceLoads=f=>f.calls.filter(call=>call.kind==='load'&&!call.url.startsWith('query:'));
+
+test('declared byte identities index original photos once, then use persisted cache without decoding or fetching references',async()=>{
+  const searchId=await rawHash(rawPNG),products=[product('raw',{searchId,catalogEntryKind:'photo',sourceFile:'盘/客户底图.png'})];
+  const f=fixture({products});f.hooks.connect=async()=>cachedHealth();f.hooks.fetch=async()=>rawResponse(rawPNG);
+  f.finder.open();f.upload(file());await f.ready();await f.search();
+  assert.equal(f.calls.filter(call=>call.kind==='fetch').length,1);assert.equal(referenceLoads(f).length,0);
+  const payload=f.calls.find(call=>call.kind==='index').refs[0];
+  assert.deepEqual(payload,{id:searchId,image:'data:image/png;base64,'+rawPNG.toString('base64')},'the declared raw bytes must never be decoded/reencoded on the browser');
+  assert.match(f.$('finderStatus').textContent,/1 个可选条目、1 张参考图/);
+  assert.match(f.cards()[0].children[1].children[1].textContent,/参考照片.*盘\/客户底图.png/);
+  await f.search();f.hooks.connect=async()=>cachedHealth('restarted-helper');await f.search();
+  assert.equal(f.calls.filter(call=>call.kind==='index').length,1);
+  assert.equal(f.calls.filter(call=>call.kind==='fetch').length,1);
+  assert.equal(referenceLoads(f).length,0);
+  assert.equal(f.calls.filter(call=>call.kind==='available').length,3,'availability is checked anew even after the native helper session changes');
+  const next=fixture({products});next.hooks.connect=async()=>cachedHealth('another-page');next.stored.add(searchId);
+  next.finder.open();next.upload(file());await next.ready();await next.search();
+  assert.equal(next.calls.filter(call=>call.kind==='fetch'||call.kind==='index').length,0,'persisted declared features also survive a new browser finder instance');
+  assert.equal(referenceLoads(next).length,0);assert.equal(next.cards().length,1);
+});
+
+test('more than 2000 cached references can be matched with no thumbnail work, while a 1.2 helper prompts an upgrade',async()=>{
+  const products=Array.from({length:2001},(_,i)=>product(`photo-${i}`,{searchId:i.toString(16).padStart(64,'0'),catalogEntryKind:'photo'}));
+  const f=fixture({products});f.hooks.connect=async()=>cachedHealth();for(const product of products)f.stored.add(product.searchId);
+  f.finder.open();f.upload(file());await f.ready();await f.search();
+  assert.equal(f.calls.find(call=>call.kind==='connect').options.forProductCache,true);
+  assert.equal(f.calls.find(call=>call.kind==='available').ids.length,2001);
+  assert.equal(f.calls.find(call=>call.kind==='match').ids.length,2001);
+  assert.equal(f.calls.filter(call=>call.kind==='fetch'||call.kind==='index').length,0);assert.equal(referenceLoads(f).length,0);
+  assert.match(f.$('finderLibrary').textContent,/2001 个可选条目/);assert.equal(f.cards().filter(card=>card.tagName==='ARTICLE').length,5);
+  const old=fixture({products});old.finder.open();old.upload(file());await old.ready();await old.search();
+  assert.match(old.$('finderStatus').textContent,/1\.3\.0/);assert.equal(old.$('finderHelper').hidden,false);
+  assert.equal(old.calls.filter(call=>['fetch','index','match'].includes(call.kind)).length,0);assert.equal(referenceLoads(old).length,0);
+});
+
+test('dynamic source identities outlive the 256-image LRU and require zero reference decoding on repeated cached queries',async()=>{
+  const f=fixture({products:Array.from({length:270},(_,i)=>product(`dynamic-${i}`))});f.hooks.connect=async()=>cachedHealth();
+  f.finder.open();f.upload(file());await f.ready();await f.search();
+  assert.equal(referenceLoads(f).length,270);const firstIndexes=f.calls.filter(call=>call.kind==='index').length;
+  await f.search();f.hooks.connect=async()=>cachedHealth('restarted');await f.search();
+  assert.equal(referenceLoads(f).length,270,'evicted browser image data must not force decoding when native features are available');
+  assert.equal(f.calls.filter(call=>call.kind==='index').length,firstIndexes);
+  assert.equal(f.calls.filter(call=>call.kind==='available').at(-1).ids.length,270);
+  assert.equal(f.calls.filter(call=>call.kind==='match').length,3);assert.deepEqual(f.selected,[]);
+});
+
+test('custom template identities hash the actual generated JPEG bytes and remain reusable across helper sessions',async()=>{
+  const f=fixture({products:[product('custom',{image:'data:image/png;base64,Y3VzdG9t',thumbnail:null})]});
+  f.hooks.connect=async()=>cachedHealth('before-restart');f.finder.open();f.upload(file());await f.ready();await f.search();
+  const asset=f.calls.find(call=>call.kind==='index').refs[0];
+  assert.equal(asset.id,await rawHash(Buffer.from(asset.image.split(',')[1],'base64')));
+  assert.notEqual(asset.id,await rawHash(Buffer.from(asset.image,'utf8')),'the transport prefix must not affect a native disk key');
+  f.hooks.connect=async()=>cachedHealth('after-restart');await f.search();
+  assert.deepEqual(f.calls.filter(call=>call.kind==='available').at(-1).ids,[asset.id]);
+  assert.equal(f.calls.filter(call=>call.kind==='index').length,1);assert.equal(referenceLoads(f).length,1);
+});
+
+test('an available-only reference evicted before matching is prepared with actual image bytes before repair indexing',async()=>{
+  const searchId=await rawHash(rawPNG),f=fixture({products:[product('repair',{searchId})]});
+  f.hooks.connect=async()=>cachedHealth();f.stored.add(searchId);f.hooks.fetch=async()=>rawResponse(rawPNG);
+  let attempts=0;f.hooks.match=async(image,ids)=>++attempts===1?{matches:[],missing:ids}:{matches:ids.map(id=>({id,distance:0})),missing:[]};
+  f.finder.open();f.upload(file());await f.ready();await f.search();
+  assert.equal(f.calls.filter(call=>call.kind==='fetch').length,1);
+  assert.equal(f.calls.filter(call=>call.kind==='index').length,1);
+  assert.equal(f.calls.find(call=>call.kind==='index').refs[0].image,'data:image/png;base64,'+rawPNG.toString('base64'));
+  assert.equal(f.calls.filter(call=>call.kind==='match').length,2);assert.equal(f.cards().length,1);
+});
+
+test('a mismatched declared hash cannot enter the native index and a corrected response can be retried',async()=>{
+  const searchId=await rawHash(rawPNG),f=fixture({products:[product('verify',{searchId})]});
+  f.hooks.connect=async()=>cachedHealth();f.hooks.fetch=async()=>rawResponse(Buffer.concat([rawPNG,Buffer.from('changed')]));
+  f.finder.open();f.upload(file());await f.ready();await f.search();
+  assert.match(f.$('finderStatus').textContent,/校验不一致/);assert.equal(f.calls.filter(call=>['index','match'].includes(call.kind)).length,0);assert.equal(f.cards().length,0);
+  f.hooks.fetch=async()=>rawResponse(rawPNG);await f.search();assert.equal(f.calls.filter(call=>call.kind==='fetch').length,2);assert.equal(f.cards().length,1);
+});
+
+test('late availability and raw-byte responses cannot index or render after cancellation',async()=>{
+  const searchId=await rawHash(rawPNG);
+  for(const at of ['available','fetch']){
+    const f=fixture({products:[product('late',{searchId})]}),gate=deferred(),entered=deferred();f.hooks.connect=async()=>cachedHealth();
+    f.hooks[at]=async()=>{entered.resolve();return gate.promise;};
+    f.finder.open();f.upload(file());await f.ready();const pending=f.search();await entered.promise;
+    const request=f.calls.find(call=>call.kind===at);f.finder.close();assert.equal(request.options.signal.aborted,true);
+    gate.resolve(at==='available'?{indexed:[],missing:[searchId]}:rawResponse(rawPNG));await pending;
+    assert.equal(f.calls.filter(call=>['index','match'].includes(call.kind)).length,0);assert.equal(f.cards().length,0);assert.deepEqual(f.errors,[]);
+  }
 });

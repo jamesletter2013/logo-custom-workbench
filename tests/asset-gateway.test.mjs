@@ -24,7 +24,7 @@ class MockR2 {
     this.calls.push(['get', key, options]); const item = this.items.get(key); if (!item) return null;
     const range = options?.range;
     const data = range ? item.data.slice(range.offset, range.offset + range.length) : item.data;
-    return { size: item.data.length, httpEtag: '"stored"', arrayBuffer() { throw new Error('GET must not buffer R2'); }, body: new ReadableStream({ start(c) { c.enqueue(data); c.close(); } }) };
+    return { size: item.data.length, range: range ? { offset: range.offset, length: data.length } : undefined, httpEtag: '"stored"', arrayBuffer() { throw new Error('GET must not buffer R2'); }, body: new ReadableStream({ start(c) { c.enqueue(data); c.close(); } }) };
   }
   async put(key, value, metadata) { this.calls.push(['put', key]); this.items.set(key, { data: new Uint8Array(value), metadata }); return { size: value.byteLength }; }
 }
@@ -148,4 +148,47 @@ test('a large R2 object remains streamed instead of being materialized by the ga
   assert.equal(response.status, 200); assert.equal(response.headers.get('content-length'), String(size));
   const reader = response.body.getReader(); assert.equal((await reader.read()).value.length, 65536);
   await reader.cancel(); assert.ok(cancelled); assert.ok(produced < size);
+});
+
+function packedSetup(){
+  const first=Buffer.from('first-photo-bytes'),second=Buffer.from('second-distinct-photo'),pack=Buffer.concat([first,second]),digest=hash(pack),bucketKey=`blobs/${digest}`;
+  const asset=(bytes,offset)=>({kind:'r2-slice',contentType:'image/webp',sha256:hash(bytes),bytes:bytes.length,bucketKey,offset,packBytes:pack.length});
+  const cfg={uploadEnabled:true,assets:{'/one.webp':asset(first,0),'/two.webp':asset(second,first.length)},blobs:{[digest]:{bucketKey,bytes:pack.length,contentType:'application/octet-stream'}}};
+  const bucket=new MockR2();bucket.items.set(bucketKey,{data:pack,metadata:{}});
+  return{first,second,pack,digest,bucketKey,cfg,bucket,gateway:createAssetGateway(cfg),env:{BUCKET:bucket,ASSET_UPLOAD_TOKEN:'runtime-only-test-token'}};
+}
+
+test('packed photos stream their exact slice and retain individual MIME, length and ETags',async()=>{
+  const f=packedSetup(),a=await f.gateway.fetch(request('/one.webp'),f.env),b=await f.gateway.fetch(request('/two.webp'),f.env);
+  assert.deepEqual(Buffer.from(await a.arrayBuffer()),f.first);assert.deepEqual(Buffer.from(await b.arrayBuffer()),f.second);
+  assert.equal(a.headers.get('content-type'),'image/webp');assert.equal(a.headers.get('content-length'),String(f.first.length));
+  assert.notEqual(a.headers.get('etag'),b.headers.get('etag'));assert.notEqual(a.headers.get('etag'),'"stored"');
+  assert.deepEqual(f.bucket.calls,[['get',f.bucketKey,{range:{offset:0,length:f.first.length}}],['get',f.bucketKey,{range:{offset:f.first.length,length:f.second.length}}]]);
+});
+
+test('packed HEAD and conditional requests validate the enclosing pack without returning a sibling photo',async()=>{
+  const f=packedSetup(),head=await f.gateway.fetch(request('/one.webp',{method:'HEAD'}),f.env),etag=head.headers.get('etag');
+  assert.equal(head.status,200);assert.equal(await head.text(),'');assert.equal(head.headers.get('content-length'),String(f.first.length));
+  f.bucket.calls=[];assert.equal((await f.gateway.fetch(request('/one.webp',{headers:{'if-none-match':etag}}),f.env)).status,304);
+  assert.deepEqual(f.bucket.calls,[['head',f.bucketKey]]);
+  const sibling=await f.gateway.fetch(request('/two.webp',{headers:{'if-none-match':etag}}),f.env);
+  assert.equal(sibling.status,200);assert.deepEqual(Buffer.from(await sibling.arrayBuffer()),f.second);
+});
+
+test('packed range offsets stay inside the requested photo and if-range fallback is the complete photo',async()=>{
+  const f=packedSetup(),partial=await f.gateway.fetch(request('/two.webp',{headers:{range:'bytes=2-6'}}),f.env);
+  assert.equal(partial.status,206);assert.equal(partial.headers.get('content-range'),`bytes 2-6/${f.second.length}`);assert.deepEqual(Buffer.from(await partial.arrayBuffer()),f.second.subarray(2,7));
+  const suffix=await f.gateway.fetch(request('/two.webp',{headers:{range:'bytes=-4'}}),f.env);assert.deepEqual(Buffer.from(await suffix.arrayBuffer()),f.second.subarray(-4));
+  const full=await f.gateway.fetch(request('/two.webp',{headers:{range:'bytes=1-2','if-range':'"older"'}}),f.env);assert.equal(full.status,200);assert.deepEqual(Buffer.from(await full.arrayBuffer()),f.second);
+  assert.equal((await f.gateway.fetch(request('/two.webp',{headers:{range:'bytes=999-'}}),f.env)).status,416);
+});
+
+test('packed resources reject missing, corrupt, oversized or ignored-range pack responses',async()=>{
+  const f=packedSetup();assert.equal((await f.gateway.fetch(request('/one.webp'),{})).status,503);
+  f.bucket.items.clear();assert.equal((await f.gateway.fetch(request('/one.webp'),f.env)).status,404);
+  f.bucket.items.set(f.bucketKey,{data:Buffer.from('short'),metadata:{}});assert.equal((await f.gateway.fetch(request('/one.webp'),f.env)).status,503);
+  const broken={BUCKET:{get:async()=>({size:f.pack.length,body:new ReadableStream({start(c){c.close();}})})}};
+  assert.equal((await f.gateway.fetch(request('/one.webp'),broken)).status,503);
+  const cfg=structuredClone(f.cfg);cfg.assets['/one.webp'].offset=f.pack.length;
+  assert.equal((await createAssetGateway(cfg).fetch(request('/one.webp'),f.env)).status,503);
 });

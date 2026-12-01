@@ -24,8 +24,8 @@ const trace={rings:[[[0,0],[4,0],[4,2],[0,2],[0,0]]],bounds:{minX:0,minY:0,maxX:
 
 function fixture(){
   const elements=new Map(),units=Array.from({length:4},()=>({textContent:'mm'})),calls=[],writes=[],downloads=[],mimeCalls=[],texts=[],images=new Map(),imageGates=new Map();let sequence=0,dbFailure=null;
-  const element=(id='')=>({id,value:'',checked:false,disabled:false,hidden:false,textContent:'',innerHTML:'',dataset:{},children:[],open:false,
-    classList:{toggle(){},add(){},remove(){}},addEventListener(){},closest:()=> $('orderPanel'),setAttribute(name,value){this[name]=value;},replaceChildren(...items){this.children=items;},showModal(){this.open=true;},close(){this.open=false;}});
+  const element=(id='')=>({id,value:'',checked:false,disabled:false,hidden:false,textContent:'',innerHTML:'',dataset:{},style:{},children:[],open:false,
+    classList:{toggle(){},add(){},remove(){}},addEventListener(){},closest:()=> $('orderPanel'),setAttribute(name,value){this[name]=value;},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},showModal(){this.open=true;},close(){this.open=false;}});
   const $=id=>{if(!elements.has(id))elements.set(id,element(id));return elements.get(id);};
   const image=(data,name='product')=>({name,src:data,naturalWidth:600,naturalHeight:400,alpha:[0,128,255]});
   const formal={id:'catalog-formal',name:'正式产品',sku:'FORMAL-001',category:'碗',image:uri('formal','image/jpeg'),catalogVersion:'current',calibrated:true,area:{x:.15,y:.15,width:.7,height:.7,rotationDeg:0},maxWidthMm:120,maxHeightMm:80,defaultWidthMm:30};
@@ -40,7 +40,7 @@ function fixture(){
     };
   };
   const context=vm.createContext({project,products:[structuredClone(formal)],customProducts:[],catalogVersion:'current',selectedProduct:structuredClone(formal),productImage:images.get(formal.image),
-    loading:false,logoPending:false,tracePending:false,productViewPending:false,productGeneration:0,zoom:2,viewCenter:{x:10,y:20},viewPan:{},trace,objectSelected:true,objectTransformMode:'scale',
+    loading:false,logoPending:false,tracePending:false,productViewPending:false,productGeneration:0,productListKey:'',productListLimit:60,templateListLimit:60,zoom:2,viewCenter:{x:10,y:20},viewPan:{},trace,objectSelected:true,objectTransformMode:'scale',
     clone:structuredClone,structuredClone,uid:()=> 'fixture-'+(++sequence),now:()=> '2026-12-01T03:00:00Z',number:(value,fallback=0)=>Number.isFinite(Number(value))?Number(value):fallback,round:(n,d=2)=>Math.round(n*10**d)/10**d,
     readableDate:()=> '时间',escape:value=>String(value??''),$,
     document:{getElementById:$,createElement:tag=>tag==='canvas'?makeCanvas():element(),querySelectorAll:selector=>selector==='[data-placement-unit]'?units:[]},
@@ -185,4 +185,14 @@ test('saving a temporary template keeps it temporary until explicit calibration 
     assert.match(value.image,/^data:image\/png;base64,/);assert.ok(f.mimeCalls.every(call=>call.mime==='image/png'));
     assert.equal(c.productionIssue()==='',calibrated);
   }
+});
+
+test('large reference catalogues page sixty cards, keep aliases searchable and report photos separately from products',()=>{
+  const f=fixture(),c=f.context;
+  c.products.push(...Array.from({length:100},(_,i)=>({...f.formal,id:'photo-'+i,sku:'',name:'DSC_'+i,sourceFile:'碗/DSC_'+i+'.jpg',sourceAliases:i===99?['旧目录/顾客同款.jpg']:[],catalogEntryKind:'photo'})));
+  c.renderProductGrid();assert.equal(f.$('productGrid').children.length,61);
+  assert.match(f.$('catalogSummary').textContent,/1 款已整理产品 · 100 张新增底图/);
+  const more=f.$('productGrid').children.at(-1);assert.match(more.textContent,/60 \/ 101/);more.onclick();assert.equal(f.$('productGrid').children.length,101);
+  f.$('productSearch').value='顾客同款';c.renderProductGrid();assert.equal(f.$('productGrid').children.length,1);assert.equal(f.$('productGrid').children[0].dataset.productId,'photo-99');
+  f.$('productSearch').value='';c.renderProductGrid();assert.equal(f.$('productGrid').children.length,61,'changing a filter resets the initial page');
 });

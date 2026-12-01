@@ -131,3 +131,21 @@ test('invalid or nonintersecting crops fail before creating an empty canvas', ()
     assert.throws(() => normalizeProductCrop(crop, 10, 8), RangeError);
   }
 });
+
+test('reference identities and source-photo metadata survive flattening and ranking without trusting invalid hashes',()=>{
+  const searchId='ab'.repeat(32),replacement='cd'.repeat(32);
+  const products=[product('photos',{catalogEntryKind:'reference-photo',sourceFile:'旧名.jpg',views:[
+    {id:'front',image:'photo.jpg',thumbnail:'photo-thumb.webp',searchId:searchId.toUpperCase(),sourceFile:'原始目录/正面.jpg'},
+    {id:'back',image:'back.jpg',searchId:'javascript:fake-hash'},
+  ]}),product('flat',{searchId,sourceFile:'本地.png',catalogEntryKind:'reference-photo'})];
+  const references=catalogueReferences(products);
+  assert.equal(references[0].searchId,searchId);assert.equal(references[0].sourceFile,'原始目录/正面.jpg');
+  assert.equal(references[0].catalogEntryKind,'reference-photo');assert.equal('searchId' in references[1],false);
+  assert.equal(references[1].sourceFile,'旧名.jpg');assert.equal(references[2].searchId,searchId);
+  const ranked=rankProductMatches(references.map(ref=>({...ref,id:ref.searchId||'dynamic-id'})),[{id:searchId,distance:.1}]);
+  assert.equal(ranked[0].sourceFile,references[0].sourceFile);assert.equal(ranked[0].searchId,searchId);
+  products[0].views[0].searchId=replacement;
+  assert.notEqual(catalogueReferences(products)[0].sourceKey,references[0].sourceKey,'updated declared bytes invalidate a prior dynamic identity');
+  products[0].views[0].searchId=searchId;products[0].views[0].thumbnail='other-thumb.webp';
+  assert.notEqual(catalogueReferences(products)[0].sourceKey,references[0].sourceKey,'changed source thumbnail cannot reuse old preparation');
+});

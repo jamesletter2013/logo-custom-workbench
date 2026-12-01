@@ -11,3 +11,5 @@ node_modules/
 __pycache__/
 *.pyc
 .native-build/
+/web/.asset-packs/
+/加标图新.zip

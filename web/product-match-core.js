@@ -5,6 +5,7 @@
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string' ? value.trim() : '';
+const searchIdentity = value => typeof value === 'string' && /^[a-f\d]{64}$/i.test(value) ? value.toLowerCase() : '';
 
 // Catalogue images may be site-relative files, HTTP(S) images or embedded
 // raster photos from a local template. Do not pass executable URL schemes,
@@ -26,15 +27,19 @@ function referenceRecord(value) {
   if (!isRecord(value)) return null;
   const productId = text(value.productId), viewId = text(value.viewId), image = photoURL(value.image);
   if (!productId || !viewId || !image) return null;
+  const thumbnail = photoURL(value.thumbnail) || image, searchId = searchIdentity(value.searchId);
   return {
     productId, viewId, image,
-    thumbnail: photoURL(value.thumbnail) || image,
+    thumbnail,
     label: text(value.label),
     productName: text(value.productName),
     sku: text(value.sku),
     variant: text(value.variant),
     category: text(value.category),
-    sourceKey: JSON.stringify([productId, viewId, image]),
+    catalogEntryKind: text(value.catalogEntryKind),
+    sourceFile: text(value.sourceFile),
+    ...(searchId ? {searchId} : {}),
+    sourceKey: JSON.stringify([productId, viewId, image, thumbnail, searchId]),
   };
 }
 
@@ -53,6 +58,7 @@ export function catalogueReferences(products) {
       productId,
       productName: text(product.name) || text(product.displayName) || text(product.sku) || productId,
       sku: text(product.sku), variant: text(product.variant), category: text(product.category),
+      catalogEntryKind: text(product.catalogEntryKind), sourceFile: text(product.sourceFile),
     };
     const views = Array.isArray(product.views) ? product.views.filter(view =>
       isRecord(view) && text(view.id) && photoURL(view.image)) : [];
@@ -60,12 +66,16 @@ export function catalogueReferences(products) {
       id: text(product.defaultViewId) || productId,
       image: product.image,
       thumbnail: product.thumbnail,
+      searchId: product.searchId,
+      sourceFile: product.sourceFile,
       label: '默认视角',
     }];
     for (const view of available) {
       const reference = referenceRecord({
         ...metadata, viewId: view.id, image: view.image,
         thumbnail: view.thumbnail, label: text(view.label) || '默认视角',
+        searchId: view.searchId, sourceFile: text(view.sourceFile) || metadata.sourceFile,
+        catalogEntryKind: text(view.catalogEntryKind) || metadata.catalogEntryKind,
       });
       if (!reference) continue;
       const key = JSON.stringify([reference.productId, reference.viewId]);

@@ -1,19 +1,20 @@
-import {catalogueReferences,rankProductMatches,normalizeProductCrop} from './product-match-core.js?v=5cd1274025aa';
-import {connectOrderHelper,indexProductImages,matchProductImage} from './order-helper-client.js?v=d43b6d30ef2a';
+import {catalogueReferences,rankProductMatches,normalizeProductCrop} from './product-match-core.js?v=8c024d287246';
+import {connectOrderHelper,indexProductImages,availableProductImages,matchProductImage} from './order-helper-client.js?v=563379fc543d';
 
 const supported=file=>file&&['image/png','image/jpeg','image/webp'].includes(file.type);
 const aborted=()=>new DOMException('已取消查找','AbortError');
 
-export function createProductFinder({getProducts,getState,loadImage,readImage,onSelect,onError,services={connectOrderHelper,indexProductImages,matchProductImage}}){
+export function createProductFinder({getProducts,getState,loadImage,readImage,onSelect,onError,fetchReference,services={connectOrderHelper,indexProductImages,availableProductImages,matchProductImage}}){
   const dialog=document.createElement('dialog');dialog.id='productFinderDialog';dialog.className='product-finder-dialog';
   dialog.innerHTML=`<div class="dialog-head"><div><h2>识图找产品</h2><p>放入客户商品图或订单截图，从已有底图中找款。截图可先框选商品。</p></div><button id="finderClose" class="btn btn-quiet" type="button">关闭</button></div>
     <div class="finder-layout"><section class="finder-query"><div id="finderDrop" class="finder-drop" tabindex="0" role="button" aria-label="粘贴或拖入商品图片"><strong>粘贴或拖入客户商品图</strong><span>点击这里后按 ⌘V / Ctrl+V，也可选择图片</span></div><div class="finder-actions"><button id="finderChoose" class="btn btn-secondary" type="button">选择图片</button><button id="finderZoom" class="text-button" type="button" disabled>放大框选</button><button id="finderResetCrop" class="text-button" type="button" disabled>恢复整图</button><input id="finderInput" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
     <div id="finderImageWrap" class="finder-image-wrap" hidden><canvas id="finderSource" aria-label="拖动框选要查找的商品"></canvas></div><p id="finderCropHint" class="muted">框选商品可以减少订单文字、背景和其他商品的干扰。</p><button id="finderSearch" class="btn btn-primary full-width" type="button" disabled>查找产品</button>
-    <p id="finderStatus" class="finder-status muted" role="status" aria-live="polite"></p><div id="finderHelper" class="finder-helper" hidden><p>识图使用本机定制交接助手。请退出旧版，下载并打开 1.2.0 或更新版本，再点击查找。</p><a href="./downloads/order-helper-macos.zip?v=1.2.0" download>下载 Mac 助手</a><a href="logo-studio-helper://open">打开已安装的助手</a></div></section>
+    <p id="finderStatus" class="finder-status muted" role="status" aria-live="polite"></p><div id="finderHelper" class="finder-helper" hidden><p>大图库使用本机图片缓存。请退出旧版定制交接助手，下载并打开 1.3.0 或更新版本，再点击查找。</p><a href="./downloads/order-helper-macos.zip?v=1.3.0" download>下载 Mac 助手</a><a href="logo-studio-helper://open">打开已安装的助手</a></div></section>
     <section class="finder-results-section"><h3>相似产品</h3><p id="finderLibrary" class="muted"></p><p class="muted">请核对款式、花色和尺寸，再选择产品继续定制。</p><div id="finderEmpty" class="finder-empty">放入商品图后，点击“查找产品”。</div><div id="finderResults" class="finder-results"></div></section></div>`;
   document.body.append(dialog);
   const $=id=>dialog.querySelector('#'+id),canvas=$('finderSource');
-  const prepared=new Map(),indexed=new Set();let helperSession='',state=null,generation=0,controller=null,searching=false,selecting=false,gesture=null;
+  const prepared=new Map(),identities=new Map(),indexed=new Set();let helperSession='',state=null,generation=0,controller=null,searching=false,selecting=false,gesture=null;
+  const fetchPhoto=fetchReference||services.fetchReference||((url,options)=>fetch(url,{credentials:'omit',cache:'no-cache',...options}));
   const status=(text,error=false)=>{$('finderStatus').textContent=text;$('finderStatus').classList.toggle('error',error);};
   function invalidate(){generation++;controller?.abort();controller=null;searching=false;}
   function active(op){if(op!==generation||!dialog.open||controller?.signal.aborted)throw aborted();}
@@ -51,17 +52,57 @@ export function createProductFinder({getProducts,getState,loadImage,readImage,on
     const out=document.createElement('canvas');out.width=Math.max(1,Math.round(c.width*ratio));out.height=Math.max(1,Math.round(c.height*ratio));
     const ctx=out.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,out.width,out.height);ctx.drawImage(image,c.x,c.y,c.width,c.height,0,0,out.width,out.height);return out.toDataURL('image/jpeg',.88);
   }
-  async function prepare(reference){
-    if(prepared.has(reference.sourceKey)){const saved=prepared.get(reference.sourceKey);prepared.delete(reference.sourceKey);prepared.set(reference.sourceKey,saved);return saved;}
-    const promise=(async()=>{const image=await loadImage(reference.thumbnail||reference.image),data=imageForVision(image);
-      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));
-      return{id:Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join(''),image:data};})();
-    prepared.set(reference.sourceKey,promise);while(prepared.size>256)prepared.delete(prepared.keys().next().value);try{return await promise;}catch(error){prepared.delete(reference.sourceKey);throw error;}
+  const preparedKey=reference=>reference.searchId?'sha256:'+reference.searchId:reference.sourceKey;
+  const hex=buffer=>Array.from(new Uint8Array(buffer),v=>v.toString(16).padStart(2,'0')).join('');
+  function rawPhotoType(bytes){
+    if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return'image/jpeg';
+    if([137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v))return'image/png';
+    if(String.fromCharCode(...bytes.subarray(0,4))==='RIFF'&&String.fromCharCode(...bytes.subarray(8,12))==='WEBP')return'image/webp';
+    throw new Error('产品参考图不是有效的 PNG、JPEG 或 WebP 图片');
+  }
+  function rawDataURL(bytes,mime){
+    const parts=[];for(let i=0;i<bytes.length;i+=8192)parts.push(String.fromCharCode(...bytes.subarray(i,i+8192)));
+    return`data:${mime};base64,${btoa(parts.join(''))}`;
+  }
+  function dataURLBytes(data){
+    const binary=atob(data.slice(data.indexOf(',')+1)),bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    return bytes;
+  }
+  async function prepare(reference,op){
+    active(op);const key=preparedKey(reference),saved=prepared.get(key);
+    if(saved&&!saved.signal?.aborted){prepared.delete(key);prepared.set(key,saved);const asset=await saved.promise;active(op);identities.set(reference.sourceKey,asset.id);return asset;}
+    if(saved)prepared.delete(key);const signal=controller.signal;
+    const promise=(async()=>{
+      if(reference.searchId){
+        const response=await fetchPhoto(reference.thumbnail||reference.image,{signal});active(op);
+        if(response?.ok===false||typeof response?.arrayBuffer!=='function')throw new Error('产品参考图加载失败，请重试');
+        const bytes=new Uint8Array(await response.arrayBuffer());active(op);
+        if(!bytes.length||bytes.length>8*1024*1024)throw new Error('产品参考图过大或为空，请重新准备缩略图');
+        const id=hex(await crypto.subtle.digest('SHA-256',bytes));active(op);
+        if(id!==reference.searchId)throw new Error('产品参考图校验不一致，请刷新图库后重试');
+        return{id,image:rawDataURL(bytes,rawPhotoType(bytes))};
+      }
+      const image=await loadImage(reference.thumbnail||reference.image);active(op);const data=imageForVision(image);
+      // The helper persists only identities of the supplied image bytes. Hash
+      // the JPEG payload, not its data-URL transport string, so custom images
+      // can reuse their native feature cache across helper restarts as well.
+      const id=hex(await crypto.subtle.digest('SHA-256',dataURLBytes(data)));active(op);return{id,image:data};
+    })();
+    prepared.set(key,{promise,signal});while(prepared.size>256)prepared.delete(prepared.keys().next().value);
+    try{const asset=await promise;active(op);identities.set(reference.sourceKey,asset.id);return asset;}
+    catch(error){if(prepared.get(key)?.promise===promise)prepared.delete(key);throw error;}
   }
   async function indexBatches(references,op){
     for(let i=0;i<references.length;i+=12){active(op);const batch=references.slice(i,i+12);status(`正在准备产品图库 ${Math.min(i+batch.length,references.length)} / ${references.length}…`);
       await services.indexProductImages(batch.map(({id,image})=>({id,image})),{signal:controller.signal});active(op);for(const ref of batch)indexed.add(ref.id);
     }
+  }
+  async function cachedIDs(ids,op){
+    active(op);if(!ids.length)return new Set();
+    const result=await services.availableProductImages(ids,{signal:controller.signal});active(op);
+    for(const id of result.missing)indexed.delete(id);for(const id of result.indexed)indexed.add(id);
+    return new Set(result.indexed);
   }
   function renderResults(results,limit=5){
     $('finderResults').replaceChildren();$('finderEmpty').hidden=!!results.length;
@@ -70,7 +111,7 @@ export function createProductFinder({getProducts,getState,loadImage,readImage,on
       const card=document.createElement('article');card.className='finder-card';card.dataset.productId=result.productId;
       const image=document.createElement('img');image.src=result.thumbnail||result.image;image.alt=[result.sku,result.variant,result.productName].filter(Boolean).join(' ');
       const info=document.createElement('div'),title=document.createElement('strong'),details=document.createElement('p'),view=document.createElement('span'),choose=document.createElement('button');
-      title.textContent=result.sku||result.productName;details.textContent=result.variant||result.productName||result.category;view.textContent=result.label||'产品底图';view.className='muted';
+      title.textContent=result.sku||result.productName;details.textContent=[result.variant||result.category,['reference-photo','photo'].includes(result.catalogEntryKind)?'参考照片':'',result.sourceFile].filter(Boolean).join(' · ')||result.productName;view.textContent=result.label||'产品底图';view.className='muted';
       choose.className='btn btn-secondary';choose.type='button';choose.textContent='使用此产品';
       choose.onclick=async()=>{
         if(selecting||getState().busy)return;if(getState().projectId!==state.projectId)return status('订单已切换，请关闭后重新查找。',true);
@@ -85,26 +126,50 @@ export function createProductFinder({getProducts,getState,loadImage,readImage,on
     if(!state?.image||searching||selecting||gesture)return;invalidate();const op=generation;controller=new AbortController();searching=true;clearResults('正在与图库中的产品比较…');status('正在连接本机助手…');sync();
     try{
       const references=catalogueReferences(getProducts());if(!references.length)throw new Error('产品图库里还没有可用于识别的底图，请先添加产品。');
-      if(references.length>2000)throw new Error('本次参考图超过 2000 张，请缩小产品图库后重试。');
-      const health=await services.connectOrderHelper({forProductSearch:true,signal:controller.signal});active(op);$('finderHelper').hidden=true;
+      if(references.length>10000)throw new Error('本次参考图超过 10000 张，请缩小产品图库后重试。');
+      const needsCache=references.length>2000||references.some(ref=>ref.searchId);
+      const health=await services.connectOrderHelper({forProductSearch:true,forProductCache:needsCache,signal:controller.signal});active(op);$('finderHelper').hidden=true;
+      const useCache=Array.isArray(health.capabilities)&&health.capabilities.includes('product-image-cache');
+      if(needsCache&&!useCache)throw new Error('大图库与产品图片缓存需要定制交接助手 1.3.0 或更新版本，请退出旧助手并打开新版。');
       if(health.session!==helperSession){helperSession=health.session;indexed.clear();}
-      const ready=[];let skipped=0;
-      for(let i=0;i<references.length;i+=3){active(op);status(`正在读取产品图 ${Math.min(i+3,references.length)} / ${references.length}…`);
-        const batch=await Promise.allSettled(references.slice(i,i+3).map(async ref=>({...ref,...await prepare(ref)})));active(op);
-        for(const item of batch)if(item.status==='fulfilled')ready.push(item.value);else skipped++;
+      const knownIDs=[...new Set(references.map(ref=>ref.searchId||identities.get(ref.sourceKey)).filter(Boolean))];
+      const available=useCache?await cachedIDs(knownIDs,op):new Set(indexed),checked=new Set(knownIDs);
+      const ready=[];let skipped=0,firstFailure=null;
+      // Keep only metadata in ready. At most twelve image payloads are held by
+      // a batch; the 256-entry image LRU never controls identity availability.
+      for(let i=0;i<references.length;i+=12){active(op);const chunk=references.slice(i,i+12),entries=[];
+        status(`正在准备参考图 ${Math.min(i+chunk.length,references.length)} / ${references.length}…`);
+        for(let j=0;j<chunk.length;j+=3){
+          const batch=await Promise.allSettled(chunk.slice(j,j+3).map(async ref=>{
+            const id=ref.searchId||identities.get(ref.sourceKey);
+            if(id&&available.has(id))return{reference:{...ref,id},asset:null};
+            const asset=await prepare(ref,op);return{reference:{...ref,id:asset.id},asset};
+          }));active(op);
+          for(const item of batch)if(item.status==='fulfilled')entries.push(item.value);else{skipped++;firstFailure ||= item.reason;}
+        }
+        const assets=[...new Map(entries.filter(entry=>entry.asset).map(entry=>[entry.asset.id,entry.asset])).values()];
+        const unknown=assets.filter(asset=>!checked.has(asset.id)).map(asset=>asset.id);
+        if(useCache&&unknown.length){for(const id of await cachedIDs(unknown,op))available.add(id);for(const id of unknown)checked.add(id);}
+        const pending=assets.filter(asset=>!available.has(asset.id));
+        await indexBatches(pending,op);for(const asset of pending)available.add(asset.id);
+        ready.push(...entries.map(entry=>entry.reference));
       }
-      if(!ready.length)throw new Error('产品图加载失败，请检查网络后重试。');
+      if(!ready.length)throw new Error(firstFailure?.message||'产品图加载失败，请检查网络后重试。');
       const unique=[...new Map(ready.map(ref=>[ref.id,ref])).values()];
-      await indexBatches(unique.filter(ref=>!indexed.has(ref.id)),op);active(op);status('正在比较商品外观…');
+      active(op);status('正在比较商品外观…');
       const query=imageForVision(state.image,state.crop),ids=unique.map(ref=>ref.id);
       let response=await services.matchProductImage(query,ids,{signal:controller.signal});active(op);
       if(response.missing.length){const missing=new Set(response.missing);for(const id of missing)indexed.delete(id);
-        await indexBatches(unique.filter(ref=>missing.has(ref.id)),op);response=await services.matchProductImage(query,ids,{signal:controller.signal});active(op);
+        const absent=unique.filter(ref=>missing.has(ref.id));
+        for(let i=0;i<absent.length;i+=12){const assets=[];for(const ref of absent.slice(i,i+12)){
+            const asset=await prepare(ref,op);if(asset.id!==ref.id)throw new Error('参考图已更新，请重新查找产品。');assets.push(asset);
+          }await indexBatches(assets,op);}
+        response=await services.matchProductImage(query,ids,{signal:controller.signal});active(op);
         if(response.missing.length)throw new Error('产品图库准备未完成，请重新查找。');
       }
       renderResults(rankProductMatches(ready,response.matches,{limit:new Set(ready.map(ref=>ref.productId)).size}));
-      status(`已比较 ${new Set(ready.map(ref=>ref.productId)).size} 款产品、${ready.length} 张参考图。${skipped?`另有 ${skipped} 张加载失败，结果可能不完整。`:''}请确认右侧候选；未看到目标款式时，可查看更多或重新框选商品。`);
-    }catch(error){if(op!==generation||error.name==='AbortError')return;clearResults('查找未完成，可检查提示后重试。');status(error.message||String(error),true);$('finderHelper').hidden=!/助手|连接|1\.2\.0/.test(error.message||'');}
+      status(`已比较 ${new Set(ready.map(ref=>ref.productId)).size} 个可选条目、${ready.length} 张参考图。${skipped?`另有 ${skipped} 张加载失败，结果可能不完整。`:''}请确认右侧候选；未看到目标款式时，可查看更多或重新框选商品。`);
+    }catch(error){if(op!==generation||error.name==='AbortError')return;clearResults('查找未完成，可检查提示后重试。');status(error.message||String(error),true);$('finderHelper').hidden=!/助手|连接|1\.[23]\.0/.test(error.message||'');}
     finally{if(op===generation){searching=false;controller=null;sync();}}
   }
   async function loadFile(file){
@@ -124,9 +189,11 @@ export function createProductFinder({getProducts,getState,loadImage,readImage,on
   $('finderSearch').onclick=search;$('finderClose').onclick=()=>{if(!selecting)dialog.close();};
   dialog.addEventListener('cancel',event=>{if(selecting)event.preventDefault();});dialog.addEventListener('close',()=>{invalidate();gesture=null;sync();});
   return{open(){if(getState().busy)return onError(new Error('正在处理当前项目，请稍候再查找产品。'));invalidate();const references=catalogueReferences(getProducts());
-      const currentKeys=new Set(references.map(ref=>ref.sourceKey));for(const key of prepared.keys())if(!currentKeys.has(key))prepared.delete(key);
+      const currentKeys=new Set(references.map(ref=>ref.sourceKey)),currentPrepared=new Set(references.map(preparedKey));
+      for(const key of prepared.keys())if(!currentPrepared.has(key))prepared.delete(key);
+      for(const key of identities.keys())if(!currentKeys.has(key))identities.delete(key);
       state={projectId:getState().projectId,image:null,crop:null};gesture=null;$('finderInput').value='';$('finderImageWrap').hidden=true;$('finderHelper').hidden=true;clearResults('放入商品图后，点击“查找产品”。');status('照片在本机比较，首次查找会准备产品图库。');
-      $('finderLibrary').textContent=`当前图库 ${new Set(references.map(ref=>ref.productId)).size} 款产品 · ${references.length} 张参考图`;
+      $('finderLibrary').textContent=`当前图库 ${new Set(references.map(ref=>ref.productId)).size} 个可选条目 · ${references.length} 张参考图`;
       if(!dialog.open)dialog.showModal();sync();$('finderDrop').focus();
     },close(){if(!selecting)dialog.close();}};
 }

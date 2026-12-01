@@ -2,6 +2,7 @@ const ORIGIN = 'http://127.0.0.1:47831';
 let session = null;
 let copySupported = false;
 let productSearchSupported = false;
+let productCacheSupported = false;
 const COPY_CAPABILITIES = ['order-text-and-files', 'logo-plt-filename'];
 
 function cancelled() {
@@ -38,12 +39,14 @@ async function request(path, {body, timeout = 30000, signal, preserveAbort = fal
   } finally {clearTimeout(timer);signal?.removeEventListener('abort', abort);}
 }
 
-export async function connectOrderHelper({forCopy = false, forProductSearch = false, signal} = {}) {
-  const health = await request('/v1/health', {timeout: 3500, signal, preserveAbort: forProductSearch});
+export async function connectOrderHelper({forCopy = false, forProductSearch = false, forProductCache = false, signal} = {}) {
+  const health = await request('/v1/health', {timeout: 3500, signal, preserveAbort: forProductSearch || forProductCache});
   if (health?.name !== 'logo-studio-order-helper' || health.protocol !== 1 || typeof health.session !== 'string' || !health.session) throw new Error('本机助手版本不匹配，请下载最新版本');
   copySupported = Array.isArray(health.capabilities) && COPY_CAPABILITIES.every(capability => health.capabilities.includes(capability));
   productSearchSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-search');
+  productCacheSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-cache');
   if (forCopy && !copySupported) {session = null;throw new Error('请更新定制交接助手至 1.1.0 或更新版本：退出旧助手，下载并打开新版后再复制订单文字和附件。');}
+  if (forProductCache && !productCacheSupported) throw new Error('大图库与产品图片缓存需要定制交接助手 1.3.0 或更新版本：请退出旧助手，下载并打开新版后重试。');
   if (forProductSearch && !productSearchSupported) throw new Error('产品图片识别需要定制交接助手 1.2.0 或更新版本：请退出旧助手，下载并打开新版后重试。');
   session = health.session;
   return health;
@@ -88,13 +91,33 @@ export async function indexProductImages(references, {signal} = {}) {
   return {indexed: result.indexed.slice()};
 }
 
+/** Query the helper's persistent feature cache before reading photo bytes.
+ * The response must partition the complete requested set exactly once.
+ */
+export async function availableProductImages(referenceIds, {signal} = {}) {
+  checkCancellation(signal);
+  const requested = checkedIds(referenceIds, 10000, '产品缓存参考图');
+  const ids = referenceIds.slice();
+  if (!session || !productCacheSupported) await connectOrderHelper({forProductSearch: true, forProductCache: true, signal});
+  const result = await request('/v1/products/available', {body: {referenceIds: ids}, timeout: 90000, signal, preserveAbort: true});
+  if (!result || !Array.isArray(result.indexed) || !Array.isArray(result.missing)) throw new Error('本机助手返回的产品缓存状态无效，请重试');
+  const seen = new Set();
+  for (const id of [...result.indexed, ...result.missing]) {
+    if (!requested.has(id) || seen.has(id)) throw new Error('本机助手返回的产品缓存状态无效，请重试');
+    seen.add(id);
+  }
+  if (seen.size !== requested.size) throw new Error('本机助手返回的产品缓存状态不完整，请重试');
+  return {indexed: result.indexed.slice(), missing: result.missing.slice()};
+}
+
 /** Match only against the explicit local catalog identifiers supplied by the caller. */
 export async function matchProductImage(image, referenceIds, {signal} = {}) {
   checkCancellation(signal);
   if (!validImage(image)) throw new Error('待识别产品需要有效的 PNG、JPEG 或 WebP 图片数据');
-  const requested = checkedIds(referenceIds, 2000, '待匹配参考图');
+  const requested = checkedIds(referenceIds, 10000, '待匹配参考图');
   const ids = referenceIds.slice();
-  if (!session || !productSearchSupported) await connectOrderHelper({forProductSearch: true, signal});
+  const needsCache = ids.length > 2000;
+  if (!session || !productSearchSupported || (needsCache && !productCacheSupported)) await connectOrderHelper({forProductSearch: true, forProductCache: needsCache, signal});
   const result = await request('/v1/products/match', {body: {image, referenceIds: ids}, timeout: 90000, signal, preserveAbort: true});
   if (!result || !Array.isArray(result.matches) || !Array.isArray(result.missing)) throw new Error('本机助手返回的产品识别结果无效，请重试');
   const seen = new Set();

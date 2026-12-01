@@ -58,6 +58,33 @@ export function createAssetGateway(config) {
   const blobs = config.blobs || {};
   const decoded = new Map();
 
+  async function serveSlice(request, env, asset) {
+    if (!env?.BUCKET) return jsonReply(503, { error: '资源存储暂未就绪' }, request.method);
+    if (![asset.offset, asset.bytes, asset.packBytes].every(Number.isSafeInteger) || asset.offset < 0 || asset.bytes < 1 || asset.offset + asset.bytes > asset.packBytes) return jsonReply(503, { error: '资源完整性检查未通过' }, request.method);
+    let range = request.method === 'GET' ? byteRange(request.headers.get('range'), asset.bytes) : null;
+    if (range === false) return jsonReply(416, { error: '请求的字节范围无效' }, request.method, { 'content-range': `bytes */${asset.bytes}` });
+    // A packed resource has its own ETag and length. The enclosing R2 object's
+    // ETag must never be used to validate a different photo in the same pack.
+    const headers = resourceHeaders(asset, null); headers.set('accept-ranges', 'bytes');
+    if (request.method === 'HEAD' || request.headers.has('if-none-match') || (range && request.headers.has('if-range'))) {
+      const object = await env.BUCKET.head(asset.bucketKey);
+      if (!object) return jsonReply(404, { error: '资源尚未就绪，请稍后重试' }, request.method);
+      if (object.size !== asset.packBytes) return jsonReply(503, { error: '资源完整性检查未通过' }, request.method);
+      if (matchesEtag(request.headers.get('if-none-match'), headers.get('etag'))) return new Response(null, { status: 304, headers });
+      if (request.method === 'HEAD') return new Response(null, { headers });
+      if (range && request.headers.has('if-range') && request.headers.get('if-range') !== headers.get('etag')) range = null;
+    }
+    const wanted = { offset: asset.offset + (range?.offset || 0), length: range?.length || asset.bytes };
+    const object = await env.BUCKET.get(asset.bucketKey, { range: wanted });
+    if (!object) return jsonReply(404, { error: '资源尚未就绪，请稍后重试' });
+    if (object.size !== asset.packBytes || !object.body || object.range?.offset !== wanted.offset || object.range?.length !== wanted.length) {
+      if (object.body) await object.body.cancel();
+      return jsonReply(503, { error: '资源完整性检查未通过' });
+    }
+    if (range) { headers.set('content-range', `bytes ${range.offset}-${range.end}/${asset.bytes}`); headers.set('content-length', String(range.length)); }
+    return new Response(object.body, { status: range ? 206 : 200, headers });
+  }
+
   async function upload(request, env, pathname) {
     const method = request.method;
     // Production builds are closed even if the platform retains an old binding.
@@ -109,6 +136,7 @@ export function createAssetGateway(config) {
     if (!['GET', 'HEAD'].includes(request.method)) return jsonReply(405, { error: '此资源仅支持GET或HEAD' }, request.method, { allow: 'GET, HEAD' });
     const asset = assets[pathname === '/' ? '/index.html' : pathname];
     if (!asset) return jsonReply(404, { error: '未找到资源' }, request.method);
+    if (asset.kind === 'r2-slice') return serveSlice(request, env, asset);
     if (asset.kind === 'inline') {
       const headers = resourceHeaders(asset, null, true);
       if (matchesEtag(request.headers.get('if-none-match'), headers.get('etag'))) return new Response(null, { status: 304, headers, encodeBody: 'manual' });

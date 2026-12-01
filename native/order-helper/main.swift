@@ -3,6 +3,7 @@ import Vision
 import Network
 import ImageIO
 import Foundation
+import CryptoKit
 
 let allowedOrigins: Set<String> = [
     "https://logo-custom-studio-1129.jamesletter2013.chatgpt.site",
@@ -10,8 +11,8 @@ let allowedOrigins: Set<String> = [
 ]
 let port: UInt16 = 47831
 let maximumBody = 24 * 1024 * 1024
-let helperVersion = "1.2.0"
-let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search"]
+let helperVersion = "1.3.0"
+let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search", "product-image-cache"]
 let session = UUID().uuidString + UUID().uuidString
 let workQueue = DispatchQueue(label: "studio.order.work")
 var latestFolder: URL?
@@ -135,40 +136,228 @@ func productFeaturePrint(_ data: Data) throws -> VNFeaturePrintObservation {
     return observation
 }
 
+let maximumProductFeatures = 10000
+
+func persistentProductID(_ id: String) -> Bool {
+    id.utf8.count == 64 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+}
+
+func productImageDigest(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+}
+
+func productDataFromImageURL(_ value: String) throws -> Data {
+    if value.hasPrefix("data:image/webp;base64,"), let comma = value.firstIndex(of: ","),
+       let data = Data(base64Encoded: String(value[value.index(after: comma)...])) { return data }
+    return try dataFromImageURL(value)
+}
+
+func defaultProductFeatureCacheDirectory() -> URL {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("LogoStudioProductFeatures", isDirectory: true)
+        .appendingPathComponent("revision-1-scale-fit-v1", isDirectory: true)
+}
+
+struct ProductFeatureManifestEntry: Codable {
+    let id: String
+    let lastUsed: UInt64
+}
+
+private struct ProductFeatureManifest: Codable {
+    let schema: String
+    let revision: UInt
+    let crop: String
+    let digest: String
+    let entries: [ProductFeatureManifestEntry]
+}
+
+// Persistent references contain only a content-hash ID and a securely archived
+// Vision observation. Uploaded/query pixels, URLs, product names and orders are
+// never stored. A different feature revision/crop uses a separate namespace.
+final class ProductFeatureDiskStore {
+    private let directory: URL
+    private let maximumArchive = 128 * 1024
+    private let maximumManifest = 4 * 1024 * 1024
+    private let maximumTotalBytes = 128 * 1024 * 1024
+    private var archiveSizes: [String: Int] = [:]
+
+    init(directory: URL) throws {
+        self.directory = directory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard values.isDirectory == true, values.isSymbolicLink != true else { throw HelperError("商品特征缓存目录无效") }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        var excluded = URLResourceValues(); excluded.isExcludedFromBackup = true
+        var cacheURL = directory
+        try? cacheURL.setResourceValues(excluded)
+    }
+
+    private var manifestURL: URL { directory.appendingPathComponent("manifest.json") }
+    private func archiveURL(_ id: String) -> URL { directory.appendingPathComponent(id + ".feature") }
+
+    private func boundedData(_ url: URL, maximum: Int) throws -> Data {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true,
+              let size = values.fileSize, size > 0, size <= maximum else { throw HelperError("商品特征缓存文件无效或过大") }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        let data = file.readData(ofLength: maximum + 1)
+        guard data.count <= maximum else { throw HelperError("商品特征缓存文件过大") }
+        return data
+    }
+
+    private func validFeature(_ feature: VNFeaturePrintObservation) -> Bool {
+        feature.requestRevision == VNGenerateImageFeaturePrintRequestRevision1 && feature.elementType == .float &&
+            feature.elementCount == 2048 && feature.data.count == 8192
+    }
+
+    func archive(_ feature: VNFeaturePrintObservation) throws -> Data {
+        guard validFeature(feature) else { throw HelperError("商品图片特征版本无效") }
+        let data = try NSKeyedArchiver.archivedData(withRootObject: feature, requiringSecureCoding: true)
+        guard data.count <= maximumArchive else { throw HelperError("商品图片特征归档过大") }
+        return data
+    }
+
+    func restore(capacity: Int) -> [(id: String, feature: VNFeaturePrintObservation, lastUsed: UInt64)] {
+        archiveSizes.removeAll()
+        var restored: [(id: String, feature: VNFeaturePrintObservation, lastUsed: UInt64)] = []
+        if let data = try? boundedData(manifestURL, maximum: maximumManifest),
+           let manifest = try? JSONDecoder().decode(ProductFeatureManifest.self, from: data),
+           manifest.schema == "logo-studio-product-features/1", manifest.revision == 1, manifest.crop == "scaleFit",
+           manifest.digest == "sha256-image-bytes",
+           manifest.entries.count <= maximumProductFeatures,
+           Set(manifest.entries.map { $0.id }).count == manifest.entries.count,
+           manifest.entries.allSatisfy({ persistentProductID($0.id) }) {
+            var totalBytes = 0
+            let recent = manifest.entries.sorted { $0.lastUsed == $1.lastUsed ? $0.id < $1.id : $0.lastUsed > $1.lastUsed }
+            for entry in recent {
+                if restored.count >= min(capacity, maximumProductFeatures) { break }
+                guard let archive = try? boundedData(archiveURL(entry.id), maximum: maximumArchive),
+                      totalBytes + archive.count <= maximumTotalBytes,
+                      let feature = try? NSKeyedUnarchiver.unarchivedObject(ofClass: VNFeaturePrintObservation.self, from: archive),
+                      validFeature(feature) else { continue }
+                restored.append((entry.id, feature, entry.lastUsed))
+                archiveSizes[entry.id] = archive.count
+                totalBytes += archive.count
+            }
+        }
+        removeOrphans(keeping: Set(archiveSizes.keys))
+        return restored
+    }
+
+    private func removeOrphans(keeping ids: Set<String>) {
+        // Atomic writes can leave an unreferenced feature after a crash. Clean
+        // only this cache's own hash-named files, never arbitrary local files.
+        guard let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil,
+                                                        options: [.skipsSubdirectoryDescendants]) else { return }
+        while let url = files.nextObject() as? URL {
+            guard url.pathExtension == "feature", persistentProductID(url.deletingPathExtension().lastPathComponent),
+                  !ids.contains(url.deletingPathExtension().lastPathComponent) else { continue }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    func persist(_ entries: [ProductFeatureManifestEntry], archives: [String: Data]) throws {
+        for (id, data) in archives where persistentProductID(id) {
+            guard data.count <= maximumArchive else { throw HelperError("商品图片特征归档过大") }
+            let url = archiveURL(id)
+            try data.write(to: url, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            archiveSizes[id] = data.count
+        }
+        var bytes = 0
+        let recent = entries.filter { persistentProductID($0.id) && archiveSizes[$0.id] != nil }
+            .sorted { $0.lastUsed == $1.lastUsed ? $0.id < $1.id : $0.lastUsed > $1.lastUsed }
+        var retained: [ProductFeatureManifestEntry] = []
+        for entry in recent.prefix(maximumProductFeatures) {
+            let size = archiveSizes[entry.id]!
+            if bytes + size <= maximumTotalBytes { retained.append(entry); bytes += size }
+        }
+        let manifest = ProductFeatureManifest(schema: "logo-studio-product-features/1", revision: 1, crop: "scaleFit", digest: "sha256-image-bytes", entries: retained)
+        let data = try JSONEncoder().encode(manifest)
+        guard data.count <= maximumManifest else { throw HelperError("商品特征缓存目录过大") }
+        try data.write(to: manifestURL, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: manifestURL.path)
+        let kept = Set(retained.map { $0.id })
+        for id in Array(archiveSizes.keys) where !kept.contains(id) {
+            try? FileManager.default.removeItem(at: archiveURL(id))
+            archiveSizes.removeValue(forKey: id)
+        }
+    }
+}
+
 // All HTTP callers run on workQueue. CLI/tests use a single synchronous caller;
-// no feature, ID or source image leaves this process or is written to disk.
+// no source image leaves this process or is written to disk. Only hash-keyed
+// reference feature prints may use the optional bounded local cache.
 final class ProductImageIndex {
     private struct Entry {
         let feature: VNFeaturePrintObservation
         var lastUsed: UInt64
+        let persistent: Bool
     }
     private var entries: [String: Entry] = [:]
     private var clock: UInt64 = 0
     private let capacity: Int
+    private let diskStore: ProductFeatureDiskStore?
 
-    init(capacity: Int = 2000) { self.capacity = min(2000, max(1, capacity)) }
+    init(capacity: Int = maximumProductFeatures, directory: URL? = nil) {
+        self.capacity = min(maximumProductFeatures, max(1, capacity))
+        diskStore = directory.flatMap { try? ProductFeatureDiskStore(directory: $0) }
+        if let diskStore {
+            let restored = diskStore.restore(capacity: self.capacity)
+                .sorted { $0.lastUsed == $1.lastUsed ? $0.id < $1.id : $0.lastUsed < $1.lastUsed }
+            // Rebase persisted counters instead of trusting UInt64 values from
+            // disk. This also keeps LRU ordering stable across helper restarts.
+            for entry in restored {
+                clock &+= 1
+                entries[entry.id] = Entry(feature: entry.feature, lastUsed: clock, persistent: true)
+            }
+        }
+    }
+
+    private func persist(archives: [String: Data] = [:]) {
+        // Disk caches are best-effort. A full/read-only disk must not stop
+        // in-memory product lookup, OCR or clipboard handoff.
+        try? diskStore?.persist(entries.filter { $0.value.persistent }.map { ProductFeatureManifestEntry(id: $0.key, lastUsed: $0.value.lastUsed) }, archives: archives)
+    }
+
+    func available(_ referenceIDs: [String]) throws -> [String: Any] {
+        try validateProductReferenceIDs(referenceIDs, maximum: maximumProductFeatures)
+        return ["indexed": referenceIDs.filter { entries[$0] != nil }, "missing": referenceIDs.filter { entries[$0] == nil }]
+    }
 
     func index(_ references: [ProductImageReference]) throws -> [String] {
         let ids = references.map { $0.id }
         try validateProductReferenceIDs(ids, maximum: 12)
         // Generate every observation first. A bad image in a batch must never
         // install earlier entries, replace existing ones or cause LRU eviction.
-        let prepared = try references.map { reference in
-            try autoreleasepool { (reference.id, try productFeaturePrint(reference.image)) }
+        let prepared = try references.map { reference -> (String, VNFeaturePrintObservation, Data?, Bool) in
+            try autoreleasepool {
+                let feature = try productFeaturePrint(reference.image)
+                // Legacy callers may use arbitrary IDs or a hash of a data-URL
+                // string. Preserve their in-memory search, but persist only an
+                // exact hash of the original supplied image bytes.
+                let persistent = persistentProductID(reference.id) && productImageDigest(reference.image) == reference.id
+                let archive = persistent ? try diskStore?.archive(feature) : nil
+                return (reference.id, feature, archive, persistent)
+            }
         }
-        for (id, feature) in prepared {
+        var archives: [String: Data] = [:]
+        for (id, feature, archive, persistent) in prepared {
             clock &+= 1
-            entries[id] = Entry(feature: feature, lastUsed: clock)
+            entries[id] = Entry(feature: feature, lastUsed: clock, persistent: persistent)
+            if let archive { archives[id] = archive }
         }
         while entries.count > capacity {
             guard let oldest = entries.min(by: { $0.value.lastUsed < $1.value.lastUsed })?.key else { break }
             entries.removeValue(forKey: oldest)
         }
+        persist(archives: archives.filter { entries[$0.key] != nil })
         return ids
     }
 
     func match(_ image: Data, referenceIDs: [String]) throws -> [String: Any] {
-        try validateProductReferenceIDs(referenceIDs, maximum: 2000)
+        try validateProductReferenceIDs(referenceIDs, maximum: maximumProductFeatures)
         let query = try productFeaturePrint(image)
         var matches: [(id: String, distance: Float)] = []
         var missing: [String] = []
@@ -186,11 +375,12 @@ final class ProductImageIndex {
             clock &+= 1
             entries[match.id]?.lastUsed = clock
         }
+        persist()
         return ["matches": matches.map { ["id": $0.id, "distance": Double($0.distance)] as [String: Any] }, "missing": missing]
     }
 }
 
-let productImages = ProductImageIndex()
+var productImages = ProductImageIndex()
 
 func indexProductImages(_ json: [String: Any]) throws -> [String: Any] {
     guard let references = json["references"] as? [[String: Any]], references.count <= 12 else {
@@ -203,7 +393,7 @@ func indexProductImages(_ json: [String: Any]) throws -> [String: Any] {
         return (id, image)
     }
     try validateProductReferenceIDs(fields.map { $0.0 }, maximum: 12)
-    let decoded = try fields.map { ProductImageReference(id: $0.0, image: try dataFromImageURL($0.1)) }
+    let decoded = try fields.map { ProductImageReference(id: $0.0, image: try productDataFromImageURL($0.1)) }
     return ["indexed": try productImages.index(decoded)]
 }
 
@@ -211,8 +401,13 @@ func matchProductImage(_ json: [String: Any]) throws -> [String: Any] {
     guard let image = json["image"] as? String, let ids = json["referenceIds"] as? [String] else {
         throw HelperError("请选择商品图片并提供参考图库 ID")
     }
-    try validateProductReferenceIDs(ids, maximum: 2000)
-    return try productImages.match(dataFromImageURL(image), referenceIDs: ids)
+    try validateProductReferenceIDs(ids, maximum: maximumProductFeatures)
+    return try productImages.match(productDataFromImageURL(image), referenceIDs: ids)
+}
+
+func availableProductImages(_ json: [String: Any]) throws -> [String: Any] {
+    guard let ids = json["referenceIds"] as? [String] else { throw HelperError("请提供参考图库 ID") }
+    return try productImages.available(ids)
 }
 
 func productImageDataAtPath(_ path: String) throws -> Data {
@@ -226,7 +421,7 @@ func productImageDataAtPath(_ path: String) throws -> Data {
 }
 
 func searchProductsFromPaths(_ json: [String: Any]) throws -> [String: Any] {
-    guard let references = json["references"] as? [[String: Any]], references.count <= 2000,
+    guard let references = json["references"] as? [[String: Any]], references.count <= maximumProductFeatures,
           let query = json["query"] as? String else { throw HelperError("请提供商品参考图片路径和查询图片路径") }
     let fields = try references.map { reference -> (id: String, path: String) in
         guard let id = reference["id"] as? String, let path = reference["path"] as? String else {
@@ -234,7 +429,7 @@ func searchProductsFromPaths(_ json: [String: Any]) throws -> [String: Any] {
         }
         return (id, path)
     }
-    try validateProductReferenceIDs(fields.map { $0.id }, maximum: 2000)
+    try validateProductReferenceIDs(fields.map { $0.id }, maximum: maximumProductFeatures)
     let index = ProductImageIndex()
     for start in stride(from: 0, to: fields.count, by: 12) {
         let batch = try fields[start..<min(start + 12, fields.count)].map {
@@ -243,6 +438,37 @@ func searchProductsFromPaths(_ json: [String: Any]) throws -> [String: Any] {
         _ = try index.index(batch)
     }
     return try index.match(productImageDataAtPath(query), referenceIDs: fields.map { $0.id })
+}
+
+func preheatProductsFromPaths(_ json: [String: Any], directory overrideDirectory: URL? = nil) throws -> [String: Any] {
+    guard let references = json["references"] as? [[String: Any]], references.count <= maximumProductFeatures else {
+        throw HelperError("请提供最多 10000 张商品参考图片路径")
+    }
+    let fields = try references.map { reference -> (id: String, path: String) in
+        guard let id = reference["id"] as? String, let path = reference["path"] as? String,
+              persistentProductID(id) else { throw HelperError("预热图库必须使用图片原始字节的 SHA-256 ID 和本机路径") }
+        return (id, path)
+    }
+    try validateProductReferenceIDs(fields.map { $0.id }, maximum: maximumProductFeatures)
+    let directory = overrideDirectory ?? defaultProductFeatureCacheDirectory()
+    _ = try ProductFeatureDiskStore(directory: directory)
+    let index = ProductImageIndex(directory: directory)
+    let available = try index.available(fields.map { $0.id })
+    let cached = Set(available["indexed"] as! [String])
+    let missing = fields.filter { !cached.contains($0.id) }
+    for start in stride(from: 0, to: missing.count, by: 12) {
+        let batch = try missing[start..<min(start + 12, missing.count)].map { entry -> ProductImageReference in
+            let data = try productImageDataAtPath(entry.path)
+            guard productImageDigest(data) == entry.id else { throw HelperError("商品参考图片字节与 SHA-256 ID 不一致，预热批次未写入") }
+            return ProductImageReference(id: entry.id, image: data)
+        }
+        _ = try index.index(batch)
+    }
+    // Interactive search can use a best-effort cache; explicit preheating must
+    // confirm durability so a disk failure is never reported as a saved index.
+    let confirmed = try ProductImageIndex(directory: directory).available(fields.map { $0.id })
+    guard (confirmed["missing"] as? [String])?.isEmpty == true else { throw HelperError("商品特征未能完整写入本机缓存，请检查磁盘空间与目录权限") }
+    return ["indexed": fields.map { $0.id }, "cached": cached.count, "created": missing.count]
 }
 
 func safeName(_ value: String) -> String {
@@ -379,7 +605,7 @@ final class HTTPPeer {
             respond(403, ["error": "只允许定制工作台连接此助手"], origin: nil); return true
         }
         let method = String(request[0]), path = String(request[1])
-        guard ["/v1/health", "/v1/recognize", "/v1/copy", "/v1/products/index", "/v1/products/match"].contains(path) else { respond(404, ["error": "接口不存在"], origin: origin); return true }
+        guard ["/v1/health", "/v1/recognize", "/v1/copy", "/v1/products/index", "/v1/products/match", "/v1/products/available"].contains(path) else { respond(404, ["error": "接口不存在"], origin: origin); return true }
         guard headers["transfer-encoding"] == nil, let length = Int(headers["content-length"] ?? "0"), length >= 0, length <= maximumBody else {
             respond(400, ["error": "请求长度无效"], origin: origin); return true
         }
@@ -410,6 +636,8 @@ final class HTTPPeer {
                     send(200, try indexProductImages(json), origin: origin)
                 } else if path == "/v1/products/match" {
                     send(200, try matchProductImage(json), origin: origin)
+                } else if path == "/v1/products/available" {
+                    send(200, try availableProductImages(json), origin: origin)
                 } else { send(404, ["error": "接口不存在"], origin: origin) }
             } catch { send(422, ["error": error.localizedDescription], origin: origin) }
         }
@@ -441,6 +669,7 @@ final class HelperApp: NSObject, NSApplicationDelegate {
         for entry in menu.items { entry.target = self }
         item.menu = menu
         statusItem = item
+        productImages = ProductImageIndex(directory: defaultProductFeatureCacheDirectory())
         do {
             let parameters = NWParameters.tcp
             parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!)
@@ -476,6 +705,13 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--product-se
         guard input.count <= maximumBody,
               let json = try JSONSerialization.jsonObject(with: input) as? [String: Any] else { throw HelperError("商品图片查询 JSON 无效或过大") }
         try printJSON(searchProductsFromPaths(json))
+    } catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
+} else if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--index-products" {
+    do {
+        let input = FileHandle.standardInput.readData(ofLength: maximumBody + 1)
+        guard input.count <= maximumBody,
+              let json = try JSONSerialization.jsonObject(with: input) as? [String: Any] else { throw HelperError("商品图片预热 JSON 无效或过大") }
+        try printJSON(preheatProductsFromPaths(json))
     } catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
 } else if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--recognize" {
     do { try printJSON(recognize(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))) }

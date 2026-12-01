@@ -1,5 +1,5 @@
 import {parseOrderText, buildOrderText} from './order-core.js?v=1d732d9fbd20';
-import {connectOrderHelper, recognizeOrderScreenshot, copyOrderFiles} from './order-helper-client.js?v=d43b6d30ef2a';
+import {connectOrderHelper, recognizeOrderScreenshot, copyOrderFiles} from './order-helper-client.js?v=563379fc543d';
 
 const $ = id => document.getElementById(id);
 const orderSignature = p => JSON.stringify([p.id, p.orderNo, p.customerName, p.note, p.orderDetails || '']);

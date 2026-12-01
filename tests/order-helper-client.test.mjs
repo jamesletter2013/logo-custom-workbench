@@ -8,9 +8,9 @@ const capabilities=['order-text-and-files','logo-plt-filename'];
 const packet=()=>({orderNo:'6931234567890123456',revision:4,orderText:'订单号：6931234567890123456\n订单备注：保留绿色',pltFilename:'绿色贝壳.plt',proof:'data:image/png;base64,cHJvb2Y=',plt:'IN;PA0,0;'});
 const copied=p=>({fileCount:2,textCopied:!!p.orderText.trim(),files:['效果确认.png',p.pltFilename]});
 
-function fixture({health={},recognition={text:'订单编号：6931234567890123456'},copy,index,match,fetchHook,timers}={}){
+function fixture({health={},recognition={text:'订单编号：6931234567890123456'},copy,index,match,available,fetchHook,timers}={}){
   const calls=[];
-  const current={health:{name:'logo-studio-order-helper',protocol:1,version:'1.1.0',session:'fixture-session',capabilities,...health},recognition,copy,index,match};
+  const current={health:{name:'logo-studio-order-helper',protocol:1,version:'1.1.0',session:'fixture-session',capabilities,...health},recognition,copy,index,match,available};
   const context=vm.createContext({AbortController,setTimeout:(fn,delay)=>{timers?.push(delay);return setTimeout(fn,delay);},clearTimeout,
     fetch:async(url,options)=>{
       const path=new URL(url).pathname,body=options.body?JSON.parse(options.body):undefined;
@@ -18,6 +18,7 @@ function fixture({health={},recognition={text:'订单编号：693123456789012345
       if(fetchHook){const response=await fetchHook(path,options,body);if(response)return response;}
       const value=path==='/v1/health'?current.health:path==='/v1/recognize'?current.recognition:
         path==='/v1/products/index'?typeof current.index==='function'?await current.index(body,options):current.index??{indexed:body.references.map(item=>item.id)}:
+        path==='/v1/products/available'?typeof current.available==='function'?await current.available(body,options):current.available??{indexed:[],missing:body.referenceIds}:
         path==='/v1/products/match'?typeof current.match==='function'?await current.match(body,options):current.match??{matches:body.referenceIds.map((id,i)=>({id,distance:i/10})),missing:[]}:
         typeof current.copy==='function'?await current.copy(body):current.copy??copied(body);
       return {ok:!value?.error,json:async()=>value};
@@ -132,7 +133,7 @@ test('product requests validate image data, unique IDs and native batch limits b
   const invalidReferences=[null,{},[],new Array(13).fill(null).map((_,i)=>({id:`id-${i}`,image:picture})),[{id:'a',image:picture},{id:'a',image:picture}],
     [{id:'',image:picture}],[{id:'  ',image:picture}],[{id:12,image:picture}],[{id:'a',image:'https://example.com/a.png'}],[{id:'a',image:'data:image/png;base64,'}],[null]];
   for(const refs of invalidReferences)await assert.rejects(f.context.indexProductImages(refs),/产品参考/);
-  for(const ids of [null,{},[],Array.from({length:2001},(_,i)=>`id-${i}`),['a','a'],[''],['  '],[null],[5]])
+  for(const ids of [null,{},[],Array.from({length:10001},(_,i)=>`id-${i}`),['a','a'],[''],['  '],[null],[5]])
     await assert.rejects(f.context.matchProductImage(picture,ids),/待匹配参考图/);
   for(const value of ['',null,'https://example.com/image.png','data:text/plain;base64,aW1hZ2U=','data:image/png;base64,??'])
     await assert.rejects(f.context.matchProductImage(value,['a']),/待识别产品/);
@@ -141,6 +142,52 @@ test('product requests validate image data, unique IDs and native batch limits b
   await modern.context.indexProductImages(Array.from({length:12},(_,i)=>({id:`id-${i}`,image:picture})));
   await modern.context.matchProductImage(picture,Array.from({length:2000},(_,i)=>`id-${i}`));
   assert.equal(modern.calls[1].body.references.length,12);assert.equal(modern.calls[2].body.referenceIds.length,2000);
+});
+
+test('cache capability is required only for persistent availability and large product requests',async()=>{
+  const legacy=fixture({health:{version:'1.2.0',capabilities:productCapabilities}});
+  await legacy.context.matchProductImage(picture,['small']);
+  await assert.rejects(legacy.context.availableProductImages(['small']),/1\.3\.0/);
+  await assert.rejects(legacy.context.matchProductImage(picture,Array.from({length:2001},(_,i)=>`large-${i}`)),/1\.3\.0/);
+  assert.equal(legacy.calls.filter(call=>call.path==='/v1/products/match').length,1);
+  assert.equal(legacy.calls.filter(call=>call.path==='/v1/products/available').length,0);
+  await legacy.context.copyOrderFiles(packet());
+  await legacy.context.recognizeOrderScreenshot(picture);
+  const modern=fixture({health:{version:'1.3.0',capabilities:[...productCapabilities,'product-image-cache']}});
+  const ids=Array.from({length:10000},(_,i)=>`ref-${i}`);
+  const available=await modern.context.availableProductImages(ids);
+  assert.equal(available.missing.length,10000);assert.equal(available.indexed.length,0);
+  await modern.context.matchProductImage(picture,ids);
+  assert.deepEqual(modern.calls[1].body,{referenceIds:ids});
+  assert.equal(modern.calls[2].body.referenceIds.length,10000);
+  assert.equal(modern.calls[1].headers['X-Logo-Studio-Session'],'fixture-session');
+});
+
+test('available IDs must partition the exact requested set, without overlap, duplicates or omissions',async()=>{
+  const invalid=[null,{}, {indexed:[],missing:null},{indexed:null,missing:[]},
+    {indexed:['a'],missing:[]},{indexed:['a','a'],missing:['b']},
+    {indexed:['a'],missing:['a','b']},{indexed:['a'],missing:['b','b']},
+    {indexed:['a'],missing:['outside']},{indexed:[null],missing:['b']},
+  ];
+  for(const available of invalid){
+    const f=fixture({health:{capabilities:[...productCapabilities,'product-image-cache']},available,
+      fetchHook:async path=>path==='/v1/products/available'?{ok:true,json:async()=>available}:undefined});
+    await assert.rejects(f.context.availableProductImages(['a','b']),/产品缓存状态/);
+  }
+  const f=fixture({health:{capabilities:[...productCapabilities,'product-image-cache']},available:{indexed:['b'],missing:['a'],extra:'discard'}});
+  assert.deepEqual(plain(await f.context.availableProductImages(['a','b'])),{indexed:['b'],missing:['a']});
+  for(const ids of [[],['a','a'],Array.from({length:10001},(_,i)=>`id-${i}`)])
+    await assert.rejects(f.context.availableProductImages(ids),/产品缓存参考图/);
+});
+
+test('availability preserves cancellation and suppresses late cache responses',async()=>{
+  const controller=new AbortController(),f=fixture({health:{capabilities:[...productCapabilities,'product-image-cache']},
+    fetchHook:async path=>path==='/v1/products/available'?{ok:true,json:async()=>{controller.abort();return{indexed:['a'],missing:[]};}}:undefined});
+  await assert.rejects(f.context.availableProductImages(['a'],{signal:controller.signal}),error=>error.name==='AbortError');
+  assert.equal(f.calls.at(-1).signal.aborted,true);
+  const before=f.calls.length;
+  await assert.rejects(f.context.availableProductImages(['a'],{signal:controller.signal}),error=>error.name==='AbortError');
+  assert.equal(f.calls.length,before);
 });
 
 test('index acknowledgements reject duplicates, missing IDs and IDs outside the explicit request',async()=>{

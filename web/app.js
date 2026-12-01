@@ -10,8 +10,8 @@ import {getColorArtworkImage} from './color-artwork.js?v=f38131566019';
 import {cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing} from './preview-core.js?v=bad0e80b6a48';
 import {createTemporaryProductEditor} from './temporary-product-editor.js?v=62d21914cd90';
 import {createSurfaceEditor} from './surface-editor.js?v=95cb8f92bb48';
-import {createOrderTools} from './order-tools.js?v=88997da97b35';
-import {createProductFinder} from './product-finder.js?v=3f3c9aca1e98';
+import {createOrderTools} from './order-tools.js?v=22f4ced8a734';
+import {createProductFinder} from './product-finder.js?v=ac405925de51';
 import {orderFieldsFromRecognition,buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=1d732d9fbd20';
 
 import {curveTrace,validateArc,validateArcGlyphs,maxArcAngle} from './arc-core.js?v=61419bb55483';
@@ -35,6 +35,7 @@ const imageCache=new Map();
 const artworkTraces=new Map();
 const artworkColorImages=new Map(),colorImageLoads=new Map();
 let logoEditor,textLogoEditor,arcTool,temporaryProductEditor,surfaceTool,orderTools,productFinder;
+let productListKey='',productListLimit=60,templateListLimit=60;
 let editorTool='select',objectSelected=true,outlineView=false,objectTransformMode='scale';
 let viewCenter=null,viewPan=null,spacePanning=false,previewExpanded=false,previewPointerInside=false;
 const canvas=$('stageCanvas');
@@ -300,13 +301,15 @@ async function useTemporaryProduct({imageDataUrl,name}){
   if(project.id!==projectId)return;
   $('productSearch').value='';$('productCategory').value='';renderCategories();renderTemplates();renderProductGrid();await selectProduct(value.id);switchView('workspace');await saveProject();toast('临时产品已保存到本机，可以直接加标；当前仅供效果预览');
 }
-function catalogSearchText(p){return [p.sku,p.name,p.displayName,p.variant,p.category,p.sourceFile,...(p.views||[]).map(v=>v.sourceFile)].join(' ').toLowerCase();}
+function catalogSearchText(p){return [p.sku,p.name,p.displayName,p.variant,p.category,p.sourceFile,...(p.sourceAliases||[]),...(p.views||[]).map(v=>v.sourceFile)].join(' ').toLowerCase();}
 function renderProductGrid(){
   const q=$('productSearch').value.trim().toLowerCase(),cat=$('productCategory').value;
   const matches=availableProducts().filter(p=>(!q||catalogSearchText(p).includes(q))&&(!cat||cat==='all'||p.category===cat));
-  $('productGrid').replaceChildren(...matches.map(p=>{const b=document.createElement('button');b.className='product-card'+(selectedProduct?.id===p.id?' selected':'');b.type='button';b.dataset.productId=p.id;b.setAttribute('aria-pressed',String(selectedProduct?.id===p.id));
-    b.innerHTML=`<img src="${escape(p.thumbnail||p.image)}" alt="${escape(p.name)}" loading="lazy"><span class="product-card-title">${escape(p.sku||p.name)}</span><span class="product-card-meta">${p.temporary?'临时产品 · '+(p.calibrated?'已标定':'仅供预览'):`${escape(p.variant||p.category)} · ${(p.views||[]).length||1} 个视角`}</span>`;b.onclick=()=>selectProduct(p.id);return b;}));
-  const temporaryCount=customProducts.filter(p=>p.temporary).length;setText('catalogSummary',`${products.length} 款商品 · ${products.reduce((sum,p)=>sum+(p.views?.length||1),0)} 张产品图${temporaryCount?' · '+temporaryCount+' 个临时产品':''}`);
+  const listKey=JSON.stringify([q,cat]);if(productListKey!==listKey){productListKey=listKey;productListLimit=60;}
+  $('productGrid').replaceChildren(...matches.slice(0,productListLimit).map(p=>{const b=document.createElement('button');b.className='product-card'+(selectedProduct?.id===p.id?' selected':'');b.type='button';b.dataset.productId=p.id;b.setAttribute('aria-pressed',String(selectedProduct?.id===p.id));
+    b.innerHTML=`<img src="${escape(p.thumbnail||p.image)}" alt="${escape(p.name)}" loading="lazy"><span class="product-card-title">${escape(p.sku||p.name)}</span><span class="product-card-meta">${p.temporary?'临时产品 · '+(p.calibrated?'已标定':'仅供预览'):p.catalogEntryKind==='photo'?`${escape(p.category)} · 来源底图`:`${escape(p.variant||p.category)} · ${(p.views||[]).length||1} 个视角`}</span>`;b.onclick=()=>selectProduct(p.id);return b;}));
+  if(matches.length>productListLimit){const more=document.createElement('button');more.type='button';more.className='btn btn-secondary full-width';more.style.gridColumn='1 / -1';more.textContent=`显示更多（${productListLimit} / ${matches.length}）`;more.onclick=()=>{productListLimit+=60;renderProductGrid();};$('productGrid').append(more);}
+  const temporaryCount=customProducts.filter(p=>p.temporary).length,photoCount=products.filter(p=>p.catalogEntryKind==='photo').length;setText('catalogSummary',`${products.length-photoCount} 款已整理产品${photoCount?' · '+photoCount+' 张新增底图':''} · ${products.reduce((sum,p)=>sum+(p.views?.length||1),0)} 张参考图${temporaryCount?' · '+temporaryCount+' 个临时产品':''}`);
   if($('productEmpty'))$('productEmpty').hidden=matches.length>0;
 }
 function renderCategories(){
@@ -764,7 +767,8 @@ async function saveTemplate(){
   $('templateDialog').close();renderCategories();renderTemplates();renderProductGrid();await selectProduct(value.id);toast('产品模板已保存，可在工作台选择使用');
 }
 function renderTemplates(){
-  $('templatesList').replaceChildren(...availableProducts().map(p=>{const card=document.createElement('article');card.className='template-card';card.innerHTML=`<img src="${escape(p.image)}" alt="${escape(p.name)}" loading="lazy"><div><h3>${escape(p.name)}</h3><p>${escape(p.category)} · ${escape(p.placementLabel||'自定义参考区域')}</p><p class="muted">${p.temporary&&!p.calibrated?'临时产品 · 未标定，仅供效果预览':`${p.maxWidthMm} × ${p.maxHeightMm} mm · ${p.calibrated?'已按实物标定':'试用尺寸，待实测'}`}</p><button class="btn btn-secondary">${p.temporary?'标定并转正式模板':p.id.startsWith('custom-')?'调整比例':'复制并标定比例'}</button></div>`;card.querySelector('button').onclick=()=>openTemplateEditor(p).catch(errorToast);return card;}));
+  const all=availableProducts();$('templatesList').replaceChildren(...all.slice(0,templateListLimit).map(p=>{const card=document.createElement('article');card.className='template-card';card.innerHTML=`<img src="${escape(p.thumbnail||p.image)}" alt="${escape(p.name)}" loading="lazy"><div><h3>${escape(p.name)}</h3><p>${escape(p.category)} · ${escape(p.placementLabel||'自定义参考区域')}</p><p class="muted">${p.temporary&&!p.calibrated?'临时产品 · 未标定，仅供效果预览':`${p.maxWidthMm} × ${p.maxHeightMm} mm · ${p.calibrated?'已按实物标定':'试用尺寸，待实测'}`}</p><button class="btn btn-secondary">${p.temporary?'标定并转正式模板':p.id.startsWith('custom-')?'调整比例':'复制并标定比例'}</button></div>`;card.querySelector('button').onclick=()=>openTemplateEditor(p).catch(errorToast);return card;}));
+  if(all.length>templateListLimit){const more=document.createElement('button');more.type='button';more.className='btn btn-secondary';more.textContent=`显示更多（${templateListLimit} / ${all.length}）`;more.onclick=()=>{templateListLimit+=60;renderTemplates();};$('templatesList').append(more);}
   if($('templatesEmpty'))$('templatesEmpty').hidden=availableProducts().length>0;
 }
 

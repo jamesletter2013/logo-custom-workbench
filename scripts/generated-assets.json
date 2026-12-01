@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "uploadEnabled": false,
+  "uploadEnabled": true,
   "sourceDirectory": "web",
-  "sourceSha256": "d53e273691d2d36b6e7170a245ac7357c09894d792a02732cceaee17b44fa9aa",
+  "sourceSha256": "2b888ae6b534f47be780b524e358755158c2a60bb0aa38b05bce7df0d207dbad",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "b1f5e17988040aaf3c029f747e5a4268af6700ac0f061f1bae65a1f1d126a913",
-      "bytes": 94888,
+      "sha256": "92f2421e1ec47c7d933fa36ac48ea696596a250b9dba7462686a97c5e4f366f7",
+      "bytes": 96029,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 27705
+      "compressedBytes": 28138
     },
     {
       "logicalPath": "arc-core.js",
@@ -1504,10 +1504,10 @@
     {
       "logicalPath": "downloads/order-helper-macos.zip",
       "source": "downloads/order-helper-macos.zip",
-      "sha256": "ebf370be947f004ef1e71c470301c32356d29b46298fc06fbf2e9be92649497f",
-      "bytes": 197397,
+      "sha256": "a4ab0b02558858bdd2193c5cfd86a7134b20c1a659b155c7a3c37158b718e879",
+      "bytes": 270275,
       "contentType": "application/octet-stream",
-      "compressedBytes": 193891
+      "compressedBytes": 266685
     },
     {
       "logicalPath": "font-catalog.js",
@@ -1520,7 +1520,7 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "8d6cbc2b441dde05b30a4146d7c53e541a3665bb6255bb59fbbb65de725812df",
+      "sha256": "b9bcb3edd7ca7e749f78a2e9cb391a598d2d497c12e42e20e53dc27a0161ca90",
       "bytes": 24021,
       "contentType": "text/html; charset=utf-8",
       "compressedBytes": 7064
@@ -1560,18 +1560,18 @@
     {
       "logicalPath": "order-helper-client.js",
       "source": "order-helper-client.js",
-      "sha256": "d43b6d30ef2a327051c1187b6a5d4ce0288dd2584ff92b87cdf7c3c473c968e9",
-      "bytes": 6987,
+      "sha256": "563379fc543d9903df196f6a4062a0d189dc2506cc13acb101c5af95bb42e269",
+      "bytes": 8715,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 2469
+      "compressedBytes": 2757
     },
     {
       "logicalPath": "order-tools.js",
       "source": "order-tools.js",
-      "sha256": "88997da97b35d4b46148713bc6875eaab19593aa2a356195e6184e88de099244",
+      "sha256": "22f4ced8a73405a64d7b321543b4b2db43d3728f30db77fde6d8e9b176405f91",
       "bytes": 8344,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 2953
+      "compressedBytes": 2955
     },
     {
       "logicalPath": "pick-handles.js",
@@ -1608,18 +1608,18 @@
     {
       "logicalPath": "product-finder.js",
       "source": "product-finder.js",
-      "sha256": "3f3c9aca1e986d3b7b71d711a2c1bd24d37ea3ca345b52557c50f096e55e4da7",
-      "bytes": 16272,
+      "sha256": "ac405925de5164ec47310ece396e2b3c997d845dedd75093ff0a58599f5baacb",
+      "bytes": 21304,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 5736
+      "compressedBytes": 7360
     },
     {
       "logicalPath": "product-match-core.js",
       "source": "product-match-core.js",
-      "sha256": "5cd1274025aa6d2c28b07e5c219082304a97913307af9ec89b4b20a275512fa2",
-      "bytes": 6113,
+      "sha256": "8c024d287246128dd98937d0eee5da3d5dff52052fe88b595d8eabb5e585651d",
+      "bytes": 6785,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 2437
+      "compressedBytes": 2605
     },
     {
       "logicalPath": "products.json",
@@ -3182,6 +3182,158 @@
       "bytes": 216652,
       "contentType": "image/webp",
       "bucketKey": "blobs/1caa8638d5e675e13ecaacb3e89455dc43886c40039e403c2f2b9cf746f23bdb"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/23366f94cdde44b236bc04a87ffe181dfc9239bfed72db1cc3bba6842a8339e5.bin",
+      "source": ".asset-packs/23366f94cdde44b236bc04a87ffe181dfc9239bfed72db1cc3bba6842a8339e5.bin",
+      "sha256": "23366f94cdde44b236bc04a87ffe181dfc9239bfed72db1cc3bba6842a8339e5",
+      "bytes": 12542284,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/23366f94cdde44b236bc04a87ffe181dfc9239bfed72db1cc3bba6842a8339e5"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/b755b133033ebebcb3b2fd2f2c90d8007f11d2820e79eaa1e7baeb96aad3c03b.bin",
+      "source": ".asset-packs/b755b133033ebebcb3b2fd2f2c90d8007f11d2820e79eaa1e7baeb96aad3c03b.bin",
+      "sha256": "b755b133033ebebcb3b2fd2f2c90d8007f11d2820e79eaa1e7baeb96aad3c03b",
+      "bytes": 12542134,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/b755b133033ebebcb3b2fd2f2c90d8007f11d2820e79eaa1e7baeb96aad3c03b"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/5ae10152040ca38b5cb22b8ac6328f45a0860d621bb22bc0691b99a2987f0646.bin",
+      "source": ".asset-packs/5ae10152040ca38b5cb22b8ac6328f45a0860d621bb22bc0691b99a2987f0646.bin",
+      "sha256": "5ae10152040ca38b5cb22b8ac6328f45a0860d621bb22bc0691b99a2987f0646",
+      "bytes": 12581538,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/5ae10152040ca38b5cb22b8ac6328f45a0860d621bb22bc0691b99a2987f0646"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/9b32f5b4c92ef47725cba69b4fe1bc10286dda4ba5f0e2680dd0fb92fc25f7d7.bin",
+      "source": ".asset-packs/9b32f5b4c92ef47725cba69b4fe1bc10286dda4ba5f0e2680dd0fb92fc25f7d7.bin",
+      "sha256": "9b32f5b4c92ef47725cba69b4fe1bc10286dda4ba5f0e2680dd0fb92fc25f7d7",
+      "bytes": 12582074,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/9b32f5b4c92ef47725cba69b4fe1bc10286dda4ba5f0e2680dd0fb92fc25f7d7"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/411f8da994ab08ce97e9033627ac623feeb2179a04709d7e307c015780381fbf.bin",
+      "source": ".asset-packs/411f8da994ab08ce97e9033627ac623feeb2179a04709d7e307c015780381fbf.bin",
+      "sha256": "411f8da994ab08ce97e9033627ac623feeb2179a04709d7e307c015780381fbf",
+      "bytes": 12557568,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/411f8da994ab08ce97e9033627ac623feeb2179a04709d7e307c015780381fbf"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/61c64d00fb8ad3f937c8a895ada26c5b6e1419ca8803fea61a0ef999601e846a.bin",
+      "source": ".asset-packs/61c64d00fb8ad3f937c8a895ada26c5b6e1419ca8803fea61a0ef999601e846a.bin",
+      "sha256": "61c64d00fb8ad3f937c8a895ada26c5b6e1419ca8803fea61a0ef999601e846a",
+      "bytes": 12527690,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/61c64d00fb8ad3f937c8a895ada26c5b6e1419ca8803fea61a0ef999601e846a"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/02131e8fb645f53f551abd200c239ff55a298b2d6266dddc20e6b9d3cec5da04.bin",
+      "source": ".asset-packs/02131e8fb645f53f551abd200c239ff55a298b2d6266dddc20e6b9d3cec5da04.bin",
+      "sha256": "02131e8fb645f53f551abd200c239ff55a298b2d6266dddc20e6b9d3cec5da04",
+      "bytes": 12567794,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/02131e8fb645f53f551abd200c239ff55a298b2d6266dddc20e6b9d3cec5da04"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/3b813a49cfa690ead18b7947221adf7c2dd2451aaf4f4864a02954ae27629b70.bin",
+      "source": ".asset-packs/3b813a49cfa690ead18b7947221adf7c2dd2451aaf4f4864a02954ae27629b70.bin",
+      "sha256": "3b813a49cfa690ead18b7947221adf7c2dd2451aaf4f4864a02954ae27629b70",
+      "bytes": 12564446,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/3b813a49cfa690ead18b7947221adf7c2dd2451aaf4f4864a02954ae27629b70"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/c52577aa59f27a4c5469404fe2830c17ce7b13f9bb7c63696b50ee0a62f3b561.bin",
+      "source": ".asset-packs/c52577aa59f27a4c5469404fe2830c17ce7b13f9bb7c63696b50ee0a62f3b561.bin",
+      "sha256": "c52577aa59f27a4c5469404fe2830c17ce7b13f9bb7c63696b50ee0a62f3b561",
+      "bytes": 12324716,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/c52577aa59f27a4c5469404fe2830c17ce7b13f9bb7c63696b50ee0a62f3b561"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/ecf343a28bf8bf0b7f13b01c658079af7f30377f5abe799a0aabbd0c71ecc472.bin",
+      "source": ".asset-packs/ecf343a28bf8bf0b7f13b01c658079af7f30377f5abe799a0aabbd0c71ecc472.bin",
+      "sha256": "ecf343a28bf8bf0b7f13b01c658079af7f30377f5abe799a0aabbd0c71ecc472",
+      "bytes": 12453260,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/ecf343a28bf8bf0b7f13b01c658079af7f30377f5abe799a0aabbd0c71ecc472"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/30261d76982d9a51585292f0d41655f98d0fa17d657b08228236cace75181f02.bin",
+      "source": ".asset-packs/30261d76982d9a51585292f0d41655f98d0fa17d657b08228236cace75181f02.bin",
+      "sha256": "30261d76982d9a51585292f0d41655f98d0fa17d657b08228236cace75181f02",
+      "bytes": 12578660,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/30261d76982d9a51585292f0d41655f98d0fa17d657b08228236cace75181f02"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/ff77b45efaf91f8e3c5da878e885ba192631bb5bded81d36d215cbb66f8d6176.bin",
+      "source": ".asset-packs/ff77b45efaf91f8e3c5da878e885ba192631bb5bded81d36d215cbb66f8d6176.bin",
+      "sha256": "ff77b45efaf91f8e3c5da878e885ba192631bb5bded81d36d215cbb66f8d6176",
+      "bytes": 12544700,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/ff77b45efaf91f8e3c5da878e885ba192631bb5bded81d36d215cbb66f8d6176"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/abfd0702b726c61dee5da290b218385b6e31606219f4e33fb9790a62aa8e9b0e.bin",
+      "source": ".asset-packs/abfd0702b726c61dee5da290b218385b6e31606219f4e33fb9790a62aa8e9b0e.bin",
+      "sha256": "abfd0702b726c61dee5da290b218385b6e31606219f4e33fb9790a62aa8e9b0e",
+      "bytes": 12498844,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/abfd0702b726c61dee5da290b218385b6e31606219f4e33fb9790a62aa8e9b0e"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/24408d74e0cd521b7f0e3a6d9253dcae028af7bd16e5e8554a4d6f292fff430d.bin",
+      "source": ".asset-packs/24408d74e0cd521b7f0e3a6d9253dcae028af7bd16e5e8554a4d6f292fff430d.bin",
+      "sha256": "24408d74e0cd521b7f0e3a6d9253dcae028af7bd16e5e8554a4d6f292fff430d",
+      "bytes": 12477924,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/24408d74e0cd521b7f0e3a6d9253dcae028af7bd16e5e8554a4d6f292fff430d"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/a3bcdf2b1e97af51a7676918e212e904be02737aeafabf8d3fdf15698210666c.bin",
+      "source": ".asset-packs/a3bcdf2b1e97af51a7676918e212e904be02737aeafabf8d3fdf15698210666c.bin",
+      "sha256": "a3bcdf2b1e97af51a7676918e212e904be02737aeafabf8d3fdf15698210666c",
+      "bytes": 12475698,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/a3bcdf2b1e97af51a7676918e212e904be02737aeafabf8d3fdf15698210666c"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/6dfab0e16048b9375430adb081c0812dc389336bc0c041e9a7ae4eb234c3c714.bin",
+      "source": ".asset-packs/6dfab0e16048b9375430adb081c0812dc389336bc0c041e9a7ae4eb234c3c714.bin",
+      "sha256": "6dfab0e16048b9375430adb081c0812dc389336bc0c041e9a7ae4eb234c3c714",
+      "bytes": 12570732,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/6dfab0e16048b9375430adb081c0812dc389336bc0c041e9a7ae4eb234c3c714"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/ff80fc1d6e367f90485213a8560f375787f90bfc9b2cd75e459d5ad979abf696.bin",
+      "source": ".asset-packs/ff80fc1d6e367f90485213a8560f375787f90bfc9b2cd75e459d5ad979abf696.bin",
+      "sha256": "ff80fc1d6e367f90485213a8560f375787f90bfc9b2cd75e459d5ad979abf696",
+      "bytes": 12540432,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/ff80fc1d6e367f90485213a8560f375787f90bfc9b2cd75e459d5ad979abf696"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/e85736ba7454bf884b6094fa3677867e6e4b61937a5d34bd30a9c91b0dc42607.bin",
+      "source": ".asset-packs/e85736ba7454bf884b6094fa3677867e6e4b61937a5d34bd30a9c91b0dc42607.bin",
+      "sha256": "e85736ba7454bf884b6094fa3677867e6e4b61937a5d34bd30a9c91b0dc42607",
+      "bytes": 12469194,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/e85736ba7454bf884b6094fa3677867e6e4b61937a5d34bd30a9c91b0dc42607"
+    },
+    {
+      "logicalPath": "assets/products/intake-packs/b0f42832cc38b5d78d5d3b1867c68c896b1eb1a7c30402d33c34ab9dde47f8b8.bin",
+      "source": ".asset-packs/b0f42832cc38b5d78d5d3b1867c68c896b1eb1a7c30402d33c34ab9dde47f8b8.bin",
+      "sha256": "b0f42832cc38b5d78d5d3b1867c68c896b1eb1a7c30402d33c34ab9dde47f8b8",
+      "bytes": 11576598,
+      "contentType": "application/octet-stream",
+      "bucketKey": "blobs/b0f42832cc38b5d78d5d3b1867c68c896b1eb1a7c30402d33c34ab9dde47f8b8"
     }
   ]
 }

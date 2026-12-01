@@ -53,7 +53,25 @@ async function main() {
   const thumbnails = new Set(products.flatMap(item => [item.thumbnail, ...(item.views || []).map(view => view.thumbnail)]).filter(Boolean));
   for (const thumbnail of thumbnails) if (!files.includes(thumbnail)) throw new Error(`Missing product thumbnail: ${thumbnail}`);
   const assets = Object.create(null), blobs = Object.create(null), embedded = [], remote = [];
+  await rm(path.join(source, '.asset-packs'), { recursive: true, force: true });
   const treeHash = createHash('sha256');
+  const packLimit = 12 * 1024 * 1024;
+  let pack = [], packBytes = 0, packedResources = 0;
+  async function flushPack() {
+    if (!pack.length) return;
+    const data = Buffer.concat(pack.map(entry => entry.data), packBytes), digest = sha256(data), bucketKey = `blobs/${digest}`;
+    const relative = `.asset-packs/${digest}.bin`;
+    await mkdir(path.join(source, '.asset-packs'), { recursive: true });
+    await writeFile(path.join(source, relative), data);
+    blobs[digest] = { bucketKey, bytes: data.length, contentType: 'application/octet-stream' };
+    remote.push({ logicalPath: `assets/products/intake-packs/${digest}.bin`, source: relative, sha256: digest, bytes: data.length, contentType: 'application/octet-stream', bucketKey });
+    let offset = 0;
+    for (const { descriptor } of pack) {
+      assets[`/${descriptor.logicalPath}`] = { kind: 'r2-slice', contentType: descriptor.contentType, sha256: descriptor.sha256, bytes: descriptor.bytes, bucketKey, offset, packBytes: data.length, cacheControl: 'public, max-age=0, must-revalidate' };
+      offset += descriptor.bytes; packedResources++;
+    }
+    pack = []; packBytes = 0;
+  }
   for (const logicalPath of files) {
     const data = await readFile(path.join(source, logicalPath));
     const digest = sha256(data), extension = path.extname(logicalPath).toLowerCase();
@@ -64,6 +82,13 @@ async function main() {
     const inline = !font && !productFullImage && (textExtensions.has(extension) || data.length <= SMALL_BINARY || thumbnails.has(logicalPath) || logicalPath === starterImage || helperDownload);
     treeHash.update(logicalPath); treeHash.update('\0'); treeHash.update(digest); treeHash.update('\n');
     const descriptor = { logicalPath, source: logicalPath, sha256: digest, bytes: data.length, contentType };
+    // Thousands of intake photos share bounded immutable packs. Each URL still
+    // streams only its own byte range; fonts and existing photos stay unchanged.
+    if (logicalPath.startsWith('assets/products/intake-') && imageExtensions.has(extension) && data.length <= packLimit) {
+      if (packBytes + data.length > packLimit) await flushPack();
+      pack.push({ data, descriptor }); packBytes += data.length;
+      continue;
+    }
     if (inline) {
       const compressed = gzipSync(data, { level: 9 });
       assets[`/${logicalPath}`] = { kind: 'inline', contentType, sha256: digest, bytes: data.length, compressedBytes: compressed.length, base64: compressed.toString('base64'), etag: `"${sha256(compressed)}"`, cacheControl: 'no-cache' };
@@ -77,6 +102,7 @@ async function main() {
       remote.push({ ...descriptor, bucketKey });
     }
   }
+  await flushPack();
   const manifest = { version: 1, uploadEnabled, sourceDirectory: 'web', sourceSha256: treeHash.digest('hex'), defaultEmbeddedImage: starterImage, embedded, remote };
   const gatewaySource = await readFile(path.join(project, 'worker/asset-gateway.js'), 'utf8');
   if (/^\s*import\s/m.test(gatewaySource)) throw new Error('The asset gateway must remain dependency-free.');
@@ -89,7 +115,7 @@ async function main() {
   await writeFile(path.join(output, 'server/index.js'), worker);
   await writeFile(path.join(output, '.openai/hosting.json'), `${JSON.stringify(hosting, null, 2)}\n`);
   await writeFile(path.join(project, 'scripts/generated-assets.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log(JSON.stringify({ workerBytes: Buffer.byteLength(worker), uploadEnabled, embedded: embedded.length, remote: remote.length, remoteBlobs: Object.keys(blobs).length, embeddedGzipBytes: embedded.reduce((sum, row) => sum + row.compressedBytes, 0), remoteBytes: remote.reduce((sum, row) => sum + row.bytes, 0), defaultEmbeddedImage: starterImage, uploadManifest: 'scripts/generated-assets.json', sourceSha256: manifest.sourceSha256 }));
+  console.log(JSON.stringify({ workerBytes: Buffer.byteLength(worker), uploadEnabled, embedded: embedded.length, remote: remote.length, remoteBlobs: Object.keys(blobs).length, packedResources, embeddedGzipBytes: embedded.reduce((sum, row) => sum + row.compressedBytes, 0), remoteBytes: remote.reduce((sum, row) => sum + row.bytes, 0), defaultEmbeddedImage: starterImage, uploadManifest: 'scripts/generated-assets.json', sourceSha256: manifest.sourceSha256 }));
 }
 
 main().catch(error => { console.error(error.message); process.exitCode = 1; });
