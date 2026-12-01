@@ -1,15 +1,10 @@
-/* Keep project status in the header and fit the desktop editor to its viewport. */
-.project-header-status {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-}
-.project-header-status .revision-tag { padding: 1px 7px; background: #3a3a3d; color: #dedee3; }
-.project-header-status .status-badge { min-height: 24px; padding: 1px 7px; }
-.project-header-status .text-button { min-height: 24px; padding: 1px 0; color: #f1b390; }
-.project-header-status #draftSaveStatus { color: #ceced3; }
+/* Show the customization workflow above the viewport-fitted editor. */
+.topbar.workflow-topbar { min-height:64px; padding:14px 26px; display:flex; flex-direction:row; align-items:center; flex-wrap:wrap; gap:10px 24px; }
+.workflow-steps { min-width:0; display:flex; flex:1 1 auto; align-items:center; flex-wrap:wrap; gap:7px 0; font-size:15px; line-height:1.6; }
+.workflow-steps h1 { margin:0; font-size:16px; line-height:1.5; font-weight:600; color:#f1b390; white-space:nowrap; }
+.workflow-step { display:inline-flex; align-items:center; white-space:nowrap; color:#ededf0; }
+.workflow-arrow { margin:0 10px; color:#939399; }
+.workflow-version { flex:0 0 auto; margin-left:auto; color:#a9a9b1; font-size:13px; white-space:nowrap; }
 .workspace-view { padding-top: 12px; }
 .logo-panel .logo-appearance-controls { display: grid; grid-template-columns: minmax(0, 1fr) 62px; align-items: end; gap: 8px; margin: 0 0 5px; }
 .logo-panel .logo-appearance-controls .field { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0; }
@@ -106,6 +101,8 @@
 }
 
 @media (max-width: 760px) {
-  .project-header-status { gap: 6px 8px; }
+  .topbar.workflow-topbar { padding:14px 17px; gap:8px 14px; }
+  .workflow-steps { font-size:14px; }
+  .workflow-arrow { margin:0 7px; }
 }
  .temporary-product-entry{margin-bottom:10px}.temporary-product-calibrate{margin-bottom:10px}

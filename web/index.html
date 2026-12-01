@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="./arc-editor.css?v=2a70f5c752c9">
   <link rel="stylesheet" href="./preview-controls.css?v=a9aa4f8f3059">
   <link rel="stylesheet" href="./order-handoff.css?v=d7abdfc8d4d4">
-  <link rel="stylesheet" href="./workspace-layout.css?v=1580c24b864a">
+  <link rel="stylesheet" href="./workspace-layout.css?v=3a55c4417711">
   <link rel="stylesheet" href="./product-finder.css?v=15e546d056b9">
 </head>
 <body>
@@ -50,19 +50,18 @@
     </aside>
 
     <main class="main-content">
-      <header class="topbar">
-        <div class="page-title-group">
-          <div class="project-header-status" aria-label="项目状态"><span id="revisionLabel" class="revision-tag">V1</span><span id="confirmationStatus" class="status-badge status-pending">尚未确认</span><button id="saveDraft" class="text-button" type="button">保存草稿</button></div>
-          <h1>定制工作台</h1>
-          <p id="projectTitle" class="project-order">当前项目</p>
+      <header class="topbar workflow-topbar" aria-label="定制流程">
+        <div class="workflow-steps">
+          <h1>定制流程</h1>
+            <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>客户选产品</span>
+            <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>提供LOGO</span>
+            <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>找到同款图片</span>
+            <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>LOGO复制</span>
+            <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>调效果</span>
+            <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>发送客户确认</span>
+            <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>一键复制库房</span>
         </div>
-        <div class="topbar-actions">
-          <button id="addTextLogoHeader" class="btn btn-secondary" type="button">加文字</button>
-          <button id="uploadLogoHeader" class="btn btn-primary header-logo-upload" type="button"><svg class="icon"><use href="#i-image"/></svg>加图案</button>
-          <label class="btn btn-quiet file-button">导入项目<input id="importProjectInput" type="file" accept="application/json,.json" hidden></label>
-          <button id="exportProject" class="btn btn-quiet" type="button">导出项目</button>
-          <button id="newProject" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-plus"/></svg>新建项目</button>
-        </div>
+        <span class="workflow-version" aria-label="工作台版本 1.0.0">V1.0.0</span>
       </header>
 
       <section id="workspaceView" class="view workspace-view" aria-label="出图工作台">
@@ -201,6 +200,6 @@
   </div>
 
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=d2f0a5efb2cc"></script>
+  <script type="module" src="./app.js?v=c58d0281c1ed"></script>
 </body>
 </html>
