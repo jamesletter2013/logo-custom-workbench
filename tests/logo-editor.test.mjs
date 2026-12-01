@@ -95,7 +95,7 @@ test('a rectangle erasure after hand painting removes that paint and undo restor
 
 test('asynchronous apply freezes controls and blocks cancellation until its submitted mask finishes',async t=>{
   let resolve;const p=platform(t,{onApply:()=>new Promise(done=>resolve=done)});await p.editor.open({source:'source-A',token:{generation:3}});
-  const submitted=p.click('cutoutApply');assert.equal(p.controls.get('cutoutApply').disabled,true);assert.equal(p.controls.get('cutoutCancel').disabled,true);assert.equal(p.controls.get('cutoutFlip').disabled,true);assert.equal(p.controls.get('cutoutColorAuto').disabled,true);
+  const submitted=p.click('cutoutApply');assert.equal(p.controls.get('cutoutApply').disabled,true);assert.equal(p.controls.get('cutoutCancel').disabled,true);assert.equal(p.controls.get('cutoutFlip').disabled,true);assert.equal(p.controls.get('cutoutColorAuto').disabled,true);assert.equal(p.controls.get('cutoutColorCutout').disabled,true);assert.equal(p.controls.get('cutoutAppearanceMode').disabled,true);assert.equal(p.controls.get('cutoutPaintColor').disabled,true);
   p.click('cutoutCancel');assert.equal(p.dialog.open,true);assert.equal(p.dialog.dispatch('cancel').defaultPrevented,true);p.editor.close();assert.equal(p.dialog.open,true);
   resolve();await submitted;assert.equal(p.applied.length,1);assert.equal(p.dialog.open,false);assert.deepEqual(p.applied[0].token,{generation:3});assert.deepEqual(p.errors,[]);
 });
@@ -355,4 +355,90 @@ test('automatically suggested separation retains every pixel of a solid bright y
   assert.equal(foreground,24*18,'a uniform bright color must not be mistaken for a light interior channel');
   assert.equal(p.alpha(bitmap,0,0),0);assert.equal(p.controls.get('cutoutApply').disabled,false);
   await p.click('cutoutApply');assert.equal(p.applied[0].settings.mode,'hue');assert.deepEqual(p.errors,[]);
+});
+
+function multicolorImage(transparent=true){
+  const image={naturalWidth:40,naturalHeight:30,data:new Uint8ClampedArray(40*30*4)};
+  if(!transparent)image.data.fill(255);
+  for(let y=6;y<24;y++)for(let x=6;x<26;x++){
+    if((x>=14&&x<17)||(y>=14&&y<16))continue;
+    const color=y<14?x<14?[230,30,40]:[20,210,60]:x<14?[25,60,235]:[255,255,255];
+    image.data.set([...color,255],(y*40+x)*4);
+  }
+  image.data.set(transparent?[88,77,66,0]:[255,255,255,255],(9*40+10)*4);
+  return image;
+}
+const colorOutput=payload=>JSON.parse(Buffer.from(payload.colorDataUrl.split(',')[1],'base64').toString());
+const rgba=(bitmap,x,y)=>Array.from(bitmap.data.slice((y*bitmap.width+x)*4,(y*bitmap.width+x+1)*4));
+function sameAlpha(mask,color){
+  assert.deepEqual([color.width,color.height],[mask.width,mask.height]);
+  for(let at=3;at<mask.data.length;at+=4)assert.equal(color.data[at],mask.data[at],`alpha at ${at}`);
+}
+
+test('appearance selection changes only the preview RGB, supports undo, and emits two frozen assets with the same alpha',async t=>{
+  const image=multicolorImage(),p=platform(t,{loadImage:async()=>image}),settings={mode:'alpha',appearanceMode:'color',_appearanceMode:'color'},before=structuredClone(settings);
+  await p.editor.open({source:'multicolor-transparent',settings,appearanceMode:'mono',token:{id:'appearance'}});
+  assert.equal(p.controls.get('cutoutAppearanceMode').value,'mono','the explicit object style overrides stale recipe copies');
+  assert.deepEqual(rgba(p.controls.get('cutoutPreview').bitmap,8,8),[0,0,0,255]);
+  p.set('cutoutAppearanceMode','color');
+  const colored=structuredClone(p.controls.get('cutoutPreview').bitmap);
+  assert.deepEqual(rgba(colored,8,8),[230,30,40,255]);assert.deepEqual(rgba(colored,20,8),[20,210,60,255]);assert.deepEqual(rgba(colored,8,20),[25,60,235,255]);assert.deepEqual(rgba(colored,20,20),[255,255,255,255]);
+  assert.deepEqual(rgba(colored,10,9),[0,0,0,0],'the transparent hole remains clear');
+  p.click('cutoutUndo');assert.equal(p.controls.get('cutoutAppearanceMode').value,'mono');assert.deepEqual(rgba(p.controls.get('cutoutPreview').bitmap,8,8),[0,0,0,255]);
+  p.click('cutoutRedo');assert.equal(p.controls.get('cutoutAppearanceMode').value,'color');assert.deepEqual(p.controls.get('cutoutPreview').bitmap,colored);
+  await p.click('cutoutApply');const saved=p.applied[0],mask=p.output(saved),color=colorOutput(saved);
+  assert.equal(saved.appearanceMode,'color');assert.equal(Object.hasOwn(saved.settings,'appearanceMode'),false);assert.equal(Object.hasOwn(saved.settings,'_appearanceMode'),false);
+  sameAlpha(mask,color);assert.deepEqual(rgba(mask,20,20),[0,0,0,255]);assert.deepEqual(rgba(color,20,20),[255,255,255,255]);assert.deepEqual(settings,before);
+  await p.editor.open({source:saved.source,settings:JSON.parse(JSON.stringify(saved.settings)),appearanceMode:saved.appearanceMode,token:{id:'reopen-color'}});
+  assert.equal(p.controls.get('cutoutAppearanceMode').value,'color');await p.click('cutoutApply');assert.deepEqual(p.output(p.applied[1]),mask);assert.deepEqual(colorOutput(p.applied[1]),color);
+  await p.editor.open({source:saved.source,settings:saved.settings,token:{id:'default-mono'}});assert.equal(p.controls.get('cutoutAppearanceMode').value,'mono','opening another object defaults to mono rather than inheriting the previous style');
+  assert.deepEqual(p.errors,[]);
+});
+
+test('the color-cutout action uses alpha for transparent artwork and retains white as well as red green and blue ink',async t=>{
+  const image=multicolorImage(),p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'transparent-palette',token:{}});p.click('cutoutColorCutout');
+  assert.equal(p.controls.get('cutoutMode').value,'alpha');assert.equal(p.controls.get('cutoutAppearanceMode').value,'color');
+  assert.equal(p.controls.get('cutoutThreshold').disabled,true);assert.equal(p.controls.get('cutoutTolerance').disabled,true);
+  const bitmap=p.controls.get('cutoutPreview').bitmap;
+  assert.deepEqual(rgba(bitmap,20,20),[255,255,255,255]);assert.deepEqual(rgba(bitmap,8,20),[25,60,235,255]);assert.deepEqual(rgba(bitmap,0,0),[0,0,0,0]);
+  await p.click('cutoutApply');const saved=p.applied[0];assert.equal(saved.settings.mode,'alpha');sameAlpha(p.output(saved),colorOutput(saved));assert.deepEqual(p.errors,[]);
+});
+
+test('the color-cutout action removes white from opaque multicolor artwork without choosing only one hue family',async t=>{
+  const image=multicolorImage(false),p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'white-background-palette',token:{}});p.click('cutoutColorCutout');
+  assert.equal(p.controls.get('cutoutMode').value,'background');assert.equal(p.controls.get('cutoutAppearanceMode').value,'color');
+  const bitmap=structuredClone(p.controls.get('cutoutPreview').bitmap);
+  for(const [x,y,color]of [[8,8,[230,30,40,255]],[20,8,[20,210,60,255]],[8,20,[25,60,235,255]]])assert.deepEqual(rgba(bitmap,x,y),color);
+  assert.deepEqual(rgba(bitmap,0,0),[0,0,0,0]);assert.deepEqual(rgba(bitmap,10,9),[0,0,0,0]);
+  p.click('cutoutUndo');assert.equal(p.controls.get('cutoutAppearanceMode').value,'mono');assert.equal(p.controls.get('cutoutMode').value,'auto');
+  p.click('cutoutRedo');assert.deepEqual(p.controls.get('cutoutPreview').bitmap,bitmap);
+  await p.click('cutoutApply');const saved=p.applied[0];assert.equal(saved.appearanceMode,'color');assert.equal(saved.settings.tolerance,40);assert.deepEqual(saved.settings.color,[255,255,255]);sameAlpha(p.output(saved),colorOutput(saved));assert.deepEqual(p.errors,[]);
+});
+
+test('color crop and manual additions keep the final mask coverage even over transparent source pixels and a blank base',async t=>{
+  const image=multicolorImage(),p=platform(t,{loadImage:async()=>image}),settings={
+    mode:'alpha',crop:{x:4,y:4,width:24,height:22},paintColor:[10,20,230],
+    eraseRects:[{x:8,y:8,width:1,height:1}],manualStrokes:[{mode:'add',radius:.25,points:[[5.5,5.5]]}],
+  },before=structuredClone(settings);
+  await p.editor.open({source:'manual-color',settings,appearanceMode:'color',token:{}});
+  let bitmap=p.controls.get('cutoutPreview').bitmap;
+  assert.deepEqual([bitmap.width,bitmap.height],[24,22]);assert.deepEqual(rgba(bitmap,1,1),[10,20,230,255]);assert.deepEqual(rgba(bitmap,4,4),[0,0,0,0]);
+  p.set('cutoutPaintColor','#dc1e28','input');p.controls.get('cutoutPaintColor').dispatch('change');
+  assert.deepEqual(rgba(p.controls.get('cutoutPreview').bitmap,1,1),[220,30,40,255]);
+  await p.click('cutoutApply');let saved=p.applied[0];sameAlpha(p.output(saved),colorOutput(saved));assert.deepEqual(saved.settings.paintColor,[220,30,40]);assert.deepEqual(settings,before);
+  const blank={...settings,blankBase:true,eraseRects:[],manualStrokes:[{mode:'add',radius:.25,points:[[8.5,8.5]]}]};
+  await p.editor.open({source:'manual-color',settings:blank,appearanceMode:'color',token:{id:'blank-color'}});
+  assert.equal(p.controls.get('cutoutColorCutout').disabled,true);bitmap=p.controls.get('cutoutPreview').bitmap;
+  assert.deepEqual(rgba(bitmap,4,4),[10,20,230,255],'blank tracing paints explicitly rather than resurrecting original red RGB');assert.deepEqual(rgba(bitmap,5,5),[0,0,0,0]);
+  await p.click('cutoutApply');saved=p.applied[1];sameAlpha(p.output(saved),colorOutput(saved));assert.deepEqual(p.errors,[]);
+});
+
+test('mono applications still include a color asset and invalid object styles are rejected',async t=>{
+  const image=multicolorImage(),p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'mono-with-color-asset',settings:{mode:'alpha'},token:{}});await p.click('cutoutApply');
+  const saved=p.applied[0];assert.equal(saved.appearanceMode,'mono');assert.deepEqual(rgba(p.output(saved),8,8),[0,0,0,255]);assert.deepEqual(rgba(colorOutput(saved),8,8),[230,30,40,255]);sameAlpha(p.output(saved),colorOutput(saved));
+  await assert.rejects(()=>p.editor.open({source:'mono-with-color-asset',appearanceMode:'other',token:{}}),/单色标或彩标/);
+  assert.deepEqual(p.errors,[]);
 });

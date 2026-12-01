@@ -137,6 +137,8 @@
                 <label class="field" for="posY"><span class="field-label">垂直 Y <span>mm</span></span><input id="posY" type="number" step="0.1" value="0" inputmode="decimal"></label>
               </div>
               <div class="placement-quick-actions"><button id="centerLogo" class="btn btn-secondary" type="button">图中居中</button><button id="fitLogo" class="btn btn-secondary" type="button">重置大小</button></div>
+              <label class="field" for="logoAppearance"><span class="field-label">标识效果</span><select id="logoAppearance"><option value="mono">单色标</option><option value="color">彩标（保留原色）</option></select></label>
+              <p id="logoAppearanceHint" class="field-hint">单色标可指定效果颜色；彩标保留图片原色。</p>
               <div class="field-grid two-columns appearance-fields">
                 <label class="field" for="logoRotation"><span class="field-label">旋转 <span>°</span></span><input id="logoRotation" type="number" min="-180" max="180" step="1" value="0"></label>
                 <label class="field" for="logoColor"><span class="field-label">效果颜色</span><input id="logoColor" type="color" value="#77787c"></label>
@@ -156,7 +158,7 @@
               <button id="downloadProof" class="btn btn-secondary full-width" type="button" disabled>下载 PNG 效果图</button>
               <button id="openConfirm" class="btn btn-primary full-width" type="button" disabled><svg class="icon"><use href="#i-check"/></svg>记录客户确认</button>
               <div class="production-downloads"><button id="downloadPlt" class="btn btn-dark" type="button" disabled>下载 PLT</button><button id="downloadSvg" class="btn btn-secondary" type="button" disabled>下载 SVG</button></div>
-              <p class="field-hint confirmation-hint">确认记录用于记录已取得的客户确认。修改内容后，需要核对新的版本。</p>
+              <p class="field-hint confirmation-hint">PNG 保留彩标原色；PLT / SVG 为单色轮廓。修改内容后，需要核对新的确认版本。</p>
             </section>
           </aside>
         </div>
@@ -187,6 +189,6 @@
     <div class="dialog-actions"><button id="confirmCancel" class="btn btn-secondary" type="button">取消</button><button id="confirmSubmit" class="btn btn-primary" type="button">保存确认记录</button></div>
   </dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=d1d410f55ee1"></script>
+  <script type="module" src="./app.js?v=74f556e8e7bd"></script>
 </body>
 </html>

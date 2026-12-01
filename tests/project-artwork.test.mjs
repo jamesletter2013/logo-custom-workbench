@@ -21,7 +21,8 @@ test('legacy migration retains exact artwork data, confirmation, and photo snaps
   assert.equal(project.schema, 'logo-workbench/2');
   assert.equal(project.objects.length, 1);
   assert.equal(project.activeObjectId, object.id);
-  for (const field of ARTWORK_FIELDS) assert.deepEqual(object[field], input[field], field);
+  const addedDefaults = { appearanceMode: 'mono', logoColorData: null };
+  for (const field of ARTWORK_FIELDS) assert.deepEqual(object[field], Object.hasOwn(input, field) ? input[field] : addedDefaults[field], field);
   for (const field of ['id', 'orderNo', 'customerName', 'productId', 'productViewId', 'templateSnapshot', 'revision', 'confirmed', 'createdAt', 'updatedAt']) {
     assert.deepEqual(project[field], input[field], field);
   }
@@ -64,12 +65,33 @@ test('JSON and structuredClone serialize canonical objects only and rehydrate lo
 test('old empty projects receive one usable empty placeholder with independent defaults', () => {
   const project = hydrateProject({ schema: 'logo-workbench/1', id: 'blank', revision: 1, confirmed: null });
   assert.equal(project.objects.length, 1); assert.equal(project.logoData, null); assert.equal(project.logoSource, 'image');
+  assert.equal(project.appearanceMode, 'mono'); assert.equal(project.logoColorData, null);
   assert.deepEqual(project.traceOptions, { threshold: 200, invert: false, speckle: 0, maxSize: 2400 });
   assert.deepEqual(project.placement, { widthMm: 40, heightMm: 10, x: 0, y: 0, rotation: 0, color: '#7b7b7b', opacity: .8, lockRatio: true, freePosition: true });
   assert.deepEqual(project.viewPlacements, {});
   const other = createArtwork(); other.placement.x = 5; other.traceOptions.threshold = 1; other.viewPlacements.view1 = { x: 2, y: 3 };
   assert.equal(project.placement.x, 0); assert.equal(project.traceOptions.threshold, 200); assert.deepEqual(project.viewPlacements, {});
   assert.notEqual(project.activeObjectId, other.id);
+});
+
+test('each object retains its frozen original-color asset and appearance mode through JSON and legacy migration', () => {
+  const colored = createArtwork({ id: 'color-logo', logoData: 'data:image/png;base64,AA==', logoColorData: 'data:image/png;base64,AQ==', appearanceMode: 'color' });
+  const mono = createArtwork({ id: 'mono-logo', logoData: 'data:image/png;base64,Ag==' });
+  const project = hydrateProject({ schema: 'logo-workbench/2', objects: [colored, mono], activeObjectId: colored.id });
+  assert.equal(project.appearanceMode, 'color'); assert.equal(project.logoColorData, colored.logoColorData);
+  project.activeObjectId = mono.id;
+  assert.equal(project.appearanceMode, 'mono'); assert.equal(project.logoColorData, null);
+  project.logoColorData = 'data:image/png;base64,Aw==';
+  assert.equal(project.objects[0].logoColorData, colored.logoColorData);
+  const packet = JSON.parse(JSON.stringify(project)), restored = hydrateProject(packet);
+  assert.equal(Object.hasOwn(packet, 'appearanceMode'), false);
+  assert.equal(Object.hasOwn(packet, 'logoColorData'), false);
+  assert.deepEqual(structuredClone(restored), structuredClone(project));
+  assert.equal(restored.objects[0].appearanceMode, 'color');
+  const legacyColor = hydrateProject({ ...legacy(), logoSource: 'image', textLogo: null, appearanceMode: 'color', logoColorData: colored.logoColorData });
+  assert.equal(legacyColor.appearanceMode, 'color'); assert.equal(legacyColor.logoColorData, colored.logoColorData);
+  const oldCanonical = hydrateProject({ schema: 'logo-workbench/2', objects: [{ id: 'old', logoData: mono.logoData }], activeObjectId: 'old' });
+  assert.equal(oldCanonical.appearanceMode, 'mono'); assert.equal(oldCanonical.logoColorData, null);
 });
 
 test('supplied nested placement is preserved exactly instead of silently merging defaults', () => {

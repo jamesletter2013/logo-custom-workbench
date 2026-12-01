@@ -12,7 +12,8 @@
  * pixel coordinates, so their recipe survives crop and threshold changes.
  * blankBase starts from a transparent mask for manual tracing over the photo.
  *
- * Modes: light/dark compare Rec.709 luminance to threshold (default 160).
+ * Modes: alpha retains every pixel meeting alphaThreshold, including white ink.
+ * light/dark compare Rec.709 luminance to threshold (default 160).
  * auto chooses the opposite polarity to the visible crop-edge background.
  * On opaque images, multiple inset rings can identify a neutral background
  * inside a narrow decorative frame. This changes polarity, never the crop.
@@ -38,7 +39,7 @@ export class CutoutError extends Error {
   }
 }
 
-const MODES = new Set(['auto', 'light', 'dark', 'color', 'background', 'hue']);
+const MODES = new Set(['auto', 'light', 'dark', 'color', 'background', 'hue', 'alpha']);
 const MAX_PIXELS = 40_000_000;
 const MAX_MANUAL_STROKES = 10_000;
 const MAX_STROKE_POINTS = 10_000;
@@ -334,6 +335,39 @@ export function suggestLogoToneThreshold(imageData, options = {}) {
 }
 
 /**
+ * Freeze original RGB through an already finalized mask. Mask alpha is the
+ * sole coverage source: multiplying source alpha again would erase explicit
+ * hand-painted additions. Transparent-source additions and a blank tracing
+ * base use paintColor (black by default). Inputs are never modified.
+ * @param {{width:number,height:number,data:ArrayLike<number>}} sourcePixels
+ * @param {{width:number,height:number,data:ArrayLike<number>}} maskPixels
+ * @param {{crop?:{x:number,y:number,width:number,height:number},paintColor?:number[],blankBase?:boolean}} options
+ * @returns {{width:number,height:number,data:Uint8ClampedArray}}
+ */
+export function colorizeLogoMask(sourcePixels, maskPixels, options = {}) {
+  validateImage(sourcePixels); validateImage(maskPixels);
+  if (!options || typeof options !== 'object' || Array.isArray(options)) fail('彩标参数必须是一个对象', 'INVALID_OPTIONS');
+  const paintColor = options.paintColor === undefined ? [0, 0, 0] : validateColor(options.paintColor);
+  const blankBase = options.blankBase === undefined ? false : options.blankBase;
+  if (typeof blankBase !== 'boolean') fail('空白底稿选项必须是布尔值', 'INVALID_OPTIONS');
+  const crop = normalizeRect(options.crop === undefined ? { x: 0, y: 0, width: sourcePixels.width, height: sourcePixels.height } : options.crop,
+    sourcePixels.width, sourcePixels.height, '彩标裁切区域');
+  if (crop.width !== maskPixels.width || crop.height !== maskPixels.height) fail('彩标裁切范围必须与最终蒙版尺寸一致', 'MASK_SIZE_MISMATCH');
+  const output = new Uint8ClampedArray(maskPixels.width * maskPixels.height * 4);
+  for (let y = 0; y < maskPixels.height; y++) for (let x = 0; x < maskPixels.width; x++) {
+    const at = (y * maskPixels.width + x) * 4, alpha = maskPixels.data[at + 3];
+    if (!alpha) continue;
+    const sourceAt = ((crop.top + y) * sourcePixels.width + crop.left + x) * 4;
+    const painted = blankBase || !sourcePixels.data[sourceAt + 3];
+    output[at] = painted ? paintColor[0] : sourcePixels.data[sourceAt];
+    output[at + 1] = painted ? paintColor[1] : sourcePixels.data[sourceAt + 1];
+    output[at + 2] = painted ? paintColor[2] : sourcePixels.data[sourceAt + 2];
+    output[at + 3] = alpha;
+  }
+  return { width: maskPixels.width, height: maskPixels.height, data: output };
+}
+
+/**
  * @param {{width:number,height:number,data:ArrayLike<number>}} imageData
  * @param {{crop?:{x:number,y:number,width:number,height:number},mode?:string,
  * threshold?:number,color?:number[],tolerance?:number,alphaThreshold?:number,
@@ -349,7 +383,7 @@ export function extractLogoPixels(imageData, options = {}) {
     fail('抠图参数必须是一个对象', 'INVALID_OPTIONS');
   }
   const requestedMode = options.mode === undefined ? 'auto' : options.mode;
-  if (!MODES.has(requestedMode)) fail('请选择自动、亮字、暗字、取色、同色系或去背景模式', 'INVALID_MODE');
+  if (!MODES.has(requestedMode)) fail('请选择自动、透明图案、亮字、暗字、取色、同色系或去背景模式', 'INVALID_MODE');
   const blankBase = options.blankBase === undefined ? false : options.blankBase;
   if (typeof blankBase !== 'boolean') fail('空白底稿选项必须是布尔值', 'INVALID_OPTIONS');
   const manualStrokes = validateStrokes(options.manualStrokes);
@@ -359,6 +393,7 @@ export function extractLogoPixels(imageData, options = {}) {
   const hueTolerance = validateRange(options.hueTolerance, 65, 1, 180, '色相容差');
   const saturationThreshold = validateRange(options.saturationThreshold, .12, 0, 1, '最低饱和度');
   const maxLuminance = validateRange(options.maxLuminance, 255, 0, 255, '浅色纹路分界');
+  if (options.paintColor !== undefined) validateColor(options.paintColor);
   let referenceColor = options.color === undefined ? null : validateColor(options.color);
   if (!blankBase && requestedMode === 'color' && !referenceColor) fail('请先选择要保留的图案颜色', 'INVALID_COLOR');
   let referenceHue;
@@ -408,7 +443,8 @@ export function extractLogoPixels(imageData, options = {}) {
     if ((erased && erased[p]) || imageData.data[i + 3] < alphaThreshold) continue;
     const r = imageData.data[i], g = imageData.data[i + 1], b = imageData.data[i + 2];
     let foreground;
-    if (mode === 'light') foreground = luminance(r, g, b) >= threshold;
+    if (mode === 'alpha') foreground = true;
+    else if (mode === 'light') foreground = luminance(r, g, b) >= threshold;
     else if (mode === 'dark') foreground = luminance(r, g, b) <= threshold;
     else if (mode === 'hue') {
       const color = hsv(r, g, b);

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
 const code = await readFile(new URL('../web/cutout-core.js', import.meta.url), 'utf8');
-const { extractLogoPixels, suggestLogoColor, suggestLogoToneThreshold, CutoutError } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const { extractLogoPixels, suggestLogoColor, suggestLogoToneThreshold, colorizeLogoMask, CutoutError } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 
 const white = [255,255,255,255], black = [0,0,0,255], red = [204,22,34,255];
 function image(width, height, draw, background = white) {
@@ -493,4 +493,62 @@ test('invalid luminance limits and empty hue tone candidates are rejected explic
     const candidate=options.alphaThreshold?image(3,2,()=>[...red.slice(0,3),254]):source;
     assert.throws(()=>suggestLogoToneThreshold(candidate,options),e=>e instanceof CutoutError&&e.code==='NO_HUE_PIXELS');
   }
+});
+
+test('alpha extraction retains red, green, blue and white ink by coverage alone',()=>{
+  const colors=[red,[0,220,0,255],[0,0,220,255],white,[200,200,200,128],[255,255,255,127],[0,0,0,1],[230,30,30,0]];
+  const source=image(colors.length,1,x=>colors[x]),before=source.data.slice();
+  for(const threshold of [0,180,255]){
+    const result=extractLogoPixels(source,{mode:'alpha',threshold,maxLuminance:0,alphaThreshold:128});
+    assert.equal(result.mode,'alpha');assert.equal(result.foregroundCount,5);
+    for(let x=0;x<colors.length;x++)assert.equal(pixel(result,x,0)[3],x<5?255:0);
+    for(let at=0;at<result.data.length;at+=4)assert.deepEqual(Array.from(result.data.slice(at,at+3)),[0,0,0]);
+  }
+  assert.deepEqual(source.data,before);
+});
+
+test('colorizing the final cropped mask preserves source RGB and mask alpha, including holes and transparent-source additions',()=>{
+  const source=image(6,4,(x,y)=>[x*30,y*50,200,x===3&&y===2?0:128]);
+  const settings={mode:'alpha',alphaThreshold:128,crop:{x:1,y:1,width:4,height:2},eraseRects:[{x:2,y:1,width:1,height:1}],manualStrokes:[{mode:'add',radius:.25,points:[[3.5,2.5]]}]};
+  const mask=extractLogoPixels(source,settings),sourceBefore=source.data.slice(),maskBefore=mask.data.slice();
+  const colored=colorizeLogoMask(source,mask,{crop:settings.crop,paintColor:[40,50,60]});
+  assert.deepEqual(pixel(colored,0,0),[30,50,200,255]);
+  assert.deepEqual(pixel(colored,1,0),[0,0,0,0],'erased pixels remain transparent with no hidden original RGB');
+  assert.deepEqual(pixel(colored,2,1),[40,50,60,255],'paint on transparent source must not disappear by multiplying source alpha');
+  assert.deepEqual(pixel(colored,3,1),[120,100,200,255]);
+  for(let at=3;at<mask.data.length;at+=4)assert.equal(colored.data[at],mask.data[at]);
+  const softMask={...mask,data:mask.data.slice()};softMask.data[3]=75;
+  assert.equal(colorizeLogoMask(source,softMask,{crop:settings.crop}).data[3],75,'coverage is copied rather than multiplied by the original 128 alpha');
+  assert.deepEqual(source.data,sourceBefore);assert.deepEqual(mask.data,maskBefore);
+});
+
+test('a blank tracing base uses the explicit paint color even over opaque original pixels',()=>{
+  const source=image(5,5,()=>red),options={mode:'alpha',blankBase:true,manualStrokes:[{mode:'add',radius:1,points:[[2.5,2.5]]}]};
+  const mask=extractLogoPixels(source,options),colored=colorizeLogoMask(source,mask,{blankBase:true,paintColor:[20,40,220]});
+  assert.equal(mask.foregroundCount,5);assert.deepEqual(pixel(colored,2,2),[20,40,220,255]);assert.deepEqual(pixel(colored,0,0),[0,0,0,0]);
+  const transparent=image(1,1,()=>[99,88,77,0]),added=extractLogoPixels(transparent,{mode:'alpha',manualStrokes:[{mode:'add',radius:1,points:[[.5,.5]]}]});
+  assert.deepEqual(pixel(colorizeLogoMask(transparent,added),0,0),[0,0,0,255],'default manual paint is explicit opaque black');
+});
+
+test('colorization uses the same normalized crop coordinates and rejects mismatched masks or invalid colors',()=>{
+  const source=image(4,4,(x,y)=>[x*40,y*50,120,255]),crop={x:.5,y:1.2,width:2,height:1.1};
+  const mask=extractLogoPixels(source,{mode:'alpha',crop}),colored=colorizeLogoMask(source,mask,{crop});
+  assert.deepEqual([colored.width,colored.height],[3,2]);assert.deepEqual(pixel(colored,0,0),[0,50,120,255]);assert.deepEqual(pixel(colored,2,1),[80,100,120,255]);
+  for(const options of [{},{crop:{x:0,y:0,width:2,height:2}},{crop:{x:20,y:20,width:3,height:2}}])assert.throws(()=>colorizeLogoMask(source,mask,options),e=>e instanceof CutoutError&&e.code==='MASK_SIZE_MISMATCH');
+  for(const paintColor of [null,[],[1,2],[1,2,256],[NaN,2,3]]){
+    assert.throws(()=>colorizeLogoMask(source,mask,{crop,paintColor}),e=>e instanceof CutoutError&&e.code==='INVALID_COLOR');
+    assert.throws(()=>extractLogoPixels(image(0,0),{paintColor}),e=>e instanceof CutoutError&&e.code==='INVALID_COLOR','empty-image recipe validation must reject malformed persisted paint colors');
+  }
+  for(const options of [null,[],12,{blankBase:1}])assert.throws(()=>colorizeLogoMask(source,mask,options),e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
+  assert.throws(()=>colorizeLogoMask(null,mask),e=>e instanceof CutoutError&&e.code==='INVALID_IMAGE');
+  assert.throws(()=>colorizeLogoMask(source,{...mask,data:[]}),e=>e instanceof CutoutError&&e.code==='INVALID_IMAGE');
+  assert.equal(colorizeLogoMask(image(0,0),image(0,0)).data.length,0);
+});
+
+test('white-background cutout keeps multiple unrelated colors in the same frozen bitmap',()=>{
+  const colors=[red,[0,200,40,255],[30,50,230,255],white,[245,245,245,255],[0,0,0,0]],source=image(colors.length,1,x=>colors[x]);
+  const mask=extractLogoPixels(source,{mode:'background',color:[255,255,255],tolerance:40}),colored=colorizeLogoMask(source,mask);
+  assert.equal(mask.foregroundCount,3);
+  for(let x=0;x<3;x++)assert.deepEqual(pixel(colored,x,0),colors[x]);
+  for(let x=3;x<colors.length;x++)assert.deepEqual(pixel(colored,x,0),[0,0,0,0]);
 });
