@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "4fdca60621eb6a7981db723ed70523176fcc843c2d96d397c9c683ea5902575c",
+  "sourceSha256": "577e5977e4bf04bd066dd25093afe94b9687b59333214021469289512338ab41",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "137238ef0f6672bc435864fcefa1ddd1b34a113042c7bc364504c28f7f65947e",
-      "bytes": 70466,
+      "sha256": "9b6ecde1a4070dff05b6269a4ddf441465b0128a22a23f91c54e18fc462d2b50",
+      "bytes": 71459,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 21172
+      "compressedBytes": 21401
     },
     {
       "logicalPath": "arc-core.js",
@@ -1496,10 +1496,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "d6fe4f9e99f871027e3bedb72b45417b63e2323a6550f7701f1cefbed8775af5",
-      "bytes": 20040,
+      "sha256": "1050e82fa80e48b49da20f6003bc360e5aa566b9e2841bd1dce88984138a07cf",
+      "bytes": 20313,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 5996
+      "compressedBytes": 6063
     },
     {
       "logicalPath": "logo-editor.css",
