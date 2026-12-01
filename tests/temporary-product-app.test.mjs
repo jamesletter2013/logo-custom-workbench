@@ -5,16 +5,19 @@ import vm from 'node:vm';
 import {createArtwork,hydrateProject} from '../web/project-artwork.js';
 import {composeArtwork} from '../web/artwork-core.js';
 import {toHPGL,toSVG} from '../web/trace-core.js';
+import {buildHandoffSummary,prepareConfirmationDraft,recordPreparedConfirmation} from '../web/order-core.js';
 
 const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
+const orderToolsSource=(await readFile(new URL('../web/order-tools.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replace('export function createOrderTools','function createOrderTools');
 function appFunction(name){
   const start=new RegExp(`^(?:async )?function ${name}\\(`,'m').exec(source);assert.ok(start,`missing actual app function ${name}`);
   const tail=source.slice(start.index),next=/\n(?:(?:async )?function |canvas\.addEventListener\()/g;next.lastIndex=1;
   const end=next.exec(tail);return tail.slice(0,end?end.index:tail.length);
 }
 const functions=['availableProducts','useTemporaryProduct','catalogSearchText','renderProductGrid','productView','setProductLabels','selectProduct','productionIssue',
-  'syncStatus','proofBlob','confirmationValid','openConfirmation','submitConfirmation','exportPlt','exportProject','validateTemplate','saveTemplate'];
+  'syncStatus','wrapProofText','proofBlob','confirmationValid','recordCustomerConfirmation','makeHandoffPacket','exportPlt','exportProject','validateTemplate','saveTemplate'];
 const svgHandler=source.split('\n').find(line=>line.trim().startsWith("$('downloadSvg').onclick="));assert.ok(svgHandler);
+const orderToolsInit=source.split('\n').find(line=>line.trim().startsWith('orderTools=createOrderTools('));assert.ok(orderToolsInit);
 const script=functions.map(appFunction).join('\n')+'\n'+svgHandler;
 const uri=(name,mime='image/png')=>'data:'+mime+';base64,'+Buffer.from(name).toString('base64');
 const trace={rings:[[[0,0],[4,0],[4,2],[0,2],[0,0]]],bounds:{minX:0,minY:0,maxX:4,maxY:2,width:4,height:2}};
@@ -22,7 +25,7 @@ const trace={rings:[[[0,0],[4,0],[4,2],[0,2],[0,0]]],bounds:{minX:0,minY:0,maxX:
 function fixture(){
   const elements=new Map(),units=Array.from({length:4},()=>({textContent:'mm'})),calls=[],writes=[],downloads=[],mimeCalls=[],texts=[],images=new Map(),imageGates=new Map();let sequence=0,dbFailure=null;
   const element=(id='')=>({id,value:'',checked:false,disabled:false,hidden:false,textContent:'',innerHTML:'',dataset:{},children:[],open:false,
-    classList:{toggle(){}},setAttribute(name,value){this[name]=value;},replaceChildren(...items){this.children=items;},showModal(){this.open=true;},close(){this.open=false;}});
+    classList:{toggle(){},add(){},remove(){}},addEventListener(){},closest:()=> $('orderPanel'),setAttribute(name,value){this[name]=value;},replaceChildren(...items){this.children=items;},showModal(){this.open=true;},close(){this.open=false;}});
   const $=id=>{if(!elements.has(id))elements.set(id,element(id));return elements.get(id);};
   const image=(data,name='product')=>({name,src:data,naturalWidth:600,naturalHeight:400,alpha:[0,128,255]});
   const formal={id:'catalog-formal',name:'正式产品',sku:'FORMAL-001',category:'碗',image:uri('formal','image/jpeg'),catalogVersion:'current',calibrated:true,area:{x:.15,y:.15,width:.7,height:.7,rotationDeg:0},maxWidthMm:120,maxHeightMm:80,defaultWidthMm:30};
@@ -30,7 +33,7 @@ function fixture(){
   const project=hydrateProject({schema:'logo-workbench/2',id:'order-1',orderNo:'ORDER-1',customerName:'客户',productId:formal.id,templateSnapshot:structuredClone(formal),objects:[logo],activeObjectId:logo.id,revision:4,confirmed:{revision:4,person:'原经办人'}});
   images.set(formal.image,image(formal.image,'formal'));
   const makeCanvas=()=>{
-    const ctx={drawImage(source){this.image=source;},fillRect(){},fillText(text){texts.push(text);},save(){},restore(){},translate(){},scale(){}};
+    const ctx={drawImage(source){this.image=source;},fillRect(){},fillText(text){texts.push(text);},measureText:text=>({width:String(text).length*18}),save(){},restore(){},translate(){},scale(){}};
     return {width:0,height:0,getContext:()=>ctx,
       toDataURL(mime){mimeCalls.push({mime,image:ctx.image});return uri(JSON.stringify({alpha:ctx.image?.alpha||[],name:ctx.image?.name}),mime);},
       toBlob(callback,mime){callback(new Blob(['proof'],{type:mime}));},
@@ -40,8 +43,10 @@ function fixture(){
     loading:false,logoPending:false,tracePending:false,productViewPending:false,productGeneration:0,zoom:2,viewCenter:{x:10,y:20},viewPan:{},trace,objectSelected:true,objectTransformMode:'scale',
     clone:structuredClone,structuredClone,uid:()=> 'fixture-'+(++sequence),now:()=> '2026-12-01T03:00:00Z',number:(value,fallback=0)=>Number.isFinite(Number(value))?Number(value):fallback,round:(n,d=2)=>Math.round(n*10**d)/10**d,
     readableDate:()=> '时间',escape:value=>String(value??''),$,
-    document:{createElement:tag=>tag==='canvas'?makeCanvas():element(),querySelectorAll:selector=>selector==='[data-placement-unit]'?units:[]},
-    artworkColorImages:new Map(),arcTool:{sync(){}},surfaceTool:{active:false,dragging:false,sync(){},deactivate(){}},
+    document:{getElementById:$,createElement:tag=>tag==='canvas'?makeCanvas():element(),querySelectorAll:selector=>selector==='[data-placement-unit]'?units:[]},
+    artworkColorImages:new Map(),arcTool:{sync(){}},surfaceTool:{active:false,dragging:false,sync(){},deactivate(){}},orderTools:null,
+    buildHandoffSummary,prepareConfirmationDraft,recordPreparedConfirmation,
+    createOrderTools:config=>config,imageDataUrl:async()=>'',applyRecognizedOrder(){},blobDataURL:async()=>uri('proof'),
     artworkEntries:()=>context.project.objects.filter(object=>object.logoData).map(object=>({object,trace})),
     productionArtwork:()=>composeArtwork(context.project.objects.filter(object=>object.logoData).map(object=>({trace,placement:object.placement}))),
     placementIssue:()=>'',canRemoveArtwork:()=>true,
@@ -113,18 +118,40 @@ test('uncalibrated temporary products allow PNG proof without fictitious millime
   assert.equal(f.$('downloadProof').disabled,false);for(const id of ['downloadPlt','downloadSvg','openConfirm'])assert.equal(f.$(id).disabled,true,id);
   const blob=await c.proofBlob();assert.equal(blob.type,'image/png');assert.ok(f.calls.includes('draw-artwork'));
   assert.ok(f.texts.some(text=>text.includes('临时产品未标定')));assert.equal(f.texts.some(text=>/\bmm\b/.test(text)),false,'relative preview parameters must not appear as real millimetres');
-  c.openConfirmation();assert.equal(f.$('confirmDialog').open,false);const confirmation=structuredClone(c.project.confirmed);
-  await c.submitConfirmation();assert.deepEqual(structuredClone(c.project.confirmed),confirmation);
+  const confirmation=structuredClone(c.project.confirmed);
+  await c.recordCustomerConfirmation();assert.deepEqual(structuredClone(c.project.confirmed),confirmation);
+  await assert.rejects(c.makeHandoffPacket(),/未标定/,'handoff containing PLT must be blocked even with a legacy matching confirmation');
+  vm.runInContext(orderToolsInit,c);assert.match(c.orderTools.getState().issue,/未标定/,'the actual handoff controller must disable its copy action');
   c.exportPlt();f.$('downloadSvg').onclick();assert.equal(f.downloads.length,0);assert.ok(f.calls.some(call=>Array.isArray(call)&&call[0]==='toast'&&call[1].includes('未标定')));
 });
 
 test('formal products retain confirmation and production exports, and preview labels use real units',async()=>{
   const f=fixture(),c=f.context;assert.equal(c.productionIssue(),'');c.syncStatus();
-  assert.equal(f.$('openConfirm').disabled,false);assert.equal(f.$('downloadPlt').disabled,false);assert.equal(f.$('downloadSvg').disabled,false);
-  c.openConfirmation();assert.equal(f.$('confirmDialog').open,true);assert.match(f.$('confirmSummary').textContent,/mm/);
+  assert.equal(f.$('openConfirm').disabled,true,'a recorded version need not be recorded twice');assert.equal(f.$('downloadPlt').disabled,false);assert.equal(f.$('downloadSvg').disabled,false);
+  c.project.confirmed=null;c.project.note='最新备注';c.project.orderDetails='数量：6件';c.syncStatus();assert.equal(f.$('openConfirm').disabled,false);
+  await c.recordCustomerConfirmation();assert.equal(c.project.confirmed.revision,c.project.revision);assert.equal(c.project.confirmed.source,'operator-click');assert.equal(c.project.confirmed.sizeReviewed,false);
+  assert.match(c.project.confirmed.note,/最新备注/);assert.match(c.project.confirmed.note,/数量：6件/);assert.equal(f.$('openConfirm').disabled,true);
+  const packet=await c.makeHandoffPacket();assert.match(packet.summary,/最新备注/);assert.match(packet.summary,/数量：6件/);assert.match(packet.plt,/IN;/);assert.match(packet.proof,/^data:image\/png/);
   c.exportPlt();f.$('downloadSvg').onclick();assert.equal(f.downloads.length,2);assert.match(f.downloads[0].mime,/hpgl/);assert.equal(f.downloads[1].mime,'image/svg+xml');
   c.selectedProduct.calibrated=false;assert.equal(c.productionIssue(),'','new temporary restriction must not silently change the prior formal-template workflow');
   c.setProductLabels(c.selectedProduct);assert.ok(f.units.every(unit=>unit.textContent==='mm'));assert.equal(f.$('calibrateTemporaryProduct').hidden,true);
+});
+
+test('the actual handoff controller disables copying uncalibrated production and rejects direct clicks before connecting',async()=>{
+  const f=fixture(),c=f.context;c.selectedProduct=f.temporary();let connected=0,copied=0;
+  c.connectOrderHelper=async()=>{connected++;};c.copyOrderFiles=async()=>{copied++;return {fileCount:3};};
+  vm.runInContext(orderToolsSource,c);vm.runInContext(orderToolsInit,c);
+  assert.equal(f.$('copyHandoff').disabled,true);await f.$('copyHandoff').onclick();
+  assert.equal(connected,0);assert.equal(copied,0);assert.ok(f.calls.some(call=>Array.isArray(call)&&call[0]==='error'&&call[1].includes('未标定')));
+  c.selectedProduct=structuredClone(f.formal);c.orderTools.sync();assert.equal(f.$('copyHandoff').disabled,false);
+  await f.$('copyHandoff').onclick();assert.equal(connected,1);assert.equal(copied,1);assert.match(f.$('handoffState').textContent,/已复制/);
+});
+
+test('recording confirmation during order recognition, placement errors, or invalid production leaves the design unconfirmed',async()=>{
+  for(const setup of [c=>{c.orderTools={recognizing:true};},c=>{c.placementIssue=()=> '产品图片尚未就绪';},c=>{c.productionArtwork=()=>{throw new Error('无效轮廓');};}]){
+    const f=fixture(),c=f.context;c.project.confirmed=null;const before=structuredClone(c.project);setup(c);await c.recordCustomerConfirmation();
+    assert.deepEqual(structuredClone(c.project),before);assert.equal(f.calls.some(call=>Array.isArray(call)&&call[0]==='save-project'),false);
+  }
 });
 
 test('temporary labels disclose relative units and expose calibration; product export preserves PNG transparency metadata',async()=>{

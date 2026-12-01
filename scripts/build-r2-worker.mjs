@@ -60,7 +60,8 @@ async function main() {
     const contentType = contentTypes[extension] || 'application/octet-stream';
     const font = ['.woff', '.woff2'].includes(extension);
     const productFullImage = logicalPath.startsWith('assets/products/') && imageExtensions.has(extension) && !thumbnails.has(logicalPath) && !/-thumb\./i.test(logicalPath) && logicalPath !== starterImage;
-    const inline = !font && !productFullImage && (textExtensions.has(extension) || data.length <= SMALL_BINARY || thumbnails.has(logicalPath) || logicalPath === starterImage);
+    const helperDownload = logicalPath === 'downloads/order-helper-macos.zip' && data.length <= 15 * 1024 * 1024;
+    const inline = !font && !productFullImage && (textExtensions.has(extension) || data.length <= SMALL_BINARY || thumbnails.has(logicalPath) || logicalPath === starterImage || helperDownload);
     treeHash.update(logicalPath); treeHash.update('\0'); treeHash.update(digest); treeHash.update('\n');
     const descriptor = { logicalPath, source: logicalPath, sha256: digest, bytes: data.length, contentType };
     if (inline) {

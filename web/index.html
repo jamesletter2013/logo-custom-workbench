@@ -13,8 +13,9 @@
   <link rel="stylesheet" href="./text-editor.css?v=b2cd11af4ec9">
   <link rel="stylesheet" href="./artwork-editor.css?v=6e5cd30ceb6d">
   <link rel="stylesheet" href="./arc-editor.css?v=2a70f5c752c9">
-  <link rel="stylesheet" href="./workspace-layout.css?v=f6e4aa480187">
   <link rel="stylesheet" href="./preview-controls.css?v=a9aa4f8f3059">
+  <link rel="stylesheet" href="./order-handoff.css?v=d7abdfc8d4d4">
+  <link rel="stylesheet" href="./workspace-layout.css?v=1580c24b864a">
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -79,6 +80,11 @@
             <section class="panel logo-panel" aria-labelledby="logo-heading">
               <div class="panel-heading"><div><span class="section-kicker">素材</span><h2 id="logo-heading">文字与 LOGO</h2></div><button id="clearLogo" class="text-button subtle" type="button" disabled title="删除选中文字或图案（Delete / Backspace）">删除选中</button></div>
               <div class="logo-source-switch" role="group" aria-label="添加文字或图案"><button id="addImageLogo" class="logo-source-button" type="button">加图案</button><button id="addTextLogo" class="logo-source-button" type="button">加文字</button></div>
+              <div class="logo-appearance-controls" role="group" aria-label="标识效果与颜色">
+                <label class="field logo-appearance-field" for="logoAppearance"><span class="field-label">标识效果</span><select id="logoAppearance"><option value="mono">单色标</option><option value="color">彩标（保留原色）</option></select></label>
+                <label class="field logo-color-field" for="logoColor"><span class="field-label">效果颜色</span><input id="logoColor" type="color" value="#77787c"></label>
+              </div>
+              <p id="logoAppearanceHint" class="field-hint">单色标可指定效果颜色；彩标保留图片原色。</p>
               <label id="logoDropZone" role="button" class="logo-drop-zone" for="logoInput" tabindex="0" aria-label="选中图案预览，点击编辑，拖入或粘贴添加图案">
                 <input id="logoInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
                 <img id="logoPreview" class="logo-preview" alt="当前选中的文字或图案预览" hidden>
@@ -123,11 +129,10 @@
               <p class="stage-help" title="点选文字或图案可拖动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。">点选文字或图案可拖动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。</p>
               <div class="canvas-toolbar"><p id="stageCaption">拖动 LOGO 调整位置，使用参数设置实际尺寸。</p><div class="preview-view-tools" role="group" aria-label="放大产品与图案"><button id="zoomProduct" class="preview-view-button" type="button" disabled>放大产品</button><button id="zoomLogo" class="preview-view-button" type="button" disabled title="取消选中或移出视野后也可找回图案">定位 LOGO</button><button id="expandPreview" class="preview-view-button" type="button" aria-expanded="false" aria-controls="previewPanel">大图查看</button><div class="zoom-controls" aria-label="画布缩放"><button id="zoomOut" class="icon-button" type="button" aria-label="缩小预览">−</button><output id="previewZoom" aria-label="预览缩放比例">100%</output><button id="zoomIn" class="icon-button" type="button" aria-label="放大预览">+</button><button id="resetPlacement" class="preview-view-button" type="button" title="恢复产品全图；不改变LOGO尺寸与位置">适合窗口</button></div></div></div>
             </div>
-            <div class="workflow-note"><svg class="icon"><use href="#i-check"/></svg><p>效果图用于核对外观。生产轮廓保留 LOGO 原稿，并按实际毫米尺寸输出。</p></div>
           </section>
 
           <aside class="settings-column">
-            <section class="panel placement-panel" aria-labelledby="placement-heading">
+            <section class="panel placement-panel" aria-labelledby="placement-heading" hidden inert aria-hidden="true">
               <div class="panel-heading"><div><span class="section-kicker">排版</span><h2 id="placement-heading">尺寸与位置</h2></div></div>
               <div class="field-grid two-columns">
                 <label class="field" for="logoWidth"><span class="field-label">宽度 <span data-placement-unit>mm</span></span><input id="logoWidth" type="number" min="0.1" step="0.1" value="50" inputmode="decimal"></label>
@@ -140,11 +145,8 @@
                 <label class="field" for="posY"><span class="field-label">垂直 Y <span data-placement-unit>mm</span></span><input id="posY" type="number" step="0.1" value="0" inputmode="decimal"></label>
               </div>
               <div class="placement-quick-actions"><button id="centerLogo" class="btn btn-secondary" type="button">图中居中</button><button id="fitLogo" class="btn btn-secondary" type="button">重置大小</button></div>
-              <label class="field" for="logoAppearance"><span class="field-label">标识效果</span><select id="logoAppearance"><option value="mono">单色标</option><option value="color">彩标（保留原色）</option></select></label>
-              <p id="logoAppearanceHint" class="field-hint">单色标可指定效果颜色；彩标保留图片原色。</p>
               <div class="field-grid two-columns appearance-fields">
                 <label class="field" for="logoRotation"><span class="field-label">旋转 <span>°</span></span><input id="logoRotation" type="number" min="-180" max="180" step="1" value="0"></label>
-                <label class="field" for="logoColor"><span class="field-label">效果颜色</span><input id="logoColor" type="color" value="#77787c"></label>
               </div>
               <label class="field range-field opacity-field" for="logoOpacity"><span class="field-label">效果深浅</span><input id="logoOpacity" type="range" min="10" max="100" value="85"></label>
               <details id="surfaceSettings" class="surface-settings"><summary>手动碗内贴合</summary><label class="checkbox-label" for="surfaceEnabled"><input id="surfaceEnabled" type="checkbox"><span>模拟贴合碗内凹面</span></label><label class="field range-field" for="surfaceCurve"><span class="field-label">弯曲方向与弧度 <output id="surfaceCurveValue">0%</output></span><input id="surfaceCurve" type="range" min="-55" max="55" value="0"></label><label class="field range-field" for="surfaceCompression"><span class="field-label">内壁透视压缩 <output id="surfaceCompressionValue">100%</output></span><input id="surfaceCompression" type="range" min="45" max="100" value="100"></label><label class="field range-field" for="surfacePerspective"><span class="field-label">上窄下宽 <output id="surfacePerspectiveValue">0%</output></span><input id="surfacePerspective" type="range" min="-25" max="25" value="0"></label><p>点击「碗内贴合」进入手动工具，再拖动弯曲、压缩、透视控制点；拖图案主体移动位置。进入工具不自动变形。PNG包含贴合预览，PLT / SVG保留平面生产轮廓。</p></details>
@@ -152,16 +154,26 @@
 
             <section class="panel order-panel" aria-labelledby="order-heading">
               <div class="panel-heading"><div><span class="section-kicker">交接</span><h2 id="order-heading">客户与订单</h2></div></div>
-              <label class="field" for="customerName"><span class="field-label">客户名称</span><input id="customerName" type="text" placeholder="填写客户或店名" autocomplete="off"></label>
-              <label class="field" for="orderNo"><span class="field-label">订单编号</span><input id="orderNo" type="text" placeholder="用于区分本次定制" autocomplete="off"></label>
-              <label class="field" for="orderNote"><span class="field-label">订单备注</span><textarea id="orderNote" rows="2" placeholder="规格、工艺或客户要求"></textarea></label>
+              <div class="order-capture">
+                <button id="orderPasteZone" class="order-paste-zone" type="button"><strong>粘贴订单截图或复制文本</strong><span>千牛 / 抖店 / 拼多多 · 含备注</span></button>
+                <div class="order-capture-actions"><button id="chooseOrderScreenshot" class="text-button" type="button">选择截图</button><button id="connectOrderHelper" class="text-button" type="button">连接本机助手</button><input id="orderScreenshotInput" type="file" accept="image/png,image/jpeg,image/webp" aria-label="选择订单截图" hidden></div>
+                <p id="orderCaptureStatus" class="order-capture-status" role="status" aria-live="polite">点上方后按 Ctrl+V / ⌘V，截图在本机识别。</p>
+                <div id="orderHelperLinks" class="order-helper-links"><a href="logo-studio-helper://open">打开助手</a><a href="./downloads/order-helper-macos.zip" download>下载 macOS 助手</a></div>
+              </div>
+              <label class="field" for="customerName"><span class="field-label">客户名称</span><input id="customerName" maxlength="100" type="text" placeholder="填写客户或店名" autocomplete="off"></label>
+              <label class="field" for="orderNo"><span class="field-label">订单编号</span><input id="orderNo" maxlength="100" type="text" placeholder="用于区分本次定制" autocomplete="off"></label>
+              <label class="field" for="orderNote"><span class="field-label">订单备注</span><textarea id="orderNote" maxlength="2000" rows="2" placeholder="规格、工艺或客户要求"></textarea></label>
+              <label class="order-extra-details" for="orderDetails"><span>收货 / 商品信息</span><textarea id="orderDetails" maxlength="4000" placeholder="截图识别后自动填写，支持手动修改"></textarea></label>
             </section>
 
             <section class="panel output-panel" aria-labelledby="output-heading">
               <div class="panel-heading"><div><span class="section-kicker">输出</span><h2 id="output-heading">确认与下载</h2></div></div>
-              <button id="downloadProof" class="btn btn-secondary full-width" type="button" disabled>下载 PNG 效果图</button>
-              <button id="openConfirm" class="btn btn-primary full-width" type="button" disabled><svg class="icon"><use href="#i-check"/></svg>记录客户确认</button>
+              <div class="proof-confirm-actions"><button id="downloadProof" class="btn btn-secondary full-width" type="button" disabled>下载 PNG 效果图</button>
+              <button id="openConfirm" class="btn btn-primary full-width" type="button" disabled><svg class="icon"><use href="#i-check"/></svg>记录客户确认</button></div>
               <div class="production-downloads"><button id="downloadPlt" class="btn btn-dark" type="button" disabled>下载 PLT</button><button id="downloadSvg" class="btn btn-secondary" type="button" disabled>下载 SVG</button></div>
+              <button id="copyHandoff" class="btn btn-primary full-width copy-handoff" type="button" disabled>一键复制信息＋效果图＋PLT</button>
+              <p id="handoffState" class="handoff-state" role="status" aria-live="polite">确认资料自动准备，客户确认后点“记录客户确认”即可。</p>
+
               <p class="field-hint confirmation-hint">PNG 保留彩标原色；PLT / SVG 为单色轮廓。修改内容后，需要核对新的确认版本。</p>
             </section>
           </aside>
@@ -186,13 +198,7 @@
     </main>
   </div>
 
-  <dialog id="confirmDialog" class="confirmation-dialog" aria-labelledby="confirm-title">
-    <div class="dialog-heading"><span class="dialog-mark"><svg class="icon"><use href="#i-check"/></svg></span><p class="section-kicker">确认记录</p><h2 id="confirm-title">保存当前版本的客户确认</h2><p>请在已取得客户确认后填写。本记录关联当前的 LOGO、产品、尺寸与位置。</p></div>
-    <div id="confirmSummary" class="confirm-summary">当前版本的项目摘要</div>
-    <div class="dialog-fields"><label class="field" for="confirmPerson"><span class="field-label">确认对象或联系人</span><input id="confirmPerson" type="text" placeholder="例如：客户姓名或店铺负责人" autocomplete="off"></label><label class="field" for="confirmNote"><span class="field-label">确认说明</span><textarea id="confirmNote" rows="3" placeholder="记录确认渠道、时间或客户原话"></textarea></label><label class="checkbox-label confirm-agreement" for="confirmSize"><input id="confirmSize" type="checkbox" required><span>已核对实际 Logo 尺寸。</span></label><label class="checkbox-label confirm-agreement" for="confirmAgree"><input id="confirmAgree" type="checkbox" required><span>我已取得客户对当前版本效果、尺寸和位置的确认。</span></label></div>
-    <div class="dialog-actions"><button id="confirmCancel" class="btn btn-secondary" type="button">取消</button><button id="confirmSubmit" class="btn btn-primary" type="button">保存确认记录</button></div>
-  </dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=e0775d5da100"></script>
+  <script type="module" src="./app.js?v=7b5dca2b3f1e"></script>
 </body>
 </html>

@@ -21,7 +21,7 @@ function appFunction(name) {
 }
 const names = ['saveProject', 'scheduleSave', 'edited', 'sourceTracedArtwork', 'tracedArtwork', 'artworkEntries',
   'syncArtworkPreview', 'loadArtworkColor', 'ensureArtworkColor', 'setArtworkAppearance', 'applyLogoCleanup',
-  'syncInputs', 'drawLogo', 'drawArtwork', 'productionArtwork', 'productionIssue', 'proofBlob', 'validateProject', 'restoreProject'];
+  'syncInputs', 'drawLogo', 'drawArtwork', 'productionArtwork', 'productionIssue', 'wrapProofText', 'confirmationValid', 'proofBlob', 'validateProject', 'restoreProject'];
 const handlers = names.map(appFunction).join('\n');
 const rect = (x, y, w, h) => [[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]];
 const rawTrace = { rings: [rect(0,0,4,2),rect(1,.5,1,1)], bounds: { minX:0,minY:0,maxX:4,maxY:2,width:4,height:2 } };
@@ -39,6 +39,7 @@ function drawingContext(calls) {
     ctx[method] = (...args) => calls.push({ method, args, alpha:ctx.globalAlpha, fill:ctx.fillStyle,composite:ctx.globalCompositeOperation });
   }
   ctx.drawImage = (...args) => { ctx.lastImage = args[0]; calls.push({ method:'drawImage', args, alpha:ctx.globalAlpha,composite:ctx.globalCompositeOperation }); };
+  ctx.measureText=text=>({width:String(text).length*18});
   ctx.getImageData = (x,y,width,height) => ({ width,height,data:ctx.lastImage.data.slice() });
   ctx.createImageData = (width,height)=>({width,height,data:new Uint8ClampedArray(width*height*4)});
   ctx.putImageData = image => { ctx.bitmap = { width:image.width,height:image.height,data:image.data.slice() }; };
