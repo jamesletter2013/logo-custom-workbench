@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "27f0af13a40c6997bdbe7ced28ca00290feb7fd318f9a0f24d3de5947561565d",
+  "sourceSha256": "c0716c1ca44cf4b3c7f44c8e5378b7192461eb6f1f6e22aab212e490d330f794",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "90eefd42190441dfaff46b3b12d2ca8f09db740ae4ecfa66ee920a5a0792eacf",
-      "bytes": 94874,
+      "sha256": "4d7d0c214bee0875da56adc1d390bb368dbb909d76230ee9b84a5bf652965675",
+      "bytes": 97832,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 27879
+      "compressedBytes": 28757
     },
     {
       "logicalPath": "arc-core.js",
@@ -1486,6 +1486,38 @@
       "compressedBytes": 5125
     },
     {
+      "logicalPath": "customer-records-core.js",
+      "source": "customer-records-core.js",
+      "sha256": "7277bf77f773c0764d6e737fdcbd4252cffecc7f56385b20266b091951869c66",
+      "bytes": 12340,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 4278
+    },
+    {
+      "logicalPath": "customer-records-store.js",
+      "source": "customer-records-store.js",
+      "sha256": "902972955ec4374ff3ae6f0f1f37452b50d214893b345384a512661bb273d331",
+      "bytes": 6640,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 2295
+    },
+    {
+      "logicalPath": "customer-records.css",
+      "source": "customer-records.css",
+      "sha256": "32823a5ccf7b090d916edd8245279246f9261c89cb746a891f80ff9ccfde9b18",
+      "bytes": 5861,
+      "contentType": "text/css; charset=utf-8",
+      "compressedBytes": 1491
+    },
+    {
+      "logicalPath": "customer-records.js",
+      "source": "customer-records.js",
+      "sha256": "d616056dfa9d8d314aa6adeb31381dc688d81e6e01c9dbb858d3f4a7840ee36d",
+      "bytes": 10109,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 3351
+    },
+    {
       "logicalPath": "cutout-core.js",
       "source": "cutout-core.js",
       "sha256": "5aa3a903f35f77537c02495d5a13e7ab95dc9545c6f8629e71707d9fea7dfab3",
@@ -1520,10 +1552,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "a8b3fcdc3653d92711e81884766fcf5ab66ae41adb06c76582bb417b39b729b1",
-      "bytes": 23121,
+      "sha256": "a58905cae060cfe5fe4d91cff21cdca4136b23fee7a7b2611aa7878888031f40",
+      "bytes": 23681,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 6632
+      "compressedBytes": 6733
     },
     {
       "logicalPath": "logo-editor.css",

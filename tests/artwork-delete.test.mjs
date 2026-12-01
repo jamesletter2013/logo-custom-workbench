@@ -36,7 +36,7 @@ function fixture({ ids = ['a', 'b', 'c'], active = ids[1] || ids[0] } = {}) {
     project, createArtwork, activeArtwork, curveTrace, structuredClone,
     clone: structuredClone, now: () => '2026-12-01T01:00:00.000Z',
     $: element, document: { querySelector: () => dialogOpen ? {} : null }, canvas,
-    loading: false, logoPending: false, tracePending: false, productViewPending: false,
+    loading: false, confirmationPending: false, logoPending: false, tracePending: false, productViewPending: false,
     objectSelected: true, objectTransformMode: 'rotate', editorTool: 'select',
     logoUploadGeneration: 5, traceGeneration: 12, logoImage: {}, traceTimer: 88, saveTimer: null,
     storageErrorShown: false, trace: rawTrace,

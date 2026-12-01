@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="./order-handoff.css?v=d7abdfc8d4d4">
   <link rel="stylesheet" href="./workspace-layout.css?v=3a55c4417711">
   <link rel="stylesheet" href="./product-finder.css?v=15e546d056b9">
+  <link rel="stylesheet" href="./customer-records.css?v=32823a5ccf7b">
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -27,6 +28,7 @@
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m4 17 5-5 4 4 3-3 5 5"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M8 5 9.5 3h5L16 5h4a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><circle cx="12" cy="12.5" r="4"/></symbol>
+    <symbol id="i-customers" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 9v12"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="i-reset" viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 7M5 3v5h5"/></symbol>
   </svg>
@@ -42,6 +44,7 @@
         <button class="nav-item active" data-view="workspace" type="button" aria-current="page" aria-label="工作台" title="工作台"><svg class="icon"><use href="#i-workspace"/></svg><span>工作台</span></button>
         <button class="nav-item" data-view="templates" type="button" aria-label="产品模板" title="产品模板"><svg class="icon"><use href="#i-template"/></svg><span>产品模板</span></button>
         <button class="nav-item" data-view="drafts" type="button" aria-label="本地草稿" title="本地草稿"><svg class="icon"><use href="#i-draft"/></svg><span>本地草稿</span></button>
+        <button class="nav-item" data-view="customers" type="button" aria-label="客户数据" title="客户数据"><svg class="icon"><use href="#i-customers"/></svg><span>客户数据</span></button>
       </nav>
       <div class="sidebar-bottom">
         <span class="local-indicator"><span></span>当前浏览器工作区</span>
@@ -193,11 +196,13 @@
         <div id="draftsList" class="drafts-list"></div>
       </section>
 
+      <section id="customersView" class="view secondary-view" aria-label="客户数据" hidden><div id="customerRecordsContent"></div></section>
+
       <footer class="app-footer"><span>草稿保存在当前浏览器，可导出项目文件交接。</span><span>定制出图工作台 · V1</span></footer>
     </main>
   </div>
 
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=90eefd421904"></script>
+  <script type="module" src="./app.js?v=4d7d0c214bee"></script>
 </body>
 </html>

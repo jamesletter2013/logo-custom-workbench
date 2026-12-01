@@ -78,7 +78,7 @@ function fixture() {
     ImageData:class {constructor(data,width,height){Object.assign(this,{data,width,height});}},
     artworkColorImages:new Map(),colorImageLoads:new Map(),
     artworkTraces:new Map(project.objects.map(object=>[object.id,{data:object.logoData,options:JSON.stringify(object.traceOptions),trace:rawTrace}])),
-    loading:false,logoPending:false,tracePending:false,productViewPending:false,storageErrorShown:false,saveTimer:null,logoUploadGeneration:4,traceGeneration:0,
+    loading:false,confirmationPending:false,logoPending:false,tracePending:false,productViewPending:false,storageErrorShown:false,saveTimer:null,logoUploadGeneration:4,traceGeneration:0,
     restoreGeneration:0,traceTimer:null,productGeneration:0,drag:null,objectSelected:true,objectTransformMode:'scale',logoImage:null,
     logoEditor:{close(){}},textLogoEditor:{close(){}},arcTool:{deactivate(){}},surfaceTool:{active:false,dragging:false,deactivate(){},sync(){}},products:[],customProducts:[],availableProducts:()=>[],renderProductViews(){},
     trace:rawTrace,scene:{scale:1},

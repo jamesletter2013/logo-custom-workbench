@@ -6,6 +6,7 @@ import {createArtwork,hydrateProject} from '../web/project-artwork.js';
 import {composeArtwork} from '../web/artwork-core.js';
 import {toHPGL,toSVG} from '../web/trace-core.js';
 import {buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation} from '../web/order-core.js';
+import {buildCustomerRecord} from '../web/customer-records-core.js';
 
 const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
 const orderToolsSource=(await readFile(new URL('../web/order-tools.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replace('export function createOrderTools','function createOrderTools');
@@ -23,7 +24,7 @@ const uri=(name,mime='image/png')=>'data:'+mime+';base64,'+Buffer.from(name).toS
 const trace={rings:[[[0,0],[4,0],[4,2],[0,2],[0,0]]],bounds:{minX:0,minY:0,maxX:4,maxY:2,width:4,height:2}};
 
 function fixture(){
-  const elements=new Map(),units=Array.from({length:4},()=>({textContent:'mm'})),calls=[],writes=[],downloads=[],mimeCalls=[],texts=[],images=new Map(),imageGates=new Map();let sequence=0,dbFailure=null;
+  const elements=new Map(),units=Array.from({length:4},()=>({textContent:'mm'})),calls=[],writes=[],downloads=[],mimeCalls=[],texts=[],images=new Map(),imageGates=new Map();let sequence=0,dbFailure=null;const hooks={commit:async()=>{}};
   const element=(id='')=>({id,value:'',checked:false,disabled:false,hidden:false,textContent:'',innerHTML:'',dataset:{},style:{},children:[],open:false,
     classList:{toggle(){},add(){},remove(){}},addEventListener(){},closest:()=> $('orderPanel'),setAttribute(name,value){this[name]=value;},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},showModal(){this.open=true;},close(){this.open=false;}});
   const $=id=>{if(!elements.has(id))elements.set(id,element(id));return elements.get(id);};
@@ -40,12 +41,13 @@ function fixture(){
     };
   };
   const context=vm.createContext({project,products:[structuredClone(formal)],customProducts:[],catalogVersion:'current',selectedProduct:structuredClone(formal),productImage:images.get(formal.image),
-    loading:false,logoPending:false,tracePending:false,productViewPending:false,productGeneration:0,productListKey:'',productListLimit:60,templateListLimit:60,zoom:2,viewCenter:{x:10,y:20},viewPan:{},trace,objectSelected:true,objectTransformMode:'scale',
+    loading:false,logoPending:false,tracePending:false,productViewPending:false,confirmationPending:false,saveTimer:null,clearTimeout,productGeneration:0,productListKey:'',productListLimit:60,templateListLimit:60,zoom:2,viewCenter:{x:10,y:20},viewPan:null,drag:null,trace,objectSelected:true,objectTransformMode:'scale',
     clone:structuredClone,structuredClone,uid:()=> 'fixture-'+(++sequence),now:()=> '2026-12-01T03:00:00Z',number:(value,fallback=0)=>Number.isFinite(Number(value))?Number(value):fallback,round:(n,d=2)=>Math.round(n*10**d)/10**d,
     readableDate:()=> '时间',escape:value=>String(value??''),$,
     document:{getElementById:$,createElement:tag=>tag==='canvas'?makeCanvas():element(),querySelectorAll:selector=>selector==='[data-placement-unit]'?units:[]},
     artworkColorImages:new Map(),arcTool:{sync(){}},surfaceTool:{active:false,dragging:false,sync(){},deactivate(){}},orderTools:null,
-    buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation,
+    buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation,buildCustomerRecord,
+    customerRecordStore:{commit:async(snapshot,record,options)=>{if(!options.isCurrent())throw new Error('订单已变化');if(dbFailure)throw dbFailure;calls.push(['confirmation-start',structuredClone(record)]);await hooks.commit(snapshot,record,options);writes.push({action:'confirmation',snapshot:structuredClone(snapshot),record:structuredClone(record),plt:structuredClone(options.plt)});}},
     createOrderTools:config=>config,imageDataUrl:async()=>'',applyRecognizedOrder(){},blobDataURL:async()=>uri('proof'),
     artworkEntries:()=>context.project.objects.filter(object=>object.logoData).map(object=>({object,trace})),
     productionArtwork:()=>composeArtwork(context.project.objects.filter(object=>object.logoData).map(object=>({trace,placement:object.placement}))),
@@ -63,7 +65,7 @@ function fixture(){
     templateState:null,templateImage:null,
   });
   vm.runInContext(script,context,{filename:'actual-temporary-product-app-functions.js'});
-  return {context,$,units,calls,writes,downloads,mimeCalls,texts,images,imageGates,formal,image,
+  return {context,$,units,calls,writes,downloads,mimeCalls,texts,images,imageGates,formal,image,hooks,
     failDb(error){dbFailure=error;},
     temporary(overrides={}){return {...structuredClone(formal),id:'custom-temp-existing',name:'临时托盘',sku:undefined,image:uri('temporary'),temporary:true,calibrated:false,catalogVersion:'old',...overrides};},
   };
@@ -161,7 +163,7 @@ test('handoff packets still reject missing or outdated customer confirmation bef
 });
 
 test('recording confirmation during order recognition, placement errors, or invalid production leaves the design unconfirmed',async()=>{
-  for(const setup of [c=>{c.orderTools={recognizing:true};},c=>{c.placementIssue=()=> '产品图片尚未就绪';},c=>{c.productionArtwork=()=>{throw new Error('无效轮廓');};}]){
+  for(const setup of [c=>{c.orderTools={recognizing:true};},c=>{c.drag={};},c=>{c.viewPan={};},c=>{c.arcTool.dragging=true;},c=>{c.surfaceTool.dragging=true;},c=>{c.placementIssue=()=> '产品图片尚未就绪';},c=>{c.productionArtwork=()=>{throw new Error('无效轮廓');};},c=>{c.toHPGL=()=>{throw new Error('无效生产文件');};}]){
     const f=fixture(),c=f.context;c.project.confirmed=null;const before=structuredClone(c.project);setup(c);await c.recordCustomerConfirmation();
     assert.deepEqual(structuredClone(c.project),before);assert.equal(f.calls.some(call=>Array.isArray(call)&&call[0]==='save-project'),false);
   }
@@ -195,4 +197,41 @@ test('large reference catalogues page sixty cards, keep aliases searchable and r
   const more=f.$('productGrid').children.at(-1);assert.match(more.textContent,/60 \/ 101/);more.onclick();assert.equal(f.$('productGrid').children.length,101);
   f.$('productSearch').value='顾客同款';c.renderProductGrid();assert.equal(f.$('productGrid').children.length,1);assert.equal(f.$('productGrid').children[0].dataset.productId,'photo-99');
   f.$('productSearch').value='';c.renderProductGrid();assert.equal(f.$('productGrid').children.length,61,'changing a filter resets the initial page');
+});
+
+
+test('customer confirmation is saved with its customer row before enabling handoff and duplicate clicks share one write',async()=>{
+  const f=fixture(),c=f.context;c.project.confirmed=null;c.project.orderNo='001234567890123456789';c.project.orderDetails='数量：6件';
+  let release;const gate=new Promise(resolve=>{release=resolve;});f.hooks.commit=()=>gate;
+  const pending=c.recordCustomerConfirmation();
+  assert.equal(c.confirmationPending,true);assert.equal(c.project.confirmed,null);assert.equal(f.$('openConfirm').disabled,true);assert.equal(f.$('openConfirm').textContent,'正在记录…');assert.equal(f.$('downloadPlt').disabled,true);
+  await c.recordCustomerConfirmation();assert.equal(f.calls.filter(call=>call[0]==='confirmation-start').length,1);assert.equal(f.writes.filter(write=>write.action==='confirmation').length,0);
+  release();await pending;
+  assert.equal(c.confirmationPending,false);assert.equal(c.project.confirmed.revision,c.project.revision);const row=f.writes.find(write=>write.action==='confirmation');
+  assert.equal(row.record.orderNo,'001234567890123456789');assert.equal(row.record.quantity,'6');assert.equal(row.record.projectId,c.project.id);assert.equal(row.snapshot.confirmed.revision,row.record.revision);assert.equal(row.plt.filename,'绿色贝壳.plt');assert.match(row.plt.text,/^IN;/);
+  assert.equal(f.$('downloadPlt').disabled,false);assert.ok(f.calls.some(call=>call[0]==='toast'&&call[1].includes('汇入客户数据')));
+  await c.recordCustomerConfirmation();assert.equal(f.writes.filter(write=>write.action==='confirmation').length,1);
+});
+
+test('a failed customer-record transaction leaves the version unconfirmed and permits a retry',async()=>{
+  const f=fixture(),c=f.context;c.project.confirmed=null;f.failDb(new Error('存储空间不足'));
+  await c.recordCustomerConfirmation();assert.equal(c.project.confirmed,null);assert.equal(c.confirmationPending,false);assert.equal(f.$('openConfirm').disabled,false);assert.equal(f.$('downloadPlt').disabled,true);
+  assert.equal(f.writes.filter(write=>write.action==='confirmation').length,0);assert.ok(f.calls.includes('schedule-save'),'a failed confirmation must restore ordinary unconfirmed draft saving');assert.ok(f.calls.some(call=>call[0]==='error'&&/客户确认未保存.*存储空间不足/.test(call[1])));assert.equal(f.calls.some(call=>call[0]==='toast'&&call[1].includes('汇入客户数据')),false);
+  f.failDb(null);await c.recordCustomerConfirmation();assert.equal(c.project.confirmed.revision,c.project.revision);
+});
+
+test('a completion for an old project or edited revision never confirms the current design',async()=>{
+  for(const change of [c=>{c.project=hydrateProject({...structuredClone(c.project),id:'other-order'});},c=>{c.project.revision++;c.project.note='更新备注';}]){
+    const f=fixture(),c=f.context;c.project.confirmed=null;let release;f.hooks.commit=()=>new Promise(resolve=>{release=resolve;});const pending=c.recordCustomerConfirmation();
+    change(c);release();await pending;assert.equal(c.project.confirmed,null);assert.equal(c.confirmationPending,false);assert.equal(f.calls.some(call=>call[0]==='toast'&&call[1].includes('汇入客户数据')),false);
+  }
+});
+
+
+test('each confirmation archives its exact production PLT and later layout changes preserve the prior file',async()=>{
+  const f=fixture(),c=f.context;c.project.confirmed=null;await c.recordCustomerConfirmation();
+  const first=f.writes.find(write=>write.action==='confirmation');const oldPlt=first.plt.text;
+  c.project.placement.widthMm=30;c.project.revision++;c.project.confirmed=null;await c.recordCustomerConfirmation();
+  const files=f.writes.filter(write=>write.action==='confirmation');assert.equal(files.length,2);assert.equal(files[0].plt.text,oldPlt);assert.notEqual(files[1].plt.text,oldPlt);assert.notEqual(files[0].record.id,files[1].record.id);
+  assert.equal(files[0].plt.filename,'绿色贝壳.plt');assert.equal(files[1].plt.filename,'绿色贝壳.plt');
 });
