@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="./text-editor.css?v=b2cd11af4ec9">
   <link rel="stylesheet" href="./artwork-editor.css?v=6e5cd30ceb6d">
   <link rel="stylesheet" href="./arc-editor.css?v=2a70f5c752c9">
+  <link rel="stylesheet" href="./workspace-layout.css?v=20261201">
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -47,7 +48,7 @@
     <main class="main-content">
       <header class="topbar">
         <div class="page-title-group">
-          <p class="eyebrow">客户定制 · LOGO STUDIO</p>
+          <div class="project-header-status" aria-label="项目状态"><span id="revisionLabel" class="revision-tag">V1</span><span id="confirmationStatus" class="status-badge status-pending">尚未确认</span><button id="saveDraft" class="text-button" type="button">保存草稿</button></div>
           <h1>定制工作台</h1>
           <p id="projectTitle" class="project-order">当前项目</p>
         </div>
@@ -61,11 +62,6 @@
       </header>
 
       <section id="workspaceView" class="view workspace-view" aria-label="出图工作台">
-        <div class="project-strip">
-          <div class="project-strip-title"><span class="section-dot"></span><span>当前定制项目</span><span id="revisionLabel" class="revision-tag">V1</span></div>
-          <div class="project-strip-actions"><span id="confirmationStatus" class="status-badge status-pending">尚未确认</span><button id="saveDraft" class="text-button" type="button">保存草稿</button></div>
-        </div>
-
         <div class="editor-grid">
           <aside class="catalog-column">
             <section class="panel product-panel" aria-labelledby="product-heading">
@@ -121,7 +117,7 @@
                 <div id="productViewStrip" class="product-view-strip"></div>
                 <p id="productPhotoSource" class="product-photo-source"></p>
               </section>
-              <p class="stage-help">点选文字或图案可拖动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。</p>
+              <p class="stage-help" title="点选文字或图案可拖动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。">点选文字或图案可拖动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。</p>
               <div class="canvas-toolbar"><p id="stageCaption">拖动 LOGO 调整位置，使用参数设置实际尺寸。</p><div class="zoom-controls" aria-label="画布缩放"><button id="zoomOut" class="icon-button" type="button" aria-label="缩小预览">−</button><button id="resetPlacement" class="icon-button reset-button" type="button" aria-label="重置 LOGO 位置"><svg class="icon"><use href="#i-reset"/></svg></button><button id="zoomIn" class="icon-button" type="button" aria-label="放大预览">+</button></div></div>
             </div>
             <div class="workflow-note"><svg class="icon"><use href="#i-check"/></svg><p>效果图用于核对外观。生产轮廓保留 LOGO 原稿，并按实际毫米尺寸输出。</p></div>

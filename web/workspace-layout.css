@@ -1,0 +1,73 @@
+/* Keep project status in the header and fit the desktop editor to its viewport. */
+.project-header-status {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.project-header-status .revision-tag { padding: 1px 7px; background: #3a3a3d; color: #dedee3; }
+.project-header-status .status-badge { min-height: 24px; padding: 1px 7px; }
+.project-header-status .text-button { min-height: 24px; padding: 1px 0; color: #f1b390; }
+.project-header-status #draftSaveStatus { color: #ceced3; }
+.workspace-view { padding-top: 12px; }
+
+@media (min-width: 1181px) {
+  .main-content:has(> .workspace-view:not([hidden])) {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  .topbar { flex: 0 0 auto; min-height: 76px; padding-top: 10px; padding-bottom: 10px; }
+  .workspace-view {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding-bottom: 12px;
+  }
+  .workspace-view:not([hidden]) ~ .app-footer { display: none; }
+  .editor-grid { height: 100%; min-height: 0; align-items: stretch; }
+  .catalog-column, .canvas-column, .settings-column { min-height: 0; gap: 12px; }
+  .catalog-column { grid-template-rows: minmax(180px, 1fr) auto; }
+  .product-panel { display: flex; flex-direction: column; min-height: 0; }
+  .product-panel > :not(.product-grid) { flex-shrink: 0; }
+  .product-grid { flex: 1 1 auto; min-height: 0; max-height: none; }
+  .logo-panel, .product-panel, .placement-panel, .order-panel, .output-panel { padding: 14px; }
+  .canvas-column { display: flex; flex-direction: column; }
+  .canvas-panel { position: static; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .canvas-panel > :not(.stage-viewport) { flex-shrink: 0; }
+  .canvas-header { padding: 12px 16px 8px; }
+  .stage-viewport { flex: 1 1 auto; min-height: 0; }
+  .stage-board { height: 100%; }
+  #stageCanvas { height: 100%; min-height: 0; max-height: none; aspect-ratio: auto; }
+  #productViews { padding: 8px 14px 6px; }
+  .product-view-heading { flex-wrap: nowrap; }
+  .product-view-heading > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .product-view-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .stage-help { padding: 6px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .canvas-toolbar { min-height: 46px; padding: 6px 14px; }
+  .workflow-note { flex: 0 0 auto; }
+  .settings-column { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #c5c5cb #f5f5f7; }
+  .settings-column { gap: 10px; }
+  .settings-column > .panel { padding: 12px; }
+  .settings-column .panel-heading { margin-bottom: 8px; }
+  .settings-column .panel-heading > div { display: flex; align-items: baseline; gap: 8px; }
+  .settings-column .panel-heading .section-kicker { margin: 0; }
+  .settings-column .field { gap: 4px; }
+  .settings-column .field-grid { gap: 10px; }
+  .settings-column .field > input:not([type="range"]):not([type="checkbox"]),
+  .settings-column .field > textarea { min-height: 36px; padding: 6px 10px; }
+  .settings-column textarea { height: 60px; }
+  .settings-column .ratio-toggle { margin: 9px 0 12px; }
+  .settings-column .placement-quick-actions { margin-top: 9px; }
+  .settings-column .appearance-fields { margin-top: 12px; padding-top: 12px; }
+  .settings-column .opacity-field { margin-top: 10px; }
+  .settings-column .order-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+  .settings-column .order-panel .panel-heading,
+  .settings-column .order-panel .field[for="orderNote"] { grid-column: 1 / -1; }
+  .settings-column .order-panel .field + .field { margin-top: 0; }
+  .settings-column .confirmation-hint { padding-top: 6px; }
+}
+
+@media (max-width: 760px) {
+  .project-header-status { gap: 6px 8px; }
+}
