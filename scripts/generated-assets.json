@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "306d165751b76737bdcea299304035f373937071eef0b47ad3e370b120f422c4",
+  "sourceSha256": "30bb26cb5432829b45533a955845f41496dcc97a3dedc437b54e1b33a3acbd0c",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -1520,10 +1520,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "256ef1e729de9b12a1fb1ceb3a4e57bd884f04062caa390d83b52fd4aac10d8c",
-      "bytes": 23217,
+      "sha256": "4aef83b45d938916e56c46c0938709a6c49a79ed27bf82dda7300403e0d2f911",
+      "bytes": 23121,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 6674
+      "compressedBytes": 6631
     },
     {
       "logicalPath": "logo-editor.css",
