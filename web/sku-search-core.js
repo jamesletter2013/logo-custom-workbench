@@ -1,0 +1,153 @@
+import {rankProductMatches} from './product-match-core.js?v=8c024d287246';
+
+const normal = value => typeof value === 'string' ? value.normalize('NFKC').toUpperCase().replace(/\s+/g, '') : '';
+const unique = values => [...new Set(values)];
+const colors = ['墨绿白','红白','红黑','红金','红绿','黑金','白金','黑白','橘白','黄白','粉白','绿白','青玉','果绿','墨绿','浅绿','深绿','天蓝','浅蓝','深蓝','青花','蓝白','纯白','黑咖','黑色','白色','红色','绿色','蓝色','黄色'];
+const dimension = (text, label) => {
+  const out = [];
+  for (const match of text.matchAll(new RegExp(`(?:${label})[：:约≈]?([0-9]+(?:\\.[0-9]+)?)(CM|MM|厘米|毫米)?`, 'g'))) {
+    const value = Number(match[1]) / (/^(MM|毫米)$/.test(match[2] || '') ? 10 : 1);
+    // An unlabeled number is not assumed to be centimetres.
+    if (match[2] && value > 0 && value < 200) out.push(value);
+  }
+  return unique(out);
+};
+
+/** Only explicit specifications count. A camera filename is never a SKU, and
+ * missing or ambiguous attributes do not become invented filter values.
+ */
+export function skuEvidence(value) {
+  const text = normal(value);
+  const inches = unique([...text.matchAll(/(\d+(?:\.\d+)?)(?:英寸|寸)/g)].map(m => Number(m[1])).filter(n => n > 0 && n < 60));
+  const explicitModels = [...text.matchAll(/(?:型号|货号|款号)[:：]?([A-Z0-9][A-Z0-9.-]{2,})/g)].map(m=>m[1].replace(/[.-]+$/,''));
+  const models = unique([...explicitModels,...[...text.matchAll(/(?:^|[^A-Z0-9])([A-Z]{1,8}\d[A-Z0-9]*(?:[.-]\d+[A-Z0-9]*)*)/g)]
+    .map(m => m[1]).filter(m => m.length >= 4 && !/^(?:IMG|DSC|DSCF|DSCN|DSC_|PXL|DCIM|IMAGE|PHOTO)/.test(m))]);
+  return {colors:unique([...text.matchAll(new RegExp(colors.join('|'),'g'))].map(match=>match[0])), inches,
+    diameter:dimension(text, '直径|口径'),height:dimension(text, '高度|高'),models};
+}
+
+function comparison(query, reference) {
+  let adjustment = 0, required = 0; const reasons = [], conflicts = [];
+  const compare = (key, label, matchBonus, mismatchPenalty, tolerance = 0) => {
+    const a = query[key], b = reference[key];
+    // Multi-variant posters are ambiguous: retain rather than force a color or size.
+    if (a.length !== 1) return;
+    required++;
+    if (b.length !== 1) return;
+    const same = tolerance ? Math.abs(a[0] - b[0]) <= tolerance : a[0] === b[0];
+    adjustment += same ? -matchBonus : mismatchPenalty;
+    (same ? reasons : conflicts).push(`${label}${same ? '一致' : '不同'}`);
+  };
+  compare('colors', '配色', .045, .30);
+  compare('inches', '英寸', .06, .25, .05);
+  compare('diameter', '直径', .09, .30, .15);
+  compare('height', '高度', .07, .20, .12);
+  if (query.models.some(model => reference.models.includes(model))) {
+    adjustment -= .22; reasons.push('型号一致');
+  }
+  if (query.models.length === 1) required++;
+  return {adjustment, reasons, conflicts, coverage:{required,matched:reasons.length}};
+}
+
+/** The grid contains the entire SKU poster, including text, layout and colors.
+ * White flattening and a fixed 16x16 grid make it independent of JPEG bytes.
+ */
+export function skuPixels(imageData) {
+  if (imageData?.width !== 16 || imageData?.height !== 16 || imageData.data?.length !== 1024) throw new Error('SKU 图片采样尺寸无效');
+  return Array.from({length:768}, (_, index) => {
+    const pixel = Math.floor(index / 3) * 4, alpha = imageData.data[pixel + 3] / 255;
+    return Math.round(imageData.data[pixel + index % 3] * alpha + 255 * (1 - alpha));
+  });
+}
+
+/** Optional uniform-border crop; the caller must always keep the original
+ * image too. This trims screenshot framing, not an assumed product category. */
+export function skuContentCrop(sample,crop) {
+  if(sample?.rgb?.length!==768)return null;
+  const rgb=sample.rgb,background=rgb.slice(0,3);let left=16,top=16,right=0,bottom=0;
+  for(let y=0;y<16;y++)for(let x=0;x<16;x++)if([0,1,2].some(c=>Math.abs(rgb[(y*16+x)*3+c]-background[c])>32)){
+    left=Math.min(left,x);right=Math.max(right,x+1);top=Math.min(top,y);bottom=Math.max(bottom,y+1);
+  }
+  left=Math.max(0,left-1);top=Math.max(0,top-1);right=Math.min(16,right+1);bottom=Math.min(16,bottom+1);
+  if(right-left<6||bottom-top<6||(right-left)*(bottom-top)>=220)return null;
+  return{x:crop.x+left/16*crop.width,y:crop.y+top/16*crop.height,width:(right-left)/16*crop.width,height:(bottom-top)/16*crop.height};
+}
+
+export function skuVisualDistance(query, reference) {
+  if (!query || !reference || query.rgb?.length !== 768 || reference.rgb?.length !== 768) return null;
+  let color = 0, edge = 0;
+  for (let i = 0; i < 768; i++) color += Math.abs(query.rgb[i] - reference.rgb[i]);
+  const grey = (rgb, i) => .299 * rgb[i] + .587 * rgb[i + 1] + .114 * rgb[i + 2];
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 15; x++) {
+    const i = (y * 16 + x) * 3;
+    edge += Math.abs((grey(query.rgb, i + 3) - grey(query.rgb, i)) - (grey(reference.rgb, i + 3) - grey(reference.rgb, i)));
+  }
+  const ratio = Math.min(1, Math.abs(Math.log((query.width / query.height) / (reference.width / reference.height))));
+  return .72 * color / (768 * 255) + .20 * edge / (240 * 510) + .08 * ratio;
+}
+
+const referenceKey = reference => JSON.stringify([reference.productId, reference.viewId]);
+const conflictPriority = candidate => Number(!!candidate.specConflicts.length &&
+  (candidate.specConflicts.includes('配色不同') || !candidate.matchReasons.includes('型号一致')));
+
+export function decodeSkuIndex(value, references) {
+  if (value?.schema !== 'logo-studio-sku-search/1' || !Array.isArray(value.entries) || value.entries.length > 10000) throw new Error('SKU 图片索引格式无效');
+  const known = new Map(references.map(ref => [referenceKey(ref), ref])), out = new Map();
+  for (const entry of value.entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const key = referenceKey(entry), ref = known.get(key);
+    if (!ref || entry.image !== ref.image || entry.thumbnail !== ref.thumbnail || (entry.searchId || '') !== (ref.searchId || '') ||
+        typeof entry.rgb !== 'string' || entry.rgb.length !== 1024 || !/^[A-Za-z0-9+/]+$/.test(entry.rgb) ||
+        !Number.isFinite(entry.width) || !Number.isFinite(entry.height) || entry.width <= 0 || entry.height <= 0 ||
+        typeof entry.text !== 'string' || entry.text.length > 12000) continue;
+    const bytes = atob(entry.rgb);
+    if (bytes.length !== 768) continue;
+    const text = [entry.text, ref.sku, ref.productName, ref.variant, ref.sourceFile.split('/').at(-1)].filter(Boolean).join('\n');
+    out.set(key, {...entry, rgb:Array.from(bytes, byte => byte.charCodeAt(0)), evidence:skuEvidence(text)});
+  }
+  return out;
+}
+
+/** Fuse the complete visual ranking with independent poster/layout and explicit
+ * OCR evidence. The index is joined by product AND view, never by basename.
+ * Every candidate remains reviewable, with conflicting specifications labeled.
+ */
+export function rankSkuMatches(references, matches, {index, queries = [], queryText = '', limit = 5} = {}) {
+  if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('候选数量必须是非负整数');
+  if (!(index instanceof Map) || !index.size || !queries.length) return rankProductMatches(references, matches, {limit});
+  const native = new Map();
+  for (const match of matches || []) if (match && typeof match.distance === 'number' && Number.isFinite(match.distance) && match.distance >= 0 &&
+      (!native.has(match.id) || native.get(match.id) > match.distance)) native.set(match.id, match.distance);
+  if (!native.size) return [];
+  const distances = [...native.values()].sort((a,b)=>a-b), minimum = distances[0];
+  const scale = Math.max(.001, distances[Math.ceil((distances.length - 1) * .9)] - minimum);
+  const queryEvidence = skuEvidence(queryText), best = new Map();
+  for (const [order, ref] of references.entries()) {
+    if (!native.has(ref.id)) continue;
+    const entry = index.get(referenceKey(ref)), distance = native.get(ref.id);
+    const poster = entry ? Math.min(...queries.map(query => skuVisualDistance(query,entry) ?? 1)) : null;
+    const evidence = entry?.evidence || skuEvidence([ref.sku,ref.productName,ref.variant].filter(Boolean).join('\n'));
+    const {adjustment,reasons,conflicts,coverage} = comparison(queryEvidence,evidence);
+    const visual = poster ?? .30;
+    // Layout is useful for a reused SKU poster, but different photographs of
+    // white dishes often share almost identical coarse backgrounds. Limit its
+    // effect outside close poster matches so it cannot replace object evidence.
+    const score = .55 * Math.min(2,(distance-minimum)/scale) + Math.min(.12,visual*.6) + adjustment;
+    const record = {...ref,distance,skuScore:score,matchReasons:reasons,specConflicts:conflicts,specCoverage:coverage,order};
+    const previous = best.get(ref.productId);
+    if (!previous || conflictPriority(record)<conflictPriority(previous) ||
+        (conflictPriority(record)===conflictPriority(previous)&&score<previous.skuScore)) best.set(ref.productId,record);
+  }
+  return [...best.values()].sort((a,b)=>conflictPriority(a)-conflictPriority(b) || a.skuScore-b.skuScore || a.distance-b.distance || a.order-b.order)
+    .slice(0,limit).map(({order,...candidate})=>candidate);
+}
+
+export function skuQuerySummary(text) {
+  const evidence = skuEvidence(text), parts = [];
+  if (evidence.colors.length === 1) parts.push(evidence.colors[0]);
+  if (evidence.inches.length === 1) parts.push(`${evidence.inches[0]}英寸`);
+  if (evidence.diameter.length === 1) parts.push(`直径${evidence.diameter[0]}cm`);
+  if (evidence.height.length === 1) parts.push(`高${evidence.height[0]}cm`);
+  if (evidence.models.length === 1) parts.push(evidence.models[0]);
+  return parts.join(' · ');
+}

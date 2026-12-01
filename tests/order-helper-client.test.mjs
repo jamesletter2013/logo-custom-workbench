@@ -252,3 +252,19 @@ test('product API failures propagate and transport cancellation remains identifi
   }});
   await assert.rejects(aborted.context.matchProductImage(picture,['a']),e=>e.name==='AbortError');
 });
+
+test('SKU OCR reuses the authenticated product session and suppresses aborted or invalid results',async()=>{
+  const f=fixture({health:{capabilities:productCapabilities},recognition:{text:'7英寸红白'}});
+  await f.context.connectOrderHelper({forProductSearch:true});
+  assert.deepEqual(plain(await f.context.recognizeProductScreenshot(picture)),{text:'7英寸红白'});
+  assert.deepEqual(f.calls.map(c=>c.path),['/v1/health','/v1/recognize']);
+  assert.equal(f.calls.at(-1).headers['X-Logo-Studio-Session'],'fixture-session');
+  const controller=new AbortController();controller.abort();const before=f.calls.length;
+  await assert.rejects(f.context.recognizeProductScreenshot(picture,{signal:controller.signal}),e=>e.name==='AbortError');
+  assert.equal(f.calls.length,before);
+  f.current.recognition={text:null};await assert.rejects(f.context.recognizeProductScreenshot(picture),/返回格式无效/);
+  const lateController=new AbortController(),late=fixture({health:{capabilities:productCapabilities},fetchHook:async path=>{
+    if(path==='/v1/recognize')return{ok:true,json:async()=>{lateController.abort();return{text:'late'};}};
+  }});
+  await assert.rejects(late.context.recognizeProductScreenshot(picture,{signal:lateController.signal}),e=>e.name==='AbortError');
+});

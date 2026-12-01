@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {webcrypto} from 'node:crypto';
 import vm from 'node:vm';
 import {catalogueReferences,rankProductMatches,normalizeProductCrop} from '../web/product-match-core.js';
+import {decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary} from '../web/sku-search-core.js';
 
 const source=(await readFile(new URL('../web/product-finder.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replace('export function createProductFinder','function createProductFinder');
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{promise,resolve,reject};};
@@ -14,7 +15,7 @@ const product=(id,extra={})=>({id,sku:`SKU-${id}`,name:`产品 ${id}`,image:`ass
 const plain=value=>JSON.parse(JSON.stringify(value));
 const decodedImage=url=>JSON.parse(Buffer.from(url.split(',')[1],'base64').toString());
 
-function fixture({products=[product('bowl'),product('spoon')]}={}){
+function fixture({products=[product('bowl'),product('spoon')],sku=null}={}){
   const controls=new Map(),calls=[],errors=[],selected=[],stored=new Set();
   const state={projectId:'order-1',busy:false};
   const hooks={
@@ -26,6 +27,8 @@ function fixture({products=[product('bowl'),product('spoon')]}={}){
     fetch:async()=>{throw new Error('unexpected reference fetch');},
     match:async(image,ids)=>({matches:ids.map((id,i)=>({id,distance:i/10})),missing:[]}),
     select:async()=>{},
+    skuIndex:async()=>sku?.index,
+    recognize:async()=>({text:sku?.text||''}),
   };
   let dialog,document;
   function element(tag){
@@ -52,7 +55,7 @@ function fixture({products=[product('bowl'),product('spoon')]}={}){
         if(type==='cancel'&&!event.defaultPrevented)this.close();return event;
       },
       getBoundingClientRect(){const rect={left:20,top:30,width:500,height:500*this.height/this.width,...this.rect};return{...rect,right:rect.left+rect.width,bottom:rect.top+rect.height,x:rect.left,y:rect.top};},
-      getContext(){return this.context??={drawImage:(image,...args)=>{this.draw={key:image.key,args};},fillRect(){},strokeRect(){}};},
+      getContext(){return this.context??={drawImage:(image,...args)=>{this.draw={key:image.key,args};},fillRect(){},strokeRect(){},...(sku?{getImageData:()=>({width:16,height:16,data:new Uint8ClampedArray(1024).fill(255)})}:{})};},
       toDataURL(type,quality){return`data:${type};base64,`+Buffer.from(JSON.stringify({width:this.width,height:this.height,draw:this.draw,quality})).toString('base64');},
     };
     Object.defineProperty(el,'innerHTML',{set(html){
@@ -86,7 +89,7 @@ function fixture({products=[product('bowl'),product('spoon')]}={}){
   const context=vm.createContext({document,window,requestAnimationFrame:fn=>setImmediate(fn),cancelAnimationFrame:clearImmediate,setTimeout,clearTimeout,crypto:webcrypto,TextEncoder,AbortController,DOMException,
     btoa:binary=>Buffer.from(binary,'binary').toString('base64'),
     atob:encoded=>Buffer.from(encoded,'base64').toString('binary'),
-    catalogueReferences,rankProductMatches,normalizeProductCrop});
+    catalogueReferences,rankProductMatches,normalizeProductCrop,decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary});
   vm.runInContext(source,context,{filename:'actual-product-finder.js'});
   const finder=context.createProductFinder({anchor,getProducts:()=>products,getState:()=>state,
     readImage:async(upload,maxSize)=>{calls.push({kind:'read',file:upload,maxSize});return hooks.read(upload,maxSize);},
@@ -98,6 +101,10 @@ function fixture({products=[product('bowl'),product('spoon')]}={}){
       indexProductImages:async(refs,options)=>{calls.push({kind:'index',refs:plain(refs),options});return hooks.index(refs,options);},
       availableProductImages:async(ids,options)=>{calls.push({kind:'available',ids:plain(ids),options});return hooks.available(ids,options);},
       matchProductImage:async(image,ids,options)=>{calls.push({kind:'match',image,ids:plain(ids),options});return hooks.match(image,ids,options);},
+      ...(sku?{
+        loadSkuIndex:async options=>{calls.push({kind:'sku-index',options});return hooks.skuIndex(options);},
+        recognizeProductScreenshot:async(image,options)=>{calls.push({kind:'sku-ocr',image,options});return hooks.recognize(image,options);},
+      }:{}),
     },
   });
   const $=id=>controls.get(id),click=id=>$(id).click();
@@ -384,4 +391,34 @@ test('selecting from a nonmodal finder blocks background pointer, click and keyb
     assert.equal(f.finder.isOpen,true);assert.deepEqual(f.selected,['bowl']);
   }
   gate.resolve();await pending;assert.equal(f.finder.isOpen,false);assert.equal(f.anchor.getAttribute('aria-expanded'),'false');
+});
+
+test('SKU OCR and catalogue poster index rerank native candidates, expose evidence and never auto-select',async()=>{
+  const products=[product('green',{name:'9英寸果绿'}),product('red',{name:'7英寸红白'})];
+  const entries=catalogueReferences(products).map(ref=>({...ref,text:ref.productName,rgb:Buffer.alloc(768,255).toString('base64'),width:750,height:750}));
+  const f=fixture({products,sku:{text:'7英寸红白',index:{schema:'logo-studio-sku-search/1',entries}}});
+  f.finder.open();f.upload(file());await f.ready();await f.search();
+  assert.deepEqual(f.cards().map(c=>c.dataset.productId),['red','green']);assert.deepEqual(f.selected,[]);
+  assert.match(f.$('finderEvidence').textContent,/红白.*7英寸/);assert.equal(f.$('finderEvidence').hidden,false);
+  assert.match(f.cards()[1].children[1].children.at(-1).textContent,/配色不同.*英寸不同/);
+  assert.equal(f.calls.filter(c=>c.kind==='sku-index').length,1);await f.search();
+  assert.equal(f.calls.filter(c=>c.kind==='sku-index').length,1,'repeated queries reuse the loaded catalogue index');
+});
+
+test('SKU index or OCR failure keeps visual search usable and states which evidence was unavailable',async()=>{
+  for(const kind of ['skuIndex','recognize']){
+    const products=[product('red',{name:'7英寸红白'})],entries=catalogueReferences(products).map(ref=>({...ref,text:'7英寸红白',rgb:Buffer.alloc(768,255).toString('base64'),width:750,height:750}));
+    const f=fixture({products,sku:{text:'7英寸红白',index:{schema:'logo-studio-sku-search/1',entries}}});
+    f.hooks[kind]=async()=>{throw Error('temporary failure');};f.finder.open();f.upload(file());await f.ready();await f.search();
+    assert.equal(f.cards().length,1);assert.deepEqual(f.selected,[]);
+    assert.match(f.$('finderStatus').textContent,kind==='skuIndex'?/索引暂不可用/:/文字识别未完成/);
+  }
+});
+
+test('closing during SKU OCR aborts and discards late text before native matching',async()=>{
+  const products=[product('red')],f=fixture({products,sku:{text:'',index:{schema:'logo-studio-sku-search/1',entries:[]}}}),entered=deferred(),gate=deferred();
+  f.hooks.recognize=(image,options)=>{entered.resolve(options);return gate.promise;};
+  f.finder.open();f.upload(file());await f.ready();const pending=f.search(),options=await entered.promise;
+  f.finder.close();assert.equal(options.signal.aborted,true);gate.resolve({text:'7英寸红白'});await pending;
+  assert.equal(f.calls.some(c=>c.kind==='match'),false);assert.equal(f.cards().length,0);assert.equal(f.$('finderEvidence').hidden,true);
 });

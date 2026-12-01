@@ -11,7 +11,7 @@ import {cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSu
 import {createTemporaryProductEditor} from './temporary-product-editor.js?v=62d21914cd90';
 import {createSurfaceEditor} from './surface-editor.js?v=95cb8f92bb48';
 import {createOrderTools} from './order-tools.js?v=bc2caf3aa532';
-import {createProductFinder} from './product-finder.js?v=fd5922285e0f';
+import {createProductFinder} from './product-finder.js?v=ffeb1b747569';
 import {orderFieldsFromRecognition,buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=1d732d9fbd20';
 
 import {curveTrace,validateArc,validateArcGlyphs,maxArcAngle} from './arc-core.js?v=61419bb55483';

@@ -57,6 +57,17 @@ export async function recognizeOrderScreenshot(dataUrl, {signal} = {}) {
   return request('/v1/recognize', {body: {image: dataUrl}, timeout: 60000, signal});
 }
 
+/** SKU OCR shares the existing helper endpoint, with product-search cancellation
+ * semantics so a closed finder cannot install late text into a new search. */
+export async function recognizeProductScreenshot(dataUrl, {signal} = {}) {
+  checkCancellation(signal);
+  if (!validImage(dataUrl)) throw new Error('SKU 文字识别需要有效的商品图片');
+  if (!session || !productSearchSupported) await connectOrderHelper({forProductSearch: true, signal});
+  const result = await request('/v1/recognize', {body: {image: dataUrl}, timeout: 60000, signal, preserveAbort: true});
+  if (typeof result?.text !== 'string') throw new Error('SKU 文字识别返回格式无效');
+  return {text: result.text};
+}
+
 export async function copyOrderFiles(packet) {
   if (!session || !copySupported) await connectOrderHelper({forCopy: true});
   const result = await request('/v1/copy', {body: packet});

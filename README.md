@@ -91,3 +91,10 @@
 大图库使用助手1.3.0的10000条特征索引与本机持久缓存；仅内容SHA对应的Vision revision1/scaleFit特征安全归档，不保存客户查询图片。缓存位于用户Application Support/LogoStudioProductFeatures，可重新建立。站点已声明的缩略图searchId先通过available查询，命中后无需下载、解码或重新索引整库；前端和模板列表按60条分页。预热CLI `OrderHelper --index-products` 只接受本地显式执行的stdin路径清单，不对HTTP开放任意路径访问。
 
 新增照片和缩略图按确定顺序存入最多12MiB的R2资源包，网页仍使用各照片独立URL、SHA、MIME、ETag和范围语义；Worker仅流式读取该照片所在字节段。构建清理并重建web/.asset-packs/，此派生目录不入Git，上传清单指向包文件；上传结束后按原流程关闭维护入口并移除临时secret。
+
+
+SKU 图检索优化：保留完整 SKU 海报的文字、配色和排版，用独立的 `sku-search-index.json` 关联当前产品与视角；索引通过原图内容摘要增量执行本机 OCR，不修改产品货号和已标定参数。运行 `python3 scripts/prepare-sku-search.py` 重建，依赖 macOS Vision、Swift 命令行工具和现有 Pillow。图库新增或派生图片变动后需重建该索引；运行时严格核对图片、缩略图和 searchId，失效条目继续参与原有外观匹配，不会套用旧规格。
+
+查询同时比较整图和可选的均匀外框裁切，读取明确标注的型号、配色、英寸、直径和高度参与排序。规格缺失保持未知，多规格海报不强行指定一个值；冲突在候选卡片上提示。OCR 可能遗漏小数点，已匹配型号和配色时保留候选及冲突提示，不将文字识别当作实测结论。未找到规格齐全且一致的候选时明确提示仅供对照。查询图片及其文字仅在浏览器与已安装的 1.3.0 本机助手之间处理，不保存到图库、不自动选用产品。索引或 OCR 暂不可用时保留外观查找并显示缺失提示。
+
+本次验收使用 24 张图库参考图生成的 48 张缩放/JPEG 压缩/加边框图片，比对全部 3178 个参考视角。该测试衡量已有图片变换后的检索能力，不代表不同实拍角度或所有客户图片的同款识别准确率。相关单元与浮窗集成回归在 `tests/sku-search-core.test.mjs`、`tests/product-finder.test.mjs` 和 `tests/order-helper-client.test.mjs`。
