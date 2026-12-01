@@ -2,7 +2,7 @@
 export const ARTWORK_FIELDS = Object.freeze([
   'logoData', 'logoName', 'logoSource', 'textLogo', 'logoOriginalData',
   'logoEdit', 'logoNeedsCleanup', 'traceOptions', 'placement', 'viewPlacements',
-  'appearanceMode', 'logoColorData',
+  'appearanceMode', 'logoColorData', 'foodMotif',
 ]);
 
 export const MAX_ARTWORKS = 24;
@@ -26,6 +26,7 @@ export function createArtwork(overrides = {}) {
     logoNeedsCleanup: false,
     appearanceMode: 'mono',
     logoColorData: null,
+    foodMotif: null,
     traceOptions: { threshold: 200, invert: false, speckle: 0, maxSize: 2400 },
     placement: {
       widthMm: 40, heightMm: 10, x: 0, y: 0, rotation: 0,

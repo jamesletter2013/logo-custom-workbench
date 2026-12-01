@@ -21,7 +21,7 @@ test('legacy migration retains exact artwork data, confirmation, and photo snaps
   assert.equal(project.schema, 'logo-workbench/2');
   assert.equal(project.objects.length, 1);
   assert.equal(project.activeObjectId, object.id);
-  const addedDefaults = { appearanceMode: 'mono', logoColorData: null };
+  const addedDefaults = { appearanceMode: 'mono', logoColorData: null, foodMotif: null };
   for (const field of ARTWORK_FIELDS) assert.deepEqual(object[field], Object.hasOwn(input, field) ? input[field] : addedDefaults[field], field);
   for (const field of ['id', 'orderNo', 'customerName', 'productId', 'productViewId', 'templateSnapshot', 'revision', 'confirmed', 'createdAt', 'updatedAt']) {
     assert.deepEqual(project[field], input[field], field);

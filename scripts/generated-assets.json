@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "0a68c22af18f7433c6ca3cb2efd6c9782a44f0f2b0d8c69ff1e6879f60b79856",
+  "sourceSha256": "4d0f219caeffbef571d5a76c4891813edb411dcc70a394ac610bef57d6d4c617",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "f789fae2333459c19cda645003561ebf8a7955724a4ea59b879dfde7c1c15505",
-      "bytes": 97960,
+      "sha256": "d7eb08d32ba255e7aebf6ee70a5a51b9f1de80138f8e1f7c6056fb372f9e3d65",
+      "bytes": 100535,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 28797
+      "compressedBytes": 29313
     },
     {
       "logicalPath": "arc-core.js",
@@ -1550,12 +1550,44 @@
       "compressedBytes": 1845
     },
     {
+      "logicalPath": "food-motif-artwork.js",
+      "source": "food-motif-artwork.js",
+      "sha256": "3d31c54658fe01f47449eeaf680014da3ca8f38545a0cd34aae7a672c5b631ea",
+      "bytes": 2972,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 1519
+    },
+    {
+      "logicalPath": "food-motif-picker.css",
+      "source": "food-motif-picker.css",
+      "sha256": "6aadd11a9d5a14dca5275ae102f70605296a7f0b350a2148ffe0fbff656408a6",
+      "bytes": 5032,
+      "contentType": "text/css; charset=utf-8",
+      "compressedBytes": 1498
+    },
+    {
+      "logicalPath": "food-motif-picker.js",
+      "source": "food-motif-picker.js",
+      "sha256": "dd0f587e53adb239bca9ff6c2686365ab2fe4e90e10e8fe937438a291e1ff92e",
+      "bytes": 5161,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 1996
+    },
+    {
+      "logicalPath": "food-motifs.js",
+      "source": "food-motifs.js",
+      "sha256": "c6181eaa3543c4faa8760f7f26271a12354be580a1c6382e1350c2507f9cb64f",
+      "bytes": 14292,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 5764
+    },
+    {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "2a195d5de271c4af62bc5602a9c1e86ea5da28a9dc6f2e467d110d499c589427",
-      "bytes": 23681,
+      "sha256": "0fa0df4149e60c9aec73dbeb4a952ef13c0bf77e93599c028230ad34f1eff508",
+      "bytes": 23886,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 6735
+      "compressedBytes": 6788
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1664,10 +1696,10 @@
     {
       "logicalPath": "project-artwork.js",
       "source": "project-artwork.js",
-      "sha256": "4c0120582a69d9a7655b58c3974daa63dfeb9879563051ecbeaa7d7aed55ccbc",
-      "bytes": 3679,
+      "sha256": "e9de4061e754dee5d5dd8a5dae982786f8ad1426c2cc3f1f5d4a8316f9cbc68e",
+      "bytes": 3713,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 1596
+      "compressedBytes": 1610
     },
     {
       "logicalPath": "sku-search-core.js",

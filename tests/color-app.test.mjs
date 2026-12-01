@@ -80,7 +80,7 @@ function fixture() {
     artworkTraces:new Map(project.objects.map(object=>[object.id,{data:object.logoData,options:JSON.stringify(object.traceOptions),trace:rawTrace}])),
     loading:false,confirmationPending:false,logoPending:false,tracePending:false,productViewPending:false,storageErrorShown:false,saveTimer:null,logoUploadGeneration:4,traceGeneration:0,
     restoreGeneration:0,traceTimer:null,productGeneration:0,drag:null,objectSelected:true,objectTransformMode:'scale',logoImage:null,
-    logoEditor:{close(){}},textLogoEditor:{close(){}},arcTool:{deactivate(){}},surfaceTool:{active:false,dragging:false,deactivate(){},sync(){}},products:[],customProducts:[],availableProducts:()=>[],renderProductViews(){},
+    logoEditor:{close(){}},textLogoEditor:{close(){}},foodMotifPicker:{close(){}},arcTool:{deactivate(){}},surfaceTool:{active:false,dragging:false,deactivate(){},sync(){}},products:[],customProducts:[],availableProducts:()=>[],renderProductViews(){},
     trace:rawTrace,scene:{scale:1},
     selectedProduct:{name:'白色餐盘',viewLabel:'正面'},productImage:{name:'product',naturalWidth:400,naturalHeight:300},
     displayPosition:()=>({x:context.project.placement.x,y:context.project.placement.y}),
