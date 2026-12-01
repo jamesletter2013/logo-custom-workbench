@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "uploadEnabled": true,
+  "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "2b888ae6b534f47be780b524e358755158c2a60bb0aa38b05bce7df0d207dbad",
+  "sourceSha256": "23e482cc17926903b2aa9cfb1f110c157204caf0276977382a7a9daf75e41800",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -1624,10 +1624,10 @@
     {
       "logicalPath": "products.json",
       "source": "products.json",
-      "sha256": "dd73d4a980c38fd490701c48c785bc0cc11d02089bb1373821594f5665313fd3",
-      "bytes": 32740,
+      "sha256": "bbaec4c63a802ce8772ac9068302478a3295d140af038a0ddfcec0075743075a",
+      "bytes": 9029484,
       "contentType": "application/json; charset=utf-8",
-      "compressedBytes": 3475
+      "compressedBytes": 553507
     },
     {
       "logicalPath": "project-artwork.js",
