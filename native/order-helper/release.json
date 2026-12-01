@@ -1,0 +1,8 @@
+{
+  "version": "1.0.0",
+  "platforms": [
+    "macOS 13+ arm64",
+    "macOS 13+ x86_64"
+  ],
+  "sha256": "0b9b9e704e208f4de34e35de900ee93e2c71d25280443c82169c6d0ce8491d70"
+}

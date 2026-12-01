@@ -1,0 +1,37 @@
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const run = promisify(execFile);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const output = path.join(root, '.native-build');
+const bundle = path.join(output, '定制交接助手.app');
+const binary = path.join(bundle, 'Contents/MacOS/OrderHelper');
+await mkdir(path.dirname(binary), {recursive: true});
+const source = path.join(root, 'native/order-helper/main.swift');
+await Promise.all(['arm64', 'x86_64'].map(arch => run('xcrun', ['swiftc', '-swift-version', '5', '-O', '-target', `${arch}-apple-macosx13.0`, '-framework', 'AppKit', '-framework', 'Vision', '-framework', 'Network', source, '-o', path.join(output, `OrderHelper-${arch}`)])));
+await run('xcrun', ['lipo', '-create', path.join(output, 'OrderHelper-arm64'), path.join(output, 'OrderHelper-x86_64'), '-output', binary]);
+await writeFile(path.join(bundle, 'Contents/Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>OrderHelper</string>
+<key>CFBundleIdentifier</key><string>local.logo-studio.order-helper</string>
+<key>CFBundleName</key><string>定制交接助手</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Logo Studio Helper</string><key>CFBundleURLSchemes</key><array><string>logo-studio-helper</string></array></dict></array>
+</dict></plist>\n`);
+await run('codesign', ['--force', '--sign', '-', bundle]);
+await run(binary, ['--self-test']);
+await mkdir(path.join(root, 'web/downloads'), {recursive: true});
+const archive = path.join(root, 'web/downloads/order-helper-macos.zip');
+await run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', bundle, archive]);
+const {stdout} = await run('shasum', ['-a', '256', archive]);
+await writeFile(path.join(root, 'native/order-helper/release.json'), JSON.stringify({version: '1.0.0', platforms: ['macOS 13+ arm64', 'macOS 13+ x86_64'], sha256: stdout.split(/\s/)[0]}, null, 2) + '\n');
+console.log(JSON.stringify({bundle, archive, bytes: (await readFile(archive)).length, selfTest: 'passed'}));

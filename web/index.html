@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="./arc-editor.css?v=2a70f5c752c9">
   <link rel="stylesheet" href="./workspace-layout.css?v=20261201">
   <link rel="stylesheet" href="./preview-controls.css?v=a9aa4f8f3059">
+  <link rel="stylesheet" href="./order-handoff.css?v=20261201">
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -125,7 +126,7 @@
           </section>
 
           <aside class="settings-column">
-            <section class="panel placement-panel" aria-labelledby="placement-heading">
+            <section class="panel placement-panel" aria-labelledby="placement-heading" hidden inert aria-hidden="true">
               <div class="panel-heading"><div><span class="section-kicker">排版</span><h2 id="placement-heading">尺寸与位置</h2></div></div>
               <div class="field-grid two-columns">
                 <label class="field" for="logoWidth"><span class="field-label">宽度 <span>mm</span></span><input id="logoWidth" type="number" min="0.1" step="0.1" value="50" inputmode="decimal"></label>
@@ -148,17 +149,26 @@
 
             <section class="panel order-panel" aria-labelledby="order-heading">
               <div class="panel-heading"><div><span class="section-kicker">交接</span><h2 id="order-heading">客户与订单</h2></div></div>
-              <label class="field" for="customerName"><span class="field-label">客户名称</span><input id="customerName" type="text" placeholder="填写客户或店名" autocomplete="off"></label>
-              <label class="field" for="orderNo"><span class="field-label">订单编号</span><input id="orderNo" type="text" placeholder="用于区分本次定制" autocomplete="off"></label>
-              <label class="field" for="orderNote"><span class="field-label">订单备注</span><textarea id="orderNote" rows="2" placeholder="规格、工艺或客户要求"></textarea></label>
+              <div class="order-capture">
+                <button id="orderPasteZone" class="order-paste-zone" type="button"><strong>粘贴订单截图或复制文本</strong><span>千牛 / 抖店 / 拼多多 · 含备注</span></button>
+                <div class="order-capture-actions"><button id="chooseOrderScreenshot" class="text-button" type="button">选择截图</button><button id="connectOrderHelper" class="text-button" type="button">连接本机助手</button><input id="orderScreenshotInput" type="file" accept="image/png,image/jpeg,image/webp" aria-label="选择订单截图" hidden></div>
+                <p id="orderCaptureStatus" class="order-capture-status" role="status" aria-live="polite">点上方后按 Ctrl+V / ⌘V，截图在本机识别。</p>
+                <div id="orderHelperLinks" class="order-helper-links"><a href="logo-studio-helper://open">打开助手</a><a href="./downloads/order-helper-macos.zip" download>下载 macOS 助手</a></div>
+              </div>
+              <label class="field" for="customerName"><span class="field-label">客户名称</span><input id="customerName" maxlength="100" type="text" placeholder="填写客户或店名" autocomplete="off"></label>
+              <label class="field" for="orderNo"><span class="field-label">订单编号</span><input id="orderNo" maxlength="100" type="text" placeholder="用于区分本次定制" autocomplete="off"></label>
+              <label class="field" for="orderNote"><span class="field-label">订单备注</span><textarea id="orderNote" maxlength="2000" rows="2" placeholder="规格、工艺或客户要求"></textarea></label>
+              <label class="order-extra-details" for="orderDetails"><span>收货 / 商品信息</span><textarea id="orderDetails" maxlength="4000" placeholder="截图识别后自动填写，支持手动修改"></textarea></label>
             </section>
 
             <section class="panel output-panel" aria-labelledby="output-heading">
               <div class="panel-heading"><div><span class="section-kicker">输出</span><h2 id="output-heading">确认与下载</h2></div></div>
-              <button id="downloadProof" class="btn btn-secondary full-width" type="button" disabled>下载 PNG 效果图</button>
-              <button id="openConfirm" class="btn btn-primary full-width" type="button" disabled><svg class="icon"><use href="#i-check"/></svg>记录客户确认</button>
+              <div class="proof-confirm-actions"><button id="downloadProof" class="btn btn-secondary full-width" type="button" disabled>下载 PNG 效果图</button>
+              <button id="openConfirm" class="btn btn-primary full-width" type="button" disabled><svg class="icon"><use href="#i-check"/></svg>记录客户确认</button></div>
               <div class="production-downloads"><button id="downloadPlt" class="btn btn-dark" type="button" disabled>下载 PLT</button><button id="downloadSvg" class="btn btn-secondary" type="button" disabled>下载 SVG</button></div>
-              <p class="field-hint confirmation-hint">确认记录用于记录已取得的客户确认。修改内容后，需要核对新的版本。</p>
+              <button id="copyHandoff" class="btn btn-primary full-width copy-handoff" type="button" disabled>一键复制信息＋效果图＋PLT</button>
+              <p id="handoffState" class="handoff-state" role="status" aria-live="polite">确认资料自动准备，客户确认后点“记录客户确认”即可。</p>
+
             </section>
           </aside>
         </div>
@@ -182,13 +192,7 @@
     </main>
   </div>
 
-  <dialog id="confirmDialog" class="confirmation-dialog" aria-labelledby="confirm-title">
-    <div class="dialog-heading"><span class="dialog-mark"><svg class="icon"><use href="#i-check"/></svg></span><p class="section-kicker">确认记录</p><h2 id="confirm-title">保存当前版本的客户确认</h2><p>请在已取得客户确认后填写。本记录关联当前的 LOGO、产品、尺寸与位置。</p></div>
-    <div id="confirmSummary" class="confirm-summary">当前版本的项目摘要</div>
-    <div class="dialog-fields"><label class="field" for="confirmPerson"><span class="field-label">确认对象或联系人</span><input id="confirmPerson" type="text" placeholder="例如：客户姓名或店铺负责人" autocomplete="off"></label><label class="field" for="confirmNote"><span class="field-label">确认说明</span><textarea id="confirmNote" rows="3" placeholder="记录确认渠道、时间或客户原话"></textarea></label><label class="checkbox-label confirm-agreement" for="confirmSize"><input id="confirmSize" type="checkbox" required><span>已核对实际 Logo 尺寸。</span></label><label class="checkbox-label confirm-agreement" for="confirmAgree"><input id="confirmAgree" type="checkbox" required><span>我已取得客户对当前版本效果、尺寸和位置的确认。</span></label></div>
-    <div class="dialog-actions"><button id="confirmCancel" class="btn btn-secondary" type="button">取消</button><button id="confirmSubmit" class="btn btn-primary" type="button">保存确认记录</button></div>
-  </dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=fdb6399e82f1"></script>
+  <script type="module" src="./app.js?v=order-handoff-4ce9eeac5549"></script>
 </body>
 </html>
