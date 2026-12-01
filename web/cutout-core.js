@@ -18,6 +18,9 @@
  * inside a narrow decorative frame. This changes polarity, never the crop.
  * When the edge is transparent, auto instead retains the dominant visible ink
  * polarity. color keeps pixels within RGB Euclidean tolerance of color;
+ * hue retains its circular HSV hue family across brightness gradients while
+ * rejecting pixels below saturationThreshold or above maxLuminance. It
+ * requires a chromatic sample; the default maxLuminance of 255 keeps all tones.
  * background keeps pixels OUTSIDE it. background can infer its reference color
  * from the visible crop edge when options.color is omitted.
  *
@@ -35,7 +38,7 @@ export class CutoutError extends Error {
   }
 }
 
-const MODES = new Set(['auto', 'light', 'dark', 'color', 'background']);
+const MODES = new Set(['auto', 'light', 'dark', 'color', 'background', 'hue']);
 const MAX_PIXELS = 40_000_000;
 const MAX_MANUAL_STROKES = 10_000;
 const MAX_STROKE_POINTS = 10_000;
@@ -88,6 +91,17 @@ function validateColor(value) {
   }
   return Array.from(value);
 }
+
+function hsv(r, g, b) {
+  const maximum = Math.max(r, g, b), minimum = Math.min(r, g, b), chroma = maximum - minimum;
+  if (!chroma) return { hue: 0, saturation: 0, chroma: 0 };
+  const sector = maximum === r ? ((g - b) / chroma + 6) % 6
+    : maximum === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4;
+  return { hue: sector * 60, saturation: chroma / maximum, chroma };
+}
+
+const hueDistance = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+const isChromaticSample = color => color.saturation >= .12 && color.chroma >= 24;
 
 function normalizeRect(rect, imageWidth, imageHeight, label) {
   if (!rect || typeof rect !== 'object' || Array.isArray(rect) ||
@@ -243,9 +257,87 @@ function autoMode(image, crop, erased, edge, alphaThreshold, threshold) {
 }
 
 /**
+ * Suggest the dominant chromatic family inside a crop, never a guessed color
+ * for grayscale input. Saturation and alpha weight the evidence; reduced edge
+ * weights keep narrow picture frames from outweighing the interior artwork.
+ * The returned RGB is a representative sample, not an extraction decision.
+ * Callers explicitly opt into hue mode and can replace it with a picked color.
+ * @param {{width:number,height:number,data:ArrayLike<number>}} imageData
+ * @param {{crop?:{x:number,y:number,width:number,height:number},alphaThreshold?:number}} options
+ * @returns {number[]}
+ */
+export function suggestLogoColor(imageData, options = {}) {
+  validateImage(imageData);
+  if (!options || typeof options !== 'object' || Array.isArray(options)) fail('取色参数必须是一个对象', 'INVALID_OPTIONS');
+  const alphaThreshold = validateRange(options.alphaThreshold, 1, 1, 255, '透明边缘阈值');
+  const crop = normalizeRect(options.crop === undefined ? { x: 0, y: 0, width: imageData.width, height: imageData.height } : options.crop,
+    imageData.width, imageData.height, '裁切区域');
+  const bins = Array.from({ length: 72 }, () => ({ weight: 0, r: 0, g: 0, b: 0, sample: null, sampleWeight: 0 }));
+  for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+    const at = ((crop.top + y) * imageData.width + crop.left + x) * 4, alpha = imageData.data[at + 3];
+    if (alpha < alphaThreshold) continue;
+    const r = imageData.data[at], g = imageData.data[at + 1], b = imageData.data[at + 2], color = hsv(r, g, b);
+    if (!isChromaticSample(color)) continue;
+    const u = (x + .5) / crop.width, v = (y + .5) / crop.height;
+    const interior = Math.min(1, Math.min(u, 1 - u, v, 1 - v) / .18);
+    const weight = (.05 + .95 * interior * interior) * (.5 + .5 * color.saturation) * alpha / 255;
+    const bin = bins[Math.floor(color.hue / 5)];
+    bin.weight += weight; bin.r += r * weight; bin.g += g * weight; bin.b += b * weight;
+    if (weight > bin.sampleWeight) { bin.sample = [r, g, b]; bin.sampleWeight = weight; }
+  }
+  let best = -1, bestScore = 0;
+  for (let i = 0; i < bins.length; i++) {
+    const score = bins.reduce((sum, bin, j) => sum + bin.weight * Math.max(0, 1 - hueDistance(i * 5 + 2.5, j * 5 + 2.5) / 60), 0);
+    if (score > bestScore) { best = i; bestScore = score; }
+  }
+  if (best < 0) fail('保留范围内没有明显彩色图案，请取样彩色笔画，或改用深浅模式。', 'NO_CHROMATIC_COLOR');
+  const family = bins.filter((_, i) => hueDistance(best * 5 + 2.5, i * 5 + 2.5) <= 65);
+  const weight = family.reduce((sum, bin) => sum + bin.weight, 0);
+  const representative = ['r', 'g', 'b'].map(channel => Math.round(family.reduce((sum, bin) => sum + bin[channel], 0) / weight));
+  // Averaging pale adjacent hues can become less chromatic than either input.
+  // Always return a sample that hue mode itself can accept.
+  return isChromaticSample(hsv(...representative)) ? representative
+    : family.reduce((strongest, bin) => bin.weight > strongest.weight ? bin : strongest).sample.slice();
+}
+
+/**
+ * Suggest a tunable brightness ceiling for a selected hue family. The 85th
+ * percentile removes its palest tones as an initial detail setting, without
+ * sharpening, redrawing, or changing any source pixel. Ceil luminance bins
+ * keep an exactly flat color when its Rec.709 luminance is fractional.
+ * Manual strokes, blankBase and an existing maxLuminance do not influence the
+ * suggestion; callers must still inspect the resulting transparent preview.
+ * @param {{width:number,height:number,data:ArrayLike<number>}} imageData
+ * @param {{color:number[],hueTolerance?:number,saturationThreshold?:number,
+ * crop?:{x:number,y:number,width:number,height:number},alphaThreshold?:number}} options
+ * @returns {number}
+ */
+export function suggestLogoToneThreshold(imageData, options = {}) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) fail('浅色纹路参数必须是一个对象', 'INVALID_OPTIONS');
+  const candidate = extractLogoPixels(imageData, { ...options, mode: 'hue', maxLuminance: 255, manualStrokes: [], blankBase: false });
+  if (!candidate.foregroundCount) fail('当前范围内没有匹配的彩色像素，请重新取色或调整同色系范围。', 'NO_HUE_PIXELS');
+  const crop = normalizeRect(options.crop === undefined ? { x: 0, y: 0, width: imageData.width, height: imageData.height } : options.crop,
+    imageData.width, imageData.height, '裁切区域');
+  const histogram = new Uint32Array(256);
+  for (let y = 0; y < candidate.height; y++) for (let x = 0; x < candidate.width; x++) {
+    if (!candidate.data[(y * candidate.width + x) * 4 + 3]) continue;
+    const at = ((crop.top + y) * imageData.width + crop.left + x) * 4;
+    histogram[Math.ceil(luminance(imageData.data[at], imageData.data[at + 1], imageData.data[at + 2]))]++;
+  }
+  const rank = Math.ceil(candidate.foregroundCount * .85);
+  let cumulative = 0;
+  for (let value = 0; value < histogram.length; value++) {
+    cumulative += histogram[value];
+    if (cumulative >= rank) return value;
+  }
+  return 255;
+}
+
+/**
  * @param {{width:number,height:number,data:ArrayLike<number>}} imageData
  * @param {{crop?:{x:number,y:number,width:number,height:number},mode?:string,
  * threshold?:number,color?:number[],tolerance?:number,alphaThreshold?:number,
+ * hueTolerance?:number,saturationThreshold?:number,maxLuminance?:number,
  * eraseRects?:Array<{x:number,y:number,width:number,height:number}>,blankBase?:boolean,
  * manualStrokes?:Array<({shape?:'brush',mode:'add'|'erase',radius:number,points:Array<[number,number]>}|
  * {shape:'rect',mode:'erase',rect:{x:number,y:number,width:number,height:number}})>}} options
@@ -257,15 +349,25 @@ export function extractLogoPixels(imageData, options = {}) {
     fail('抠图参数必须是一个对象', 'INVALID_OPTIONS');
   }
   const requestedMode = options.mode === undefined ? 'auto' : options.mode;
-  if (!MODES.has(requestedMode)) fail('请选择自动、亮字、暗字、取色或去背景模式', 'INVALID_MODE');
+  if (!MODES.has(requestedMode)) fail('请选择自动、亮字、暗字、取色、同色系或去背景模式', 'INVALID_MODE');
   const blankBase = options.blankBase === undefined ? false : options.blankBase;
   if (typeof blankBase !== 'boolean') fail('空白底稿选项必须是布尔值', 'INVALID_OPTIONS');
   const manualStrokes = validateStrokes(options.manualStrokes);
   const threshold = validateRange(options.threshold, 160, 0, 255, '亮度阈值');
   const alphaThreshold = validateRange(options.alphaThreshold, 1, 1, 255, '透明边缘阈值');
   const tolerance = validateRange(options.tolerance, 80, 0, 442, '颜色容差');
+  const hueTolerance = validateRange(options.hueTolerance, 65, 1, 180, '色相容差');
+  const saturationThreshold = validateRange(options.saturationThreshold, .12, 0, 1, '最低饱和度');
+  const maxLuminance = validateRange(options.maxLuminance, 255, 0, 255, '浅色纹路分界');
   let referenceColor = options.color === undefined ? null : validateColor(options.color);
   if (!blankBase && requestedMode === 'color' && !referenceColor) fail('请先选择要保留的图案颜色', 'INVALID_COLOR');
+  let referenceHue;
+  if (requestedMode === 'hue') {
+    if (!referenceColor || !isChromaticSample(hsv(...referenceColor))) {
+      fail('请取样有明显色彩的图案；灰黑白图案请使用深浅模式。', 'INVALID_COLOR');
+    }
+    referenceHue = hsv(...referenceColor).hue;
+  }
   if (options.eraseRects !== undefined && !Array.isArray(options.eraseRects)) {
     fail('擦除区域需要使用矩形数组', 'INVALID_OPTIONS');
   }
@@ -308,6 +410,10 @@ export function extractLogoPixels(imageData, options = {}) {
     let foreground;
     if (mode === 'light') foreground = luminance(r, g, b) >= threshold;
     else if (mode === 'dark') foreground = luminance(r, g, b) <= threshold;
+    else if (mode === 'hue') {
+      const color = hsv(r, g, b);
+      foreground = color.chroma > 0 && color.saturation >= saturationThreshold && hueDistance(color.hue, referenceHue) <= hueTolerance && luminance(r, g, b) <= maxLuminance;
+    }
     else {
       const dr = r - referenceColor[0], dg = g - referenceColor[1], db = b - referenceColor[2];
       const distanceSquared = dr * dr + dg * dg + db * db;

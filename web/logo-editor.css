@@ -8,3 +8,4 @@
 @media(max-width:760px){.logo-editor-dialog .cutout-scroll{height:300px;max-height:40dvh}}
 .logo-editor-dialog .cutout-controls{grid-template-columns:minmax(180px,2fr) repeat(3,minmax(115px,1fr)) 90px}
 @media(max-width:960px){.logo-editor-dialog .cutout-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cutout-hue-controls:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin:0 0 18px;padding:14px;border:1px solid var(--studio-control-border,#ceced3);border-radius:10px;background:#f7f8fa}.cutout-hue-controls label{display:grid;gap:7px;font-size:14px}.cutout-hue-controls p{grid-column:1/-1;margin:0;color:var(--studio-secondary,#515154)}@media(max-width:760px){.cutout-hue-controls:not([hidden]){grid-template-columns:minmax(0,1fr)}}

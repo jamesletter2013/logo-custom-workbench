@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
 const code = await readFile(new URL('../web/cutout-core.js', import.meta.url), 'utf8');
-const { extractLogoPixels, CutoutError } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const { extractLogoPixels, suggestLogoColor, suggestLogoToneThreshold, CutoutError } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 
 const white = [255,255,255,255], black = [0,0,0,255], red = [204,22,34,255];
 function image(width, height, draw, background = white) {
@@ -366,5 +366,131 @@ test('invalid alpha cutoffs are rejected even when a blank mask or empty image i
       assert.throws(()=>extractLogoPixels(source,{alphaThreshold,blankBase:true}),
         e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
     }
+  }
+});
+
+test('hue extraction keeps green, cyan highlights and yellow-green gradients while excluding white, gray, red and gold',()=>{
+  const colors=[[3,160,55,255],[129,197,199,255],[176,214,115,255],white,[180,180,180,255],red,[214,174,123,255],[245,250,248,255]];
+  const source=image(colors.length,1,x=>colors[x]),before=source.data.slice();
+  const result=extractLogoPixels(source,{mode:'hue',color:[20,160,55]});
+  assert.equal(result.mode,'hue');assert.equal(result.foregroundCount,3);
+  for(let x=0;x<colors.length;x++)assert.equal(pixel(result,x,0)[3],x<3?255:0,`sample ${x}`);
+  assert.deepEqual(source.data,before);
+});
+
+test('circular hue distance joins red samples across zero degrees and obeys the requested tolerance',()=>{
+  const source=image(5,1,x=>[[200,20,40,255],[200,40,20,255],[255,4,0,255],[255,0,4,255],[0,200,0,255]][x]);
+  const redFamily=extractLogoPixels(source,{mode:'hue',color:[255,0,0],hueTolerance:10});
+  assert.equal(redFamily.foregroundCount,4);assert.equal(pixel(redFamily,4,0)[3],0);
+  const narrow=extractLogoPixels(source,{mode:'hue',color:[255,0,0],hueTolerance:1});
+  assert.equal(narrow.foregroundCount,2);assert.equal(pixel(narrow,2,0)[3],255);assert.equal(pixel(narrow,3,0)[3],255);
+});
+
+test('hue extraction applies saturation and alpha cutoffs independently and never assigns a hue to exact gray',()=>{
+  const source=image(5,1,x=>[[200,180,180,255],[200,160,160,255],[200,20,20,127],[200,20,20,128],[100,100,100,255]][x]);
+  const settings={mode:'hue',color:[200,20,20],hueTolerance:5,alphaThreshold:128};
+  const result=extractLogoPixels(source,settings);
+  assert.equal(result.foregroundCount,2);assert.equal(pixel(result,0,0)[3],0);assert.equal(pixel(result,1,0)[3],255);
+  assert.equal(pixel(result,2,0)[3],0);assert.equal(pixel(result,3,0)[3],255);assert.equal(pixel(result,4,0)[3],0);
+  const permissive=extractLogoPixels(source,{...settings,saturationThreshold:0});
+  assert.equal(permissive.foregroundCount,3);assert.equal(pixel(permissive,0,0)[3],255);assert.equal(pixel(permissive,4,0)[3],0);
+  assert.equal(extractLogoPixels(source,{...settings,saturationThreshold:.5}).foregroundCount,1);
+});
+
+test('hue recipes preserve original crop coordinates, ordered manual edits, transparency and JSON round trips',()=>{
+  const source=image(8,6,(x,y)=>x===4&&y>=1&&y<=4?[20,160,55,y===1?20:255]:white),before=source.data.slice();
+  const settings={mode:'hue',color:[20,160,55],hueTolerance:65,saturationThreshold:.12,alphaThreshold:128,
+    crop:{x:2,y:1,width:4,height:4},eraseRects:[{x:4,y:2,width:1,height:1}],manualStrokes:[
+      {mode:'add',radius:.25,points:[[3.5,2.5]]},
+      {shape:'rect',mode:'erase',rect:{x:4,y:3,width:1,height:1}},
+      {mode:'add',radius:.25,points:[[4.5,3.5]]},
+    ]},recipe=JSON.parse(JSON.stringify(settings));
+  const result=extractLogoPixels(source,settings);
+  assert.equal(result.foregroundCount,3);assert.equal(pixel(result,2,0)[3],0,'low-alpha ink remains transparent');
+  assert.equal(pixel(result,2,1)[3],0,'rectangle erase removes selected ink');
+  assert.equal(pixel(result,1,1)[3],255,'manual add paints over excluded white');
+  assert.equal(pixel(result,2,2)[3],255,'later manual add restores an erased pixel');
+  assert.deepEqual(extractLogoPixels(source,recipe).data,result.data);assert.deepEqual(settings,recipe);assert.deepEqual(source.data,before);
+  assert.equal(extractLogoPixels(source,{...settings,blankBase:true}).foregroundCount,2);
+});
+
+test('hue extraction rejects absent or achromatic samples and invalid hue or saturation options',()=>{
+  const source=image(2,2),empty={width:0,height:0,data:new Uint8ClampedArray(0)};
+  for(const color of [undefined,null,[],[1,2],[256,0,0],[128,128,128],[255,254,254],[10,0,0],[200,185,185]]){
+    for(const bitmap of [source,empty])assert.throws(()=>extractLogoPixels(bitmap,{mode:'hue',color}),e=>e instanceof CutoutError&&e.code==='INVALID_COLOR');
+  }
+  for(const hueTolerance of [0,-1,181,NaN,Infinity,'65',null])assert.throws(()=>extractLogoPixels(source,{mode:'hue',color:[20,160,55],hueTolerance}),e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
+  for(const saturationThreshold of [-.01,1.01,NaN,Infinity,'.12',null])assert.throws(()=>extractLogoPixels(source,{mode:'hue',color:[20,160,55],saturationThreshold}),e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
+});
+
+test('suggested colors favor interior artwork over colored frames without hardcoding a color family',()=>{
+  for(const ink of [[20,160,55,255],[40,70,210,255],[200,30,175,255]]){
+    const source=image(61,51,(x,y)=>x<3||y<3||x>=58||y>=48?red:x>=21&&x<40&&y>=15&&y<36?ink:white),before=source.data.slice();
+    const color=suggestLogoColor(source);
+    assert.ok(color.every((value,i)=>Math.abs(value-ink[i])<25),`expected the interior ${ink.slice(0,3)} family, got ${color}`);
+    const result=extractLogoPixels(source,{mode:'hue',color,hueTolerance:20});
+    assert.equal(result.foregroundCount,19*21);assert.equal(pixel(result,0,0)[3],0);assert.equal(pixel(result,25,20)[3],255);
+    assert.deepEqual(source.data,before);
+  }
+});
+
+test('color suggestions honor original crop coordinates and alpha filtering, including red hue wraparound',()=>{
+  const source=image(12,8,(x,y)=>x<6?[20,160,55,255]:y<2?[0,0,255,10]:(x+y)%2?[210,20,35,255]:[210,35,20,255]);
+  const crop={x:6,y:0,width:6,height:8},color=suggestLogoColor(source,{crop,alphaThreshold:128});
+  assert.ok(color[0]>190&&color[1]<40&&color[2]<40,`expected red, got ${color}`);
+  const result=extractLogoPixels(source,{mode:'hue',color,crop,alphaThreshold:128,hueTolerance:15});
+  assert.equal(result.foregroundCount,36);
+});
+
+test('a representative of pale neighboring hue families remains a valid chromatic sample',()=>{
+  const source=image(2,1,x=>x?[198,200,176,255]:[200,176,176,255]),color=suggestLogoColor(source);
+  assert.ok(extractLogoPixels(source,{mode:'hue',color}).foregroundCount>0);
+});
+
+test('suggestions explicitly reject grayscale, transparent, empty and out-of-image crops instead of guessing a color',()=>{
+  const sources=[image(5,4,(x,y)=>x%2?black:white),image(3,3,()=>[130,128,129,255]),image(3,3,()=>[20,160,55,0]),{width:0,height:0,data:new Uint8ClampedArray(0)}];
+  for(const source of sources)assert.throws(()=>suggestLogoColor(source),e=>e instanceof CutoutError&&e.code==='NO_CHROMATIC_COLOR');
+  assert.throws(()=>suggestLogoColor(image(3,3,()=>red),{crop:{x:10,y:10,width:3,height:3}}),e=>e instanceof CutoutError&&e.code==='NO_CHROMATIC_COLOR');
+  for(const options of [null,[],{alphaThreshold:0},{crop:{x:0,y:0,width:-1,height:2}}])assert.throws(()=>suggestLogoColor(image(3,3,()=>red),options),e=>e instanceof CutoutError&&e.code.startsWith('INVALID_'));
+});
+
+test('a hue luminance ceiling is inclusive, leaves the default unchanged and preserves explicit hand edits',()=>{
+  const source=image(4,1,x=>[[0,100,0,255],[0,200,0,255],[0,240,0,255],white][x]),base={mode:'hue',color:[0,200,0]};
+  assert.equal(extractLogoPixels(source,base).foregroundCount,3);
+  assert.deepEqual(extractLogoPixels(source,{...base,maxLuminance:255}).data,extractLogoPixels(source,base).data);
+  const exact=200*.7152;
+  assert.equal(extractLogoPixels(source,{...base,maxLuminance:exact}).foregroundCount,2);
+  assert.equal(extractLogoPixels(source,{...base,maxLuminance:exact-.001}).foregroundCount,1);
+  const settings={...base,maxLuminance:100,manualStrokes:[{mode:'add',radius:.25,points:[[2.5,.5]]}]},before=structuredClone(settings);
+  const result=extractLogoPixels(source,settings);assert.equal(result.foregroundCount,2);assert.equal(pixel(result,2,0)[3],255);
+  assert.deepEqual(extractLogoPixels(source,JSON.parse(JSON.stringify(settings))).data,result.data);assert.deepEqual(settings,before);
+});
+
+test('tone suggestions use the candidate hue-family percentile and retain a flat bright yellow logo',()=>{
+  const yellow=[255,255,0,255],flat=image(7,4,()=>yellow),flatSettings={mode:'hue',color:yellow.slice(0,3)};
+  const threshold=suggestLogoToneThreshold(flat,flatSettings);
+  assert.equal(threshold,237);assert.equal(extractLogoPixels(flat,{...flatSettings,maxLuminance:threshold}).foregroundCount,28);
+  const source=image(20,1,x=>x<17?[0,140+x,0,255]:x<19?[160,230,160,255]:red);
+  const settings={mode:'hue',color:[0,180,0]},before=source.data.slice();
+  const suggested=suggestLogoToneThreshold(source,settings);
+  assert.equal(suggested,112,'17th of 19 selected green pixels rounds upward from 111.5712');
+  assert.equal(extractLogoPixels(source,{...settings,maxLuminance:suggested}).foregroundCount,17);
+  assert.deepEqual(source.data,before);
+});
+
+test('tone suggestions honor crop, hue and alpha, while ignoring a previous ceiling, blank base and added strokes',()=>{
+  const source=image(8,3,(x,y)=>x<4?red:x===7?[0,250,0,20]:[0,150+y,0,255]);
+  const settings={color:[0,180,0],hueTolerance:20,saturationThreshold:.2,crop:{x:4,y:0,width:4,height:3},alphaThreshold:128,maxLuminance:0,blankBase:true,manualStrokes:[{mode:'add',radius:1,points:[[7.5,.5]]}]},before=structuredClone(settings);
+  assert.equal(suggestLogoToneThreshold(source,settings),109);
+  assert.deepEqual(settings,before);
+});
+
+test('invalid luminance limits and empty hue tone candidates are rejected explicitly',()=>{
+  const source=image(3,2,()=>red);
+  for(const options of [null,[],12])assert.throws(()=>suggestLogoToneThreshold(source,options),e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
+  for(const maxLuminance of [-1,256,NaN,Infinity,'200',null])assert.throws(()=>extractLogoPixels(source,{mode:'hue',color:red.slice(0,3),maxLuminance}),e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
+  for(const options of [{color:[0,200,0]},{color:red.slice(0,3),crop:{x:9,y:9,width:2,height:2}},{color:red.slice(0,3),alphaThreshold:255}]){
+    const candidate=options.alphaThreshold?image(3,2,()=>[...red.slice(0,3),254]):source;
+    assert.throws(()=>suggestLogoToneThreshold(candidate,options),e=>e instanceof CutoutError&&e.code==='NO_HUE_PIXELS');
   }
 });

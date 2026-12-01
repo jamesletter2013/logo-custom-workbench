@@ -95,7 +95,7 @@ test('a rectangle erasure after hand painting removes that paint and undo restor
 
 test('asynchronous apply freezes controls and blocks cancellation until its submitted mask finishes',async t=>{
   let resolve;const p=platform(t,{onApply:()=>new Promise(done=>resolve=done)});await p.editor.open({source:'source-A',token:{generation:3}});
-  const submitted=p.click('cutoutApply');assert.equal(p.controls.get('cutoutApply').disabled,true);assert.equal(p.controls.get('cutoutCancel').disabled,true);assert.equal(p.controls.get('cutoutFlip').disabled,true);
+  const submitted=p.click('cutoutApply');assert.equal(p.controls.get('cutoutApply').disabled,true);assert.equal(p.controls.get('cutoutCancel').disabled,true);assert.equal(p.controls.get('cutoutFlip').disabled,true);assert.equal(p.controls.get('cutoutColorAuto').disabled,true);
   p.click('cutoutCancel');assert.equal(p.dialog.open,true);assert.equal(p.dialog.dispatch('cancel').defaultPrevented,true);p.editor.close();assert.equal(p.dialog.open,true);
   resolve();await submitted;assert.equal(p.applied.length,1);assert.equal(p.dialog.open,false);assert.deepEqual(p.applied[0].token,{generation:3});assert.deepEqual(p.errors,[]);
 });
@@ -206,4 +206,153 @@ test('flipping is available only for brightness extraction and is disabled on a 
   assert.equal(p.controls.get('cutoutFlip').disabled,true);
   p.controls.get('cutoutBlank').checked=false;p.controls.get('cutoutBlank').dispatch('change');assert.equal(p.controls.get('cutoutFlip').disabled,false);
   assert.deepEqual(p.errors,[]);
+});
+
+function coloredImage(){
+  const image={naturalWidth:80,naturalHeight:60,data:new Uint8ClampedArray(80*60*4)};
+  for(let y=0;y<60;y++)for(let x=0;x<80;x++){
+    let color=[255,255,255];
+    if(y<8)color=[220,220,220];
+    if(y>=2&&y<5&&x>=35&&x<45)color=[30,30,30];
+    if(y>=8&&y<=57&&(x===2||x===77||y===8||y===57))color=[230,50,60];
+    if(y>=10&&y<15&&((x>=5&&x<12)||(x>=68&&x<75)))color=[192,167,70];
+    if(x>=18&&x<62&&y>=18&&y<50){const tone=(x-18)/43;color=[Math.round(20+135*tone),Math.round(160+90*tone),Math.round(60+105*tone)];}
+    if(x>=30&&x<36&&y>=19&&y<23)color=[129,197,199];
+    if(x>=30&&x<46&&y>=44&&y<49)color=[176,214,115];
+    if(x>=45&&x<48&&y>=26&&y<43)color=[210,247,215];
+    if(x>=36&&x<41&&y>=30&&y<34)color=[255,255,255];
+    image.data.set([...color,255],(y*80+x)*4);
+  }
+  return image;
+}
+
+test('extracting the main color retains cyan highlights and yellow-green shading while excluding window UI, red border, and gold corners',async t=>{
+  const image=coloredImage(),p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'colored-gradient-logo',token:{id:'color'}});
+  const old=structuredClone(p.controls.get('cutoutPreview').bitmap);
+  assert.equal(p.alpha(old,32,20),0,'brightness extraction misses the cyan highlight');
+  assert.equal(p.alpha(old,35,46),0,'brightness extraction misses the pale yellow-green base');
+  assert.equal(p.alpha(old,2,20),255,'brightness extraction mistakenly retains the red frame');
+  p.click('cutoutColorAuto');
+  assert.equal(p.controls.get('cutoutMode').value,'hue');
+  assert.equal(p.controls.get('cutoutHueControls').hidden,false);
+  const corrected=p.controls.get('cutoutPreview').bitmap;
+  for(const [x,y]of [[25,25],[32,20],[35,46]])assert.equal(p.alpha(corrected,x,y),255,`${x},${y}: the complete same-color gradient remains ink`);
+  for(const [x,y]of [[1,1],[38,3],[2,20],[7,12],[10,30],[38,31],[46,28]])assert.equal(p.alpha(corrected,x,y),0,`${x},${y}: UI, unrelated colors, background and light interior channels remain transparent`);
+  for(const id of ['cutoutThreshold','cutoutTolerance','cutoutFlip'])assert.equal(p.controls.get(id).disabled,true,id);
+  for(const id of ['cutoutAlpha','cutoutColor'])assert.equal(p.controls.get(id).disabled,false,id);
+  await p.click('cutoutApply');
+  assert.equal(p.applied[0].settings.mode,'hue');
+  assert.equal(p.applied[0].settings.hueTolerance,65);
+  assert.equal(p.applied[0].settings.saturationThreshold,.12);
+  assert.ok(p.applied[0].settings.maxLuminance>=199&&p.applied[0].settings.maxLuminance<235,'suggested light-channel separation retains darker highlights without filling the brightest grooves');
+  assert.deepEqual(p.errors,[]);
+});
+
+test('color extraction preserves crop and hand edits and reopens the exact frozen mask',async t=>{
+  const image=coloredImage(),p=platform(t,{loadImage:async()=>image}),settings={
+    mode:'dark',threshold:180,alphaThreshold:128,tolerance:80,color:[255,255,255],
+    crop:{x:10,y:10,width:60,height:44},eraseRects:[{x:20,y:20,width:1,height:1}],
+    manualStrokes:[{mode:'add',radius:.25,points:[[13.5,20.5]]}],blankBase:false,
+  },before=structuredClone(settings);
+  await p.editor.open({source:'cropped-color-logo',settings,token:{id:'preserve'}});
+  const old=structuredClone(p.controls.get('cutoutPreview').bitmap);
+  p.click('cutoutColorAuto');
+  const corrected=structuredClone(p.controls.get('cutoutPreview').bitmap);
+  assert.equal(p.alpha(corrected,10,10),0,'the explicit erase operation is preserved');
+  assert.equal(p.alpha(corrected,3,10),255,'explicit added ink outside the selected color is preserved');
+  assert.equal(p.alpha(corrected,22,10),255,'cyan highlight is restored in crop-relative coordinates');
+  p.click('cutoutUndo');assert.equal(p.controls.get('cutoutMode').value,'dark');assert.deepEqual(p.controls.get('cutoutPreview').bitmap,old);
+  p.click('cutoutRedo');assert.equal(p.controls.get('cutoutMode').value,'hue');assert.deepEqual(p.controls.get('cutoutPreview').bitmap,corrected);
+  await p.click('cutoutApply');
+  const saved=p.applied[0];for(const key of ['crop','eraseRects','manualStrokes'])assert.deepEqual(saved.settings[key],before[key],key);
+  assert.deepEqual(settings,before,'the caller-owned original recipe stays unchanged');
+  await p.editor.open({source:saved.source,settings:JSON.parse(JSON.stringify(saved.settings)),token:{id:'reopened-color'}});
+  assert.equal(p.controls.get('cutoutMode').value,'hue');await p.click('cutoutApply');
+  assert.deepEqual(p.output(p.applied[1]),p.output(saved));assert.deepEqual(p.errors,[]);
+});
+
+test('hue range and saturation controls adjust the selection, support undo and redo, and persist their values',async t=>{
+  const image=coloredImage(),p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'color-range',token:{}});p.set('cutoutMode','hue');
+  assert.equal(p.controls.get('cutoutMode').value,'hue');
+  assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,32,20),255);
+  p.set('cutoutHueTolerance',10,'input');p.controls.get('cutoutHueTolerance').dispatch('change');
+  assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,32,20),0,'a narrower hue range removes the cyan end of the gradient');
+  p.click('cutoutUndo');assert.equal(Number(p.controls.get('cutoutHueTolerance').value),65);assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,32,20),255);
+  p.click('cutoutRedo');assert.equal(Number(p.controls.get('cutoutHueTolerance').value),10);
+  p.set('cutoutHueTolerance',65,'input');p.controls.get('cutoutHueTolerance').dispatch('change');
+  p.set('cutoutSaturation',50,'input');p.controls.get('cutoutSaturation').dispatch('change');
+  const bitmap=p.controls.get('cutoutPreview').bitmap;
+  assert.equal(p.alpha(bitmap,25,25),255,'saturated main ink remains');
+  assert.equal(p.alpha(bitmap,32,20),0,'raising minimum saturation removes the pale highlight');
+  assert.equal(p.alpha(bitmap,35,46),0,'raising minimum saturation removes the pale base');
+  await p.click('cutoutApply');const saved=p.applied[0].settings;
+  assert.equal(saved.hueTolerance,65);assert.equal(saved.saturationThreshold,.5);
+  await p.editor.open({source:'color-range',settings:saved,token:{id:'restore-controls'}});
+  assert.equal(Number(p.controls.get('cutoutHueTolerance').value),65);assert.equal(Number(p.controls.get('cutoutSaturation').value),50);
+  p.set('cutoutMode','dark');assert.equal(p.controls.get('cutoutHueControls').hidden,true);
+  assert.equal(p.controls.get('cutoutThreshold').disabled,false);assert.deepEqual(p.errors,[]);
+});
+
+test('taking a new color sample in hue mode retains the hue workflow and saves the exact sampled color',async t=>{
+  const image=coloredImage(),p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'color-pick',token:{}});p.click('cutoutColorAuto');
+  p.click('cutoutPickTool');p.pointer('cutoutSource','pointerdown',32.5,20.5);
+  assert.equal(p.controls.get('cutoutMode').value,'hue');
+  assert.equal(p.controls.get('cutoutColor').value,'#81c5c7');
+  assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,32,20),255);
+  await p.click('cutoutApply');assert.deepEqual(p.applied[0].settings.color,[129,197,199]);assert.equal(p.applied[0].settings.mode,'hue');assert.deepEqual(p.errors,[]);
+});
+
+test('a color suggestion failure on grayscale artwork preserves the valid mask and existing settings',async t=>{
+  const p=platform(t);await p.editor.open({source:'black-and-white',token:{}});
+  const original=structuredClone(p.controls.get('cutoutPreview').bitmap),mode=p.controls.get('cutoutMode').value;
+  p.click('cutoutColorAuto');
+  assert.equal(p.errors.length,1);assert.equal(p.controls.get('cutoutMode').value,mode);
+  assert.deepEqual(p.controls.get('cutoutPreview').bitmap,original);
+  assert.equal(p.controls.get('cutoutApply').disabled,false);
+  p.set('cutoutMode','hue');
+  assert.equal(p.errors.length,2);assert.equal(p.controls.get('cutoutMode').value,mode,'a failed dropdown selection must restore the previously active extraction mode');
+  assert.deepEqual(p.controls.get('cutoutPreview').bitmap,original);
+  await p.click('cutoutApply');assert.equal(p.applied[0].settings.mode,'auto');assert.deepEqual(p.output(p.applied[0]),{width:original.width,height:original.height,data:Array.from(original.data)});
+});
+
+test('automatic color extraction is unavailable on a blank tracing base',async t=>{
+  const image=coloredImage(),p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'blank-color',token:{}});
+  p.controls.get('cutoutBlank').checked=true;p.controls.get('cutoutBlank').dispatch('change');
+  assert.equal(p.controls.get('cutoutColorAuto').disabled,true);
+  p.controls.get('cutoutBlank').checked=false;p.controls.get('cutoutBlank').dispatch('change');
+  assert.equal(p.controls.get('cutoutColorAuto').disabled,false);assert.deepEqual(p.errors,[]);
+});
+
+test('light-channel separation is adjustable and preserves its mask through undo, redo, and saved reopening',async t=>{
+  const image=coloredImage(),p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'light-color-channels',token:{}});p.click('cutoutColorAuto');
+  const control=p.controls.get('cutoutMaxLuminance'),suggested=Number(control.value),separated=structuredClone(p.controls.get('cutoutPreview').bitmap);
+  assert.equal(control.disabled,false);assert.ok(suggested<235&&suggested>=199);
+  assert.equal(p.alpha(separated,46,28),0,'a very pale same-color channel stays open');
+  assert.equal(p.alpha(separated,32,20),255,'the darker cyan highlight remains ink');
+  p.set('cutoutMaxLuminance',255,'input');control.dispatch('change');
+  const filled=structuredClone(p.controls.get('cutoutPreview').bitmap);
+  assert.equal(p.alpha(filled,46,28),255,'the maximum setting restores all colors in the selected family');
+  p.click('cutoutUndo');assert.equal(Number(control.value),suggested);assert.deepEqual(p.controls.get('cutoutPreview').bitmap,separated);
+  p.click('cutoutRedo');assert.equal(Number(control.value),255);assert.deepEqual(p.controls.get('cutoutPreview').bitmap,filled);
+  await p.click('cutoutApply');const saved=p.applied[0];assert.equal(saved.settings.maxLuminance,255);
+  await p.editor.open({source:saved.source,settings:JSON.parse(JSON.stringify(saved.settings)),token:{id:'restore-light-channel'}});
+  assert.equal(Number(control.value),255);await p.click('cutoutApply');assert.deepEqual(p.output(p.applied[1]),p.output(saved));
+  assert.deepEqual(p.errors,[]);
+});
+
+test('automatically suggested separation retains every pixel of a solid bright yellow logo',async t=>{
+  const image={naturalWidth:40,naturalHeight:30,data:new Uint8ClampedArray(40*30*4).fill(255)};
+  for(let y=6;y<24;y++)for(let x=8;x<32;x++)image.data.set([250,240,20,255],(y*40+x)*4);
+  const p=platform(t,{loadImage:async()=>image});await p.editor.open({source:'bright-yellow-logo',token:{}});p.click('cutoutColorAuto');
+  assert.equal(p.controls.get('cutoutMode').value,'hue');
+  const bitmap=p.controls.get('cutoutPreview').bitmap;
+  let foreground=0;for(let i=3;i<bitmap.data.length;i+=4)if(bitmap.data[i])foreground++;
+  assert.equal(foreground,24*18,'a uniform bright color must not be mistaken for a light interior channel');
+  assert.equal(p.alpha(bitmap,0,0),0);assert.equal(p.controls.get('cutoutApply').disabled,false);
+  await p.click('cutoutApply');assert.equal(p.applied[0].settings.mode,'hue');assert.deepEqual(p.errors,[]);
 });
