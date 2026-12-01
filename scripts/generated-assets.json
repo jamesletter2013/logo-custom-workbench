@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "577e5977e4bf04bd066dd25093afe94b9687b59333214021469289512338ab41",
+  "sourceSha256": "2b47fe502aaaede2d5c6f37f9d176370a5ee28fd5f05ba6694b6e303595d1030",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -1496,10 +1496,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "1050e82fa80e48b49da20f6003bc360e5aa566b9e2841bd1dce88984138a07cf",
-      "bytes": 20313,
+      "sha256": "4ca6eee0d43597e3202598c937aab0bdbb2a9f8935f9cf8581ed799362971791",
+      "bytes": 20434,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 6063
+      "compressedBytes": 6045
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1660,6 +1660,14 @@
       "bytes": 29106,
       "contentType": "text/javascript; charset=utf-8",
       "compressedBytes": 9346
+    },
+    {
+      "logicalPath": "workspace-layout.css",
+      "source": "workspace-layout.css",
+      "sha256": "76079677e5aa81d58510b22cdfb1ea601bb656800b733d927c71fb676e398ea5",
+      "bytes": 3796,
+      "contentType": "text/css; charset=utf-8",
+      "compressedBytes": 1186
     }
   ],
   "remote": [
