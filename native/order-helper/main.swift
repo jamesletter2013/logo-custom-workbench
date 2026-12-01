@@ -10,6 +10,8 @@ let allowedOrigins: Set<String> = [
 ]
 let port: UInt16 = 47831
 let maximumBody = 24 * 1024 * 1024
+let helperVersion = "1.1.0"
+let helperCapabilities = ["order-text-and-files", "logo-plt-filename"]
 let session = UUID().uuidString + UUID().uuidString
 let workQueue = DispatchQueue(label: "studio.order.work")
 var latestFolder: URL?
@@ -108,34 +110,76 @@ func safeName(_ value: String) -> String {
     return String((result.isEmpty || result == "." || result == ".." ? "定制订单" : result).prefix(65))
 }
 
+func safePLTFilename(_ value: String) throws -> String {
+    let disallowed = CharacterSet(charactersIn: "/\\:*?\"<>|")
+    let scalars = Array(value.unicodeScalars)
+    func isWhitespace(_ scalar: Unicode.Scalar) -> Bool {
+        let n = scalar.value
+        return (0x09...0x0D).contains(n) || n == 0x20 || n == 0xA0 || n == 0x1680 ||
+            (0x2000...0x200A).contains(n) || n == 0x2028 || n == 0x2029 || n == 0x202F || n == 0x205F || n == 0x3000 || n == 0xFEFF
+    }
+    // Match the webpage's control/bidi exclusions while retaining legitimate
+    // joiners such as ZWJ in a family-emoji LOGO name.
+    let forbiddenScalar = scalars.contains { scalar in
+        let n = scalar.value
+        return n <= 0x1F || (0x7F...0x9F).contains(n) || (0x202A...0x202E).contains(n) ||
+            (0x2066...0x2069).contains(n) || n == 0x2028 || n == 0x2029
+    }
+    guard value.utf8.count <= 164, value.lowercased().hasSuffix(".plt"),
+          scalars.first.map({ !isWhitespace($0) }) == true,
+          scalars.last.map({ !isWhitespace($0) }) == true,
+          value.rangeOfCharacter(from: disallowed) == nil,
+          !forbiddenScalar else {
+        throw HelperError("LOGO 的 PLT 文件名无效，请重新生成")
+    }
+    let stem = String(value.dropLast(4))
+    guard !stem.isEmpty, !stem.unicodeScalars.allSatisfy(isWhitespace), stem != ".", stem != "..",
+          (value as NSString).lastPathComponent == value else {
+        throw HelperError("LOGO 的 PLT 文件名无效，请重新生成")
+    }
+    return value
+}
+
 func copyPacket(_ packet: [String: Any], board: NSPasteboard = .general, root: URL? = nil) throws -> [String: Any] {
     guard let orderNo = packet["orderNo"] as? String, orderNo.count <= 200,
           let revision = packet["revision"] as? Int, revision > 0,
-          let summary = packet["summary"] as? String, !summary.isEmpty, summary.utf8.count <= 60000,
           let proof = packet["proof"] as? String,
           let plt = packet["plt"] as? String, plt.hasPrefix("IN;"), plt.utf8.count <= 8 * 1024 * 1024 else {
         throw HelperError("交接文件不完整，请重新生成已确认版本")
     }
+    let legacy = packet["orderText"] == nil
+    guard let orderText = (legacy ? packet["summary"] : packet["orderText"]) as? String,
+          orderText.utf8.count <= 60000 else {
+        throw HelperError("订单文字无效或过长，请重新复制订单信息")
+    }
+    let requestedName: String
+    if let supplied = packet["pltFilename"] {
+        guard let filename = supplied as? String else { throw HelperError("LOGO 的 PLT 文件名无效，请重新生成") }
+        requestedName = filename
+    } else if legacy { requestedName = "生产轮廓.plt" }
+    else { throw HelperError("缺少 LOGO 的 PLT 文件名，请重新生成") }
+    let pltFilename = try safePLTFilename(requestedName)
     let png = try dataFromImageURL(proof)
     let image = try imageFrom(png)
     guard image.width > 0 else { throw HelperError("效果图生成失败") }
     let base = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("LogoStudioHandoff", isDirectory: true)
     let folder = base.appendingPathComponent("\(safeName(orderNo))_V\(revision)_\(UUID().uuidString.prefix(8))", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    let files = [folder.appendingPathComponent("订单信息.txt"), folder.appendingPathComponent("效果确认.png"), folder.appendingPathComponent("生产轮廓.plt")]
+    let files = [folder.appendingPathComponent("效果确认.png"), folder.appendingPathComponent(pltFilename)]
     do {
-        try Data(("\u{FEFF}" + summary).utf8).write(to: files[0], options: .atomic)
-        try png.write(to: files[1], options: .atomic)
-        try Data(plt.utf8).write(to: files[2], options: .atomic)
-        let items = files.enumerated().map { index, url -> NSPasteboardItem in
+        try png.write(to: files[0], options: .atomic)
+        try Data(plt.utf8).write(to: files[1], options: .atomic)
+        var items: [NSPasteboardItem] = []
+        if !orderText.isEmpty {
+            let item = NSPasteboardItem()
+            item.setString(orderText, forType: .string)
+            items.append(item)
+        }
+        items.append(contentsOf: files.map { url -> NSPasteboardItem in
             let item = NSPasteboardItem()
             item.setString(url.absoluteString, forType: .fileURL)
-            if index == 0 {
-                item.setString(summary, forType: .string)
-                item.setPropertyList(files.map { $0.path }, forType: NSPasteboard.PasteboardType("NSFilenamesPboardType"))
-            }
             return item
-        }
+        })
         board.clearContents()
         guard board.writeObjects(items) else { throw HelperError("系统剪贴板写入失败，请重试") }
     } catch {
@@ -143,7 +187,7 @@ func copyPacket(_ packet: [String: Any], board: NSPasteboard = .general, root: U
         throw error
     }
     latestFolder = folder
-    return ["ok": true, "fileCount": files.count, "files": files.map { $0.lastPathComponent }, "folder": folder.path]
+    return ["ok": true, "fileCount": files.count, "files": files.map { $0.lastPathComponent }, "textCopied": !orderText.isEmpty, "folder": folder.path]
 }
 
 final class HTTPPeer {
@@ -200,7 +244,7 @@ final class HTTPPeer {
         }
         if method == "OPTIONS" { respond(200, ["ok": true], origin: origin); return true }
         if method == "GET" && path == "/v1/health" {
-            respond(200, ["name": "logo-studio-order-helper", "protocol": 1, "version": "1.0.0", "platform": "macOS", "session": session], origin: origin); return true
+            respond(200, ["name": "logo-studio-order-helper", "protocol": 1, "version": helperVersion, "capabilities": helperCapabilities, "platform": "macOS", "session": session], origin: origin); return true
         }
         guard method == "POST", headers["content-type"]?.lowercased().hasPrefix("application/json") == true, headers["x-logo-studio-session"] == session else {
             respond(403, ["error": "请从工作台重新连接本机助手"], origin: origin); return true
@@ -286,20 +330,74 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--recognize"
     catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
 } else if CommandLine.arguments.contains("--self-test") {
     do {
+        let generalChangeCount = NSPasteboard.general.changeCount
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         let png = bitmap.representation(using: .png, properties: [:])!
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("logo-helper-test-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
-        let packet: [String: Any] = ["orderNo": "../../订单测试", "revision": 3, "summary": "订单备注：测试，不发送", "proof": "data:image/png;base64," + png.base64EncodedString(), "plt": "IN;SP1;PU0,0;PD40,40;PU;SP0;"]
-        let result = try copyPacket(packet, board: board, root: root)
-        guard board.pasteboardItems?.count == 3,
-              board.pasteboardItems?.allSatisfy({ $0.string(forType: .fileURL) != nil }) == true,
-              board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])?.count == 3,
-              board.string(forType: .string) == packet["summary"] as? String,
-              let folder = result["folder"] as? String, folder.hasPrefix(root.path + "/") else { throw HelperError("剪贴板检查失败") }
-        try printJSON(["ok": true, "fileItems": 3, "summaryPresent": true, "systemClipboardUnchanged": true])
+        let orderText = "订单号：7010\n客户：测试门店\n商品：咖啡碗\n备注：原订单文字，不发送"
+        let filename = "咖啡馆_中文门店标.plt"
+        let packet: [String: Any] = ["orderNo": "../../订单测试", "revision": 3, "orderText": orderText, "pltFilename": filename, "summary": "不能代替订单原文的排版摘要", "proof": "data:image/png;base64," + png.base64EncodedString(), "plt": "IN;SP1;PU0,0;PD40,40;PU;SP0;"]
+        func checkPacket(_ value: [String: Any], text: String, filename: String) throws {
+            let result = try copyPacket(value, board: board, root: root)
+            let items = board.pasteboardItems ?? []
+            let fileItems = items.filter { $0.string(forType: .fileURL) != nil }
+            let textItems = items.filter { $0.string(forType: .string) != nil }
+            guard result["fileCount"] as? Int == 2,
+                  result["files"] as? [String] == ["效果确认.png", filename],
+                  result["textCopied"] as? Bool == !text.isEmpty,
+                  items.count == (text.isEmpty ? 2 : 3), fileItems.count == 2,
+                  textItems.count == (text.isEmpty ? 0 : 1),
+                  board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])?.count == 2,
+                  let folder = result["folder"] as? String, folder.hasPrefix(root.path + "/") else { throw HelperError("独立订单文字与两文件检查失败") }
+            if text.isEmpty {
+                guard board.string(forType: .string) == nil else { throw HelperError("空订单不应复制摘要或文件路径为文字") }
+            } else {
+                guard items.first?.string(forType: .string) == text,
+                      items.first?.string(forType: .fileURL) == nil,
+                      items.first?.types == [.string],
+                      board.string(forType: .string) == text else { throw HelperError("订单文字必须是独立的纯文字项目") }
+            }
+            let folderURL = URL(fileURLWithPath: folder, isDirectory: true).standardizedFileURL
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder)
+            guard Set(names) == Set(["效果确认.png", filename]),
+                  names.allSatisfy({ !$0.lowercased().hasSuffix(".txt") }),
+                  try Data(contentsOf: folderURL.appendingPathComponent(filename)) == Data((value["plt"] as! String).utf8) else { throw HelperError("交接目录包含错误文件或 TXT") }
+            for item in fileItems {
+                guard item.string(forType: .string) == nil,
+                      let path = item.string(forType: .fileURL), let url = URL(string: path), url.isFileURL,
+                      url.deletingLastPathComponent().standardizedFileURL.path == folderURL.path,
+                      ["效果确认.png", filename].contains(url.lastPathComponent) else { throw HelperError("文件项目必须是目录内独立的 file URL") }
+            }
+        }
+        try checkPacket(packet, text: orderText, filename: filename)
+        let emojiFilename = "家👨‍👩‍👧‍👦.plt"
+        var emoji = packet; emoji["pltFilename"] = emojiFilename
+        try checkPacket(emoji, text: orderText, filename: emojiFilename)
+        let unchangedBoard = board.changeCount
+        let unchangedFolders = try FileManager.default.contentsOfDirectory(atPath: root.path).count
+        let maliciousNames = ["../逃逸.plt", "/tmp/逃逸.plt", "子目录/标志.plt", "子目录\\标志.plt", "a:b.plt", "a\n.plt", "a\u{0}.plt", "\u{202E}标志.plt", ".plt", "...plt", "logo.txt", " logo.plt", String(repeating: "名", count: 70) + ".plt"]
+        for name in maliciousNames {
+            var invalid = packet; invalid["pltFilename"] = name
+            var rejected = false
+            do { _ = try copyPacket(invalid, board: board, root: root) } catch { rejected = true }
+            guard rejected, board.changeCount == unchangedBoard,
+                  try FileManager.default.contentsOfDirectory(atPath: root.path).count == unchangedFolders else { throw HelperError("恶意文件名必须在创建文件或更改剪贴板前被拒绝") }
+        }
+        for key in ["orderText", "pltFilename"] {
+            var invalid = packet; invalid[key] = NSNull()
+            var rejected = false
+            do { _ = try copyPacket(invalid, board: board, root: root) } catch { rejected = true }
+            guard rejected, board.changeCount == unchangedBoard else { throw HelperError("无效交接字段未被拒绝") }
+        }
+        var empty = packet; empty["orderText"] = ""; empty["pltFilename"] = "空订单文字.plt"
+        try checkPacket(empty, text: "", filename: "空订单文字.plt")
+        var legacy = packet; legacy.removeValue(forKey: "orderText"); legacy.removeValue(forKey: "pltFilename"); legacy["summary"] = "旧网页兼容文字，同样不生成 TXT"
+        try checkPacket(legacy, text: legacy["summary"] as! String, filename: "生产轮廓.plt")
+        guard NSPasteboard.general.changeCount == generalChangeCount else { throw HelperError("系统剪贴板在自检期间发生变化") }
+        try printJSON(["ok": true, "version": helperVersion, "capabilities": helperCapabilities, "fileItems": 2, "orderTextItem": true, "noTXT": true, "emptyOrderText": true, "legacyWithoutTXT": true, "emojiFilename": true, "maliciousFilenamesRejected": maliciousNames.count, "systemClipboardUnchanged": true])
     } catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
 } else {
     let app = NSApplication.shared

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseOrderText, orderFieldsFromRecognition, buildHandoffSummary} from '../web/order-core.js';
+import {parseOrderText, orderFieldsFromRecognition, buildHandoffSummary, buildOrderText, logoPltFilename} from '../web/order-core.js';
 
 test('千牛：长订单号不丢精度，保留分机、跨行地址、加标备注及数量', () => {
   const r = parseOrderText(`国家补贴 待发货 5123456789012345678 详情 开票 工单 备注
@@ -99,4 +99,73 @@ test('交接信息包含完整备注、收货信息、版本和毫米尺寸，�
   const text = buildHandoffSummary(options);
   for (const expected of ['261201-123456789012345','测试客户','V4','50 × 13.1 mm','加logo；白盘不发货\n补工费','地址：测试地址','效果确认.png','生产轮廓.plt']) assert.ok(text.includes(expected), expected);
   assert.throws(() => buildHandoffSummary({...options, project:{...project,revision:5}}), /当前版本/);
+});
+
+test('复制订单文字只取当前可编辑字段，保留长订单号、原文和多行备注', () => {
+  const project = {orderNo:'6931234567890123456',customerName:'张**（客户Ａ）',note:'彩印绿色贝壳＋酒店名称\n白色盘子不发货 １２.７',orderDetails:'收货人：张**\n电话：1***\n地址：测试省测试市***\nSKU：红白盘\n数量：10件',
+    revision:9,confirmed:{revision:9,person:'不应复制的经办人'},confirmationDraft:{note:'旧草稿'},productId:'不应复制的产品',placement:{widthMm:50,heightMm:20}};
+  const before=structuredClone(project);
+  assert.equal(buildOrderText(project),'订单号：6931234567890123456\n客户：张**（客户Ａ）\n订单备注：彩印绿色贝壳＋酒店名称\n白色盘子不发货 １２.７\n收货人：张**\n电话：1***\n地址：测试省测试市***\nSKU：红白盘\n数量：10件');
+  assert.deepEqual(project,before);
+});
+
+test('空订单字段省略，不生成无、确认版本、尺寸或附件说明', () => {
+  assert.equal(buildOrderText({orderNo:'  ',customerName:null,note:'\r\n',orderDetails:'',revision:4,confirmed:{revision:4}}),'');
+  assert.equal(buildOrderText(null),'');assert.equal(buildOrderText(),'');
+  assert.equal(buildOrderText({orderDetails:'  数量：6件\r\n地址：测试地址  '}),'数量：6件\n地址：测试地址');
+});
+
+test('识别结果及随后人工修改的订单字段即时反映到复制文字', () => {
+  const project={orderNo:'旧订单',customerName:'旧客户',note:'旧备注',orderDetails:'旧地址',confirmed:null};
+  Object.assign(project,orderFieldsFromRecognition(project,parseOrderText('订单编号：261201-123456789012345\n收货人：测试客户\n手机号：13800000000\n联系地址：测试地址\n订单备注：彩印贝壳\nSKU：9英寸红白\nX6')));
+  project.note='人工核对后：仅做logo，不发白盘';
+  const text=buildOrderText(project);assert.match(text,/261201-123456789012345/);assert.match(text,/人工核对后：仅做logo，不发白盘/);assert.match(text,/数量：6件/);assert.doesNotMatch(text,/旧订单|旧客户|旧备注|旧地址|彩印贝壳/);
+});
+
+const image=(id,name,data='data:image/png;base64,aQ==')=>({id,logoSource:'image',logoName:name,logoData:data});
+const text=(id,content)=>({id,logoSource:'text',logoData:'data:image/png;base64,dA==',textLogo:{content}});
+
+test('组合PLT优先选中图片原名，选中文字或无效图片时使用首个有效图片名', () => {
+  const project={activeObjectId:'second',objects:[image('first','仙味谷.png'),text('word','祝您生日快乐'),image('second','绿色贝壳.JPG')]},before=structuredClone(project);
+  assert.equal(logoPltFilename(project),'绿色贝壳.plt');assert.deepEqual(project,before);
+  project.activeObjectId='word';assert.equal(logoPltFilename(project),'仙味谷.plt');
+  project.objects.unshift(image('empty','空上传.png',''));project.activeObjectId='empty';assert.equal(logoPltFilename(project),'仙味谷.plt');
+  project.objects[1].logoName='  ';assert.equal(logoPltFilename(project),'绿色贝壳.plt');
+  assert.equal(Array.isArray(logoPltFilename(project)),false,'multiple objects remain a single combined PLT');
+});
+
+test('只有文字时使用选中文字内容，兼容旧单图项目与无名LOGO回退', () => {
+  assert.equal(logoPltFilename({activeObjectId:'b',objects:[text('a','仙味谷'),text('b','祝您生日快乐')]}),'祝您生日快乐.plt');
+  assert.equal(logoPltFilename({activeObjectId:'missing',objects:[text('a','仙味谷'),text('b','祝您生日快乐')]}),'仙味谷.plt');
+  assert.equal(logoPltFilename({logoData:'old-mask',logoName:'旧项目贝壳.webp'}),'旧项目贝壳.plt');
+  assert.equal(logoPltFilename({objects:[],logoData:'stale-facade',logoName:'不应回退旧对象.png'}),'LOGO.plt');
+  for(const project of [undefined,null,{}, {objects:[image('a','')]}, {objects:[text('a','  ')]}])assert.equal(logoPltFilename(project),'LOGO.plt');
+});
+
+test('去除常见图片和设计文件扩展名，保留中文、emoji与普通版本后缀', () => {
+  for(const extension of ['png','PNG','jpg','JPEG','webp','gif','bmp','tif','TIFF','svg','ico','avif','heic','psd','pdf','eps','ai','plt']){
+    assert.equal(logoPltFilename({objects:[image('a',`仙味谷贝壳🌈.${extension}`)]}),'仙味谷贝壳🌈.plt',extension);
+  }
+  assert.equal(logoPltFilename({objects:[image('a','仙味谷.v2.png')]}),'仙味谷.v2.plt');
+  assert.equal(logoPltFilename({objects:[image('a','仙味谷.v2')]}),'仙味谷.v2.plt');
+  assert.equal(logoPltFilename({objects:[text('a','literal.png')]}),'literal.png.plt','text content is not mistaken for an uploaded image filename');
+});
+
+test('原名中的路径符号、控制字符、危险点名和跨平台保留名不能成为不安全文件名', () => {
+  const unsafe=logoPltFilename({objects:[image('a','../厨房\\贝壳:<红>|绿?*\u0000\n.PNG')]});
+  assert.match(unsafe,/厨房_贝壳/);assert.ok(!unsafe.startsWith('.'));assert.doesNotMatch(unsafe,/[\\/:*?"<>|\u0000-\u001f]/);assert.ok(unsafe.endsWith('.plt'));
+  for(const name of ['.','..','...','.png','  '])assert.equal(logoPltFilename({objects:[image('a',name)]}),'LOGO.plt',name);
+  for(const name of ['CON','con.txt','PRN','AUX','NUL','COM1','LPT9','COM¹']){
+    const filename=logoPltFilename({objects:[image('a',name+'.png')]});assert.ok(filename.startsWith('_'),name);assert.ok(filename.endsWith('.plt'));
+  }
+  for(const name of ['尾部空格和点.  ','\u202e隐藏\u2066.png','\ud800坏编码.png']){
+    const filename=logoPltFilename({objects:[image('a',name)]});assert.doesNotMatch(filename,/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);assert.ok(!filename.slice(0,-4).endsWith('.'));assert.ok(filename.isWellFormed());
+  }
+});
+
+test('PLT基础名最多160个UTF-8字节，不截断中文或emoji码点并保留plt扩展名', () => {
+  for(const name of ['贝壳酒店'.repeat(60),'🌈🦪'.repeat(60),'中文🌈'.repeat(60),'A'.repeat(159)+'🌈']){
+    const filename=logoPltFilename({objects:[image('a',name+'.PNG')]}),base=filename.slice(0,-4);
+    assert.ok(filename.endsWith('.plt'));assert.ok(Buffer.byteLength(base,'utf8')<=160);assert.ok(Buffer.byteLength(filename,'utf8')<=164);assert.ok(base.isWellFormed());assert.ok(name.startsWith(base));assert.ok(base.length>0);
+  }
 });

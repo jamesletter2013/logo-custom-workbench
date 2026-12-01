@@ -5,6 +5,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const run = promisify(execFile);
+const version = '1.1.0';
+const capabilities = ['order-text-and-files', 'logo-plt-filename'];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, '.native-build');
 const bundle = path.join(output, '定制交接助手.app');
@@ -19,8 +21,8 @@ await writeFile(path.join(bundle, 'Contents/Info.plist'), `<?xml version="1.0" e
 <key>CFBundleExecutable</key><string>OrderHelper</string>
 <key>CFBundleIdentifier</key><string>local.logo-studio.order-helper</string>
 <key>CFBundleName</key><string>定制交接助手</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>${version}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
@@ -28,10 +30,17 @@ await writeFile(path.join(bundle, 'Contents/Info.plist'), `<?xml version="1.0" e
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Logo Studio Helper</string><key>CFBundleURLSchemes</key><array><string>logo-studio-helper</string></array></dict></array>
 </dict></plist>\n`);
 await run('codesign', ['--force', '--sign', '-', bundle]);
-await run(binary, ['--self-test']);
+await run('codesign', ['--verify', '--deep', '--strict', bundle]);
+const {stdout: archOutput} = await run('xcrun', ['lipo', '-archs', binary]);
+const architectures = archOutput.trim().split(/\s+/).sort();
+if (JSON.stringify(architectures) !== JSON.stringify(['arm64', 'x86_64'])) throw new Error('助手必须包含 arm64 与 x86_64 两种架构');
+const {stdout: selfTestOutput} = await run(binary, ['--self-test']);
+const selfTest = JSON.parse(selfTestOutput);
+if (!selfTest.ok || selfTest.version !== version || selfTest.fileItems !== 2 || !selfTest.orderTextItem || !selfTest.noTXT || !selfTest.emojiFilename || !selfTest.systemClipboardUnchanged || !capabilities.every(value => selfTest.capabilities?.includes(value))) throw new Error('原生助手的私有剪贴板自检未通过');
 await mkdir(path.join(root, 'web/downloads'), {recursive: true});
 const archive = path.join(root, 'web/downloads/order-helper-macos.zip');
 await run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', bundle, archive]);
 const {stdout} = await run('shasum', ['-a', '256', archive]);
-await writeFile(path.join(root, 'native/order-helper/release.json'), JSON.stringify({version: '1.0.0', platforms: ['macOS 13+ arm64', 'macOS 13+ x86_64'], sha256: stdout.split(/\s/)[0]}, null, 2) + '\n');
-console.log(JSON.stringify({bundle, archive, bytes: (await readFile(archive)).length, selfTest: 'passed'}));
+const sha256 = stdout.split(/\s/)[0];
+await writeFile(path.join(root, 'native/order-helper/release.json'), JSON.stringify({version, capabilities, platforms: ['macOS 13+ arm64', 'macOS 13+ x86_64'], sha256}, null, 2) + '\n');
+console.log(JSON.stringify({version, architectures, bundle, archive, bytes: (await readFile(archive)).length, sha256, selfTest}));

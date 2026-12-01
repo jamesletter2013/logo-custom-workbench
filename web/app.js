@@ -10,8 +10,8 @@ import {getColorArtworkImage} from './color-artwork.js?v=f38131566019';
 import {cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing} from './preview-core.js?v=bad0e80b6a48';
 import {createTemporaryProductEditor} from './temporary-product-editor.js?v=62d21914cd90';
 import {createSurfaceEditor} from './surface-editor.js?v=95cb8f92bb48';
-import {createOrderTools} from './order-tools.js?v=b8d8f4db7bba';
-import {orderFieldsFromRecognition,buildHandoffSummary,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=2c1d3815d377';
+import {createOrderTools} from './order-tools.js?v=5dda55c00774';
+import {orderFieldsFromRecognition,buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=1d732d9fbd20';
 
 import {curveTrace,validateArc,validateArcGlyphs,maxArcAngle} from './arc-core.js?v=61419bb55483';
 import {createArcEditor} from './arc-editor.js?v=56422a23aa67';
@@ -591,9 +591,9 @@ async function makeHandoffPacket(){
   const production=productionIssue();if(production)throw new Error(production);
   if(!confirmationValid())throw new Error('请先记录当前版本的客户确认');const issue=placementIssue();if(issue)throw new Error(issue);
   const snapshot=clone(project),combined=productionArtwork(),result=toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,rotation:0});
-  const summary=buildHandoffSummary({project:snapshot,product:clone(selectedProduct),objects:snapshot.objects.filter(o=>o.logoData),bounds:combined.bounds});
+  const orderText=buildOrderText(snapshot),pltFilename=logoPltFilename(snapshot);
   const proof=await blobDataURL(await proofBlob());
-  return {orderNo:snapshot.orderNo,revision:snapshot.revision,summary,proof,plt:result.text};
+  return {orderNo:snapshot.orderNo,revision:snapshot.revision,orderText,pltFilename,proof,plt:result.text};
 }
 function applyRecognizedOrder(parsed){
   const patch=orderFieldsFromRecognition(project,parsed);
@@ -619,7 +619,7 @@ function exportPlt(){
   const production=productionIssue();if(production)return toast(production,'error');
   if(!confirmationValid())return toast('请先记录当前版本的客户确认','error');const issue=placementIssue();if(issue)return toast(issue,'error');
   const combined=productionArtwork(),result=toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,rotation:0});
-  download(result.text,filename(`${round(result.widthMm)}x${round(result.heightMm)}mm.plt`),'application/vnd.hp-hpgl');toast('已导出当前确认版的闭合轮廓PLT');
+  download(result.text,logoPltFilename(project),'application/vnd.hp-hpgl');toast('已导出当前确认版的闭合轮廓PLT');
 }
 async function exportProject(){
   await saveProject();const packet=clone(project);

@@ -90,6 +90,42 @@ export function buildHandoffSummary({project, product, objects, bounds}) {
   return lines.filter(line => line !== false && line !== undefined && line !== null).join('\n');
 }
 
+/** Copy the current editable order fields, independent of artwork or confirmation. */
+export function buildOrderText(project) {
+  const fields = [['订单号', project?.orderNo], ['客户', project?.customerName], ['订单备注', project?.note]];
+  return [...fields.map(([label, value]) => plain(value) ? `${label}：${plain(value)}` : ''), plain(project?.orderDetails)].filter(Boolean).join('\n');
+}
+
+const IMAGE_EXTENSION = /\.(?:png|jpe?g|jpe|jfif|webp|gif|bmp|tiff?|svgz?|ico|avif|heic|heif|psd|pdf|eps|ai|plt)$/i;
+const RESERVED_FILENAME = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
+function pltBasename(value, stripExtension) {
+  let name = String(value ?? '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '_').trim().replace(/[. ]+$/g, '');
+  if (stripExtension) name = name.replace(IMAGE_EXTENSION, '');
+  name = name.trim().replace(/[. ]+$/g, '');
+  if (!name || /^\.+$/.test(name)) name = 'LOGO';
+  name = name.replace(/^\.+/, '_');
+  if (RESERVED_FILENAME.test(name)) name = '_' + name;
+  const encoder = new TextEncoder();let result = '', bytes = 0;
+  for (let char of name) {
+    if (char.length === 1 && char.charCodeAt(0) >= 0xd800 && char.charCodeAt(0) <= 0xdfff) char = '_';
+    const size = encoder.encode(char).length;if (bytes + size > 160) break;
+    result += char;bytes += size;
+  }
+  return result.replace(/[. ]+$/g, '') || 'LOGO';
+}
+
+/** Name the single combined PLT from a canonical project (or a legacy image project). */
+export function logoPltFilename(project) {
+  const objects = Array.isArray(project?.objects) ? project.objects : project ? [project] : [];
+  const available = objects.filter(object => object && typeof object.logoData === 'string' && object.logoData.trim());
+  const active = available.find(object => object.id === project?.activeObjectId);
+  const namedImage = object => (object?.logoSource || 'image') === 'image' && plain(object?.logoName);
+  const image = namedImage(active) ? active : available.find(namedImage);
+  const namedText = object => object?.logoSource === 'text' && plain(object.textLogo?.content);
+  const text = namedText(active) ? active : available.find(namedText);
+  return pltBasename(image?.logoName ?? text?.textLogo?.content ?? 'LOGO', !!image) + '.plt';
+}
+
 export function prepareConfirmationDraft(project) {
   return {
     revision: project.revision,
