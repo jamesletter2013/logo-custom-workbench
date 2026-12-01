@@ -97,5 +97,5 @@ export function createArcEditor({canvas,getState,onChange,onFinish,onBusy,prepar
     const s=state(),arc=validateArc(s.object?.placement.arc);if(!active||!arc||!g)return;const b=s.trace.bounds;ctx.save();ctx.strokeStyle='#b94b15';ctx.fillStyle='#fff';ctx.lineWidth=1.5/scale;ctx.setLineDash([4/scale,3/scale]);ctx.beginPath();for(let i=0;i<=80;i++){const p=toPhoto(arcPoint(i/80-.5,0,arc.angle),g,b);if(i)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y);}ctx.stroke();ctx.setLineDash([]);
     for(const h of handles({...s,geometry:g})){ctx.beginPath();ctx.arc(h.x,h.y,6/scale,0,Math.PI*2);ctx.fillStyle=h.id==='middle'?'#b94b15':'#fff';ctx.fill();ctx.stroke();}ctx.restore();
   }
-  return {sync,draw,get active(){return active;},deactivate(){active=false;gesture=null;sync();},get preparing(){return preparing;}};
+  return {sync,draw,get active(){return active;},get dragging(){return !!gesture;},deactivate(){active=false;gesture=null;sync();},get preparing(){return preparing;}};
 }

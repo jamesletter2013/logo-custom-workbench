@@ -95,7 +95,7 @@ test('a rectangle erasure after hand painting removes that paint and undo restor
 
 test('asynchronous apply freezes controls and blocks cancellation until its submitted mask finishes',async t=>{
   let resolve;const p=platform(t,{onApply:()=>new Promise(done=>resolve=done)});await p.editor.open({source:'source-A',token:{generation:3}});
-  const submitted=p.click('cutoutApply');assert.equal(p.controls.get('cutoutApply').disabled,true);assert.equal(p.controls.get('cutoutCancel').disabled,true);assert.equal(p.controls.get('cutoutFlip').disabled,true);assert.equal(p.controls.get('cutoutColorAuto').disabled,true);assert.equal(p.controls.get('cutoutColorCutout').disabled,true);assert.equal(p.controls.get('cutoutAppearanceMode').disabled,true);assert.equal(p.controls.get('cutoutPaintColor').disabled,true);
+  const submitted=p.click('cutoutApply');assert.equal(p.controls.get('cutoutApply').disabled,true);assert.equal(p.controls.get('cutoutCancel').disabled,true);assert.equal(p.controls.get('cutoutFlip').disabled,true);assert.equal(p.controls.get('cutoutColorAuto').disabled,true);assert.equal(p.controls.get('cutoutColorCutout').disabled,true);assert.equal(p.controls.get('cutoutAppearanceMode').disabled,true);assert.equal(p.controls.get('cutoutPaintColor').disabled,true);assert.equal(p.controls.get('cutoutTexture').disabled,true);assert.equal(p.controls.get('cutoutTextureContrast').disabled,true);
   p.click('cutoutCancel');assert.equal(p.dialog.open,true);assert.equal(p.dialog.dispatch('cancel').defaultPrevented,true);p.editor.close();assert.equal(p.dialog.open,true);
   resolve();await submitted;assert.equal(p.applied.length,1);assert.equal(p.dialog.open,false);assert.deepEqual(p.applied[0].token,{generation:3});assert.deepEqual(p.errors,[]);
 });
@@ -440,5 +440,58 @@ test('mono applications still include a color asset and invalid object styles ar
   await p.editor.open({source:'mono-with-color-asset',settings:{mode:'alpha'},token:{}});await p.click('cutoutApply');
   const saved=p.applied[0];assert.equal(saved.appearanceMode,'mono');assert.deepEqual(rgba(p.output(saved),8,8),[0,0,0,255]);assert.deepEqual(rgba(colorOutput(saved),8,8),[230,30,40,255]);sameAlpha(p.output(saved),colorOutput(saved));
   await assert.rejects(()=>p.editor.open({source:'mono-with-color-asset',appearanceMode:'other',token:{}}),/单色标或彩标/);
+  assert.deepEqual(p.errors,[]);
+});
+
+function woodTextureImage(){
+  const image={naturalWidth:64,naturalHeight:32,data:new Uint8ClampedArray(64*32*4)};
+  for(let y=0;y<32;y++)for(let x=0;x<64;x++){
+    const shade=Math.round(140+x*80/63)-(y%10===5?8:0);
+    const ink=x>=22&&x<=42&&y>=8&&y<=24&&!(x>=28&&x<=36&&y>=12&&y<=20);
+    image.data.set(ink?[0,0,0,255]:[shade,shade,shade,255],(y*64+x)*4);
+  }
+  return image;
+}
+const inkCount=bitmap=>{let count=0;for(let at=3;at<bitmap.data.length;at+=4)if(bitmap.data[at])count++;return count;};
+
+test('wood-and-shadow assistance is explicitly selected and keeps dark ring strokes while opening the genuine inner hole',async t=>{
+  const image=woodTextureImage(),p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'wood-gradient-ring',settings:{textureRadius:6},token:{}});
+  assert.equal(p.controls.get('cutoutMode').value,'auto');assert.equal(p.controls.get('cutoutTextureControls').hidden,true);
+  p.click('cutoutTexture');
+  assert.equal(p.controls.get('cutoutMode').value,'texture');assert.equal(p.controls.get('cutoutTextureControls').hidden,false);assert.equal(p.controls.get('cutoutHueControls').hidden,true);
+  assert.equal(Number(p.controls.get('cutoutTextureContrast').value),70);assert.equal(p.controls.get('cutoutTextureContrastValue').textContent,'70%');
+  const bitmap=p.controls.get('cutoutPreview').bitmap;
+  assert.equal(p.alpha(bitmap,30,9),255,'dark ring strokes survive the local-background initial selection');
+  assert.equal(p.alpha(bitmap,32,16),0,'a genuine inner counter stays open');
+  assert.equal(p.alpha(bitmap,5,15),0,'the weak background grain is excluded');
+  for(const id of ['cutoutThreshold','cutoutTolerance','cutoutHueTolerance','cutoutFlip'])assert.equal(p.controls.get(id).disabled,true,id);
+  for(const id of ['cutoutAlpha','cutoutBrushErase','cutoutBrushAdd'])assert.equal(p.controls.get(id).disabled,false,id);
+  await p.click('cutoutApply');assert.equal(p.applied[0].settings.mode,'texture');assert.equal(p.applied[0].settings.textureContrast,.7);assert.equal(p.applied[0].settings.textureRadius,6);assert.deepEqual(p.errors,[]);
+});
+
+test('wood-and-shadow contrast changes are undoable and restore the same saved mask and percentage',async t=>{
+  const image=woodTextureImage(),p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'wood-contrast',settings:{textureRadius:6},token:{}});p.set('cutoutMode','texture');
+  const original=structuredClone(p.controls.get('cutoutPreview').bitmap);
+  p.set('cutoutTextureContrast',40,'input');p.controls.get('cutoutTextureContrast').dispatch('change');
+  const narrow=structuredClone(p.controls.get('cutoutPreview').bitmap);assert.ok(inkCount(narrow)>0);assert.ok(inkCount(narrow)<=inkCount(original));
+  p.click('cutoutUndo');assert.equal(Number(p.controls.get('cutoutTextureContrast').value),70);assert.deepEqual(p.controls.get('cutoutPreview').bitmap,original);
+  p.click('cutoutRedo');assert.equal(Number(p.controls.get('cutoutTextureContrast').value),40);assert.deepEqual(p.controls.get('cutoutPreview').bitmap,narrow);
+  await p.click('cutoutApply');const saved=p.applied[0];assert.equal(saved.settings.textureContrast,.4);
+  await p.editor.open({source:saved.source,settings:JSON.parse(JSON.stringify(saved.settings)),token:{id:'wood-reopen'}});
+  assert.equal(p.controls.get('cutoutMode').value,'texture');assert.equal(Number(p.controls.get('cutoutTextureContrast').value),40);assert.equal(p.controls.get('cutoutTextureContrastValue').textContent,'40%');
+  await p.click('cutoutApply');assert.deepEqual(p.output(p.applied[1]),p.output(saved));
+  await p.editor.open({source:saved.source,settings:saved.settings,token:{id:'wood-switch'}});p.set('cutoutMode','dark');assert.equal(p.controls.get('cutoutTextureControls').hidden,true);assert.equal(p.controls.get('cutoutTextureContrast').disabled,true);assert.equal(p.controls.get('cutoutThreshold').disabled,false);
+  assert.deepEqual(p.errors,[]);
+});
+
+test('wood assistance preserves crop, manual correction and the shared alpha of mono and original-color assets',async t=>{
+  const image=woodTextureImage(),p=platform(t,{loadImage:async()=>image}),settings={textureRadius:6,crop:{x:8,y:2,width:48,height:28},eraseRects:[{x:29,y:8,width:3,height:3}],manualStrokes:[{mode:'add',radius:.25,points:[[12.5,5.5]]}]},before=structuredClone(settings);
+  await p.editor.open({source:'wood-manual',settings,appearanceMode:'color',token:{}});p.click('cutoutTexture');
+  const bitmap=p.controls.get('cutoutPreview').bitmap;assert.deepEqual([bitmap.width,bitmap.height],[48,28]);
+  assert.equal(p.alpha(bitmap,22,7),0,'explicit erasure still removes the top ring stroke');assert.equal(p.alpha(bitmap,4,3),255,'explicit added ink remains over an otherwise excluded background');assert.equal(p.alpha(bitmap,24,14),0,'the genuine hole remains transparent');
+  await p.click('cutoutApply');const saved=p.applied[0];sameAlpha(p.output(saved),colorOutput(saved));for(const key of ['crop','eraseRects','manualStrokes'])assert.deepEqual(saved.settings[key],before[key],key);assert.deepEqual(settings,before);
+  await p.editor.open({source:saved.source,settings:saved.settings,appearanceMode:'color',token:{id:'wood-blank'}});p.controls.get('cutoutBlank').checked=true;p.controls.get('cutoutBlank').dispatch('change');assert.equal(p.controls.get('cutoutTexture').disabled,true);assert.equal(p.controls.get('cutoutTextureContrast').disabled,true);
   assert.deepEqual(p.errors,[]);
 });

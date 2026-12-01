@@ -552,3 +552,76 @@ test('white-background cutout keeps multiple unrelated colors in the same frozen
   for(let x=0;x<3;x++)assert.deepEqual(pixel(colored,x,0),colors[x]);
   for(let x=3;x<colors.length;x++)assert.deepEqual(pixel(colored,x,0),[0,0,0,0]);
 });
+
+function woodFixture(){
+  return image(64,32,(x,y)=>{
+    if(x>=22&&x<=42&&y>=8&&y<=24&&!(x>=28&&x<=36&&y>=12&&y<=20))return black;
+    const n=Math.round(140+80*x/63-(y%10===0?8:0));return[n,n,n,255];
+  });
+}
+
+test('texture assistance suppresses a gradual wood background while retaining dark strokes and an open counter',()=>{
+  const source=woodFixture(),before=source.data.slice(),settings={mode:'texture',textureRadius:6};
+  const result=extractLogoPixels(source,settings),global=extractLogoPixels(source,{mode:'dark',threshold:180});
+  assert.equal(result.mode,'texture');assert.equal(pixel(result,30,9)[3],255);assert.equal(pixel(result,32,16)[3],0);
+  assert.equal(pixel(result,5,15)[3],0);assert.equal(pixel(result,5,10)[3],0,'weak horizontal grain is not foreground');
+  let globalWood=0,localWood=0;
+  for(let y=0;y<32;y++)for(let x=0;x<64;x++)if(x<20||x>44||y<6||y>26){globalWood+=pixel(global,x,y)[3]>0;localWood+=pixel(result,x,y)[3]>0;}
+  assert.ok(globalWood>500);assert.equal(localWood,0);
+  assert.deepEqual(source.data,before);assert.deepEqual(settings,{mode:'texture',textureRadius:6});
+  assert.deepEqual(extractLogoPixels(source,{mode:'texture'}).data,extractLogoPixels(source,{mode:'texture',textureRadius:3}).data,'default radius is based on the crop short side');
+});
+
+test('texture contrast is a monotone detail boundary and its normalized settings survive JSON round trips',()=>{
+  const source=image(48,24,(x,y)=>x>=15&&x<30&&y>=7&&y<17?[80,80,80,255]:[190,190,190,255]);
+  const low=extractLogoPixels(source,{mode:'texture',textureRadius:6,textureContrast:.4});
+  const settings={mode:'texture',textureRadius:6,textureContrast:.85},high=extractLogoPixels(source,settings);
+  assert.ok(high.foregroundCount>low.foregroundCount);
+  for(let at=3;at<low.data.length;at+=4)if(low.data[at])assert.equal(high.data[at],255);
+  assert.deepEqual(extractLogoPixels(source,JSON.parse(JSON.stringify(settings))).data,high.data);
+});
+
+test('texture preprocessing treats low-alpha RGB as white, uses crop coordinates and keeps ordered manual corrections',()=>{
+  const source=woodFixture();
+  for(let y=0;y<32;y++)for(let x=0;x<10;x++)source.data.set([0,0,0,1],(y*64+x)*4);
+  const alternate={...source,data:source.data.slice()};
+  for(let y=0;y<32;y++)for(let x=0;x<10;x++)alternate.data.set([255,255,255,1],(y*64+x)*4);
+  const options={mode:'texture',alphaThreshold:128,textureRadius:6,crop:{x:4,y:2,width:44,height:28},eraseRects:[{x:29,y:8,width:3,height:3}],manualStrokes:[
+    {mode:'add',radius:.25,points:[[5.5,5.5]]},
+    {shape:'rect',mode:'erase',rect:{x:5,y:5,width:1,height:1}},
+    {mode:'add',radius:.25,points:[[5.5,5.5]]},
+  ]},before=structuredClone(options),sourceBefore=source.data.slice();
+  const result=extractLogoPixels(source,options);
+  assert.deepEqual(extractLogoPixels(alternate,options).data,result.data,'hidden RGB cannot bias the local background');
+  assert.equal(pixel(result,1,3)[3],255,'manual add restores coverage over low-alpha source');
+  assert.equal(pixel(result,26,7)[3],0,'an explicit erase remains transparent');
+  assert.equal(pixel(result,28,14)[3],0,'the interior counter remains open after cropping');
+  assert.equal(pixel(result,20,12)[3],255,'a vertical letter stroke remains selected');
+  const blank=extractLogoPixels(source,{...options,blankBase:true});assert.equal(blank.foregroundCount,1);
+  assert.deepEqual(options,before);assert.deepEqual(source.data,sourceBefore);
+});
+
+test('texture fields reuse contrast-independent preprocessing and cache eviction never changes pixels',()=>{
+  const raw=woodFixture();let reads=0;
+  const data=new Proxy(Array.from(raw.data),{get(target,key,receiver){if(typeof key==='string'&&/^\d+$/.test(key))reads++;return Reflect.get(target,key,receiver);}});
+  const source={...raw,data},options={mode:'texture',textureRadius:6,textureContrast:.7};
+  const first=extractLogoPixels(source,options),firstReads=reads;
+  reads=0;const second=extractLogoPixels(source,{...options,textureContrast:.8}),cachedReads=reads;
+  assert.ok(firstReads>cachedReads,'contrast changes reuse the preprocessed field');
+  assert.deepEqual(second.data,extractLogoPixels({...raw,data:raw.data.slice()},{...options,textureContrast:.8}).data);
+  reads=0;extractLogoPixels(source,{...options,alphaThreshold:128});assert.ok(reads>cachedReads,'alpha cutoff participates in the field cache key');
+  reads=0;extractLogoPixels(source,{...options,textureRadius:7});assert.ok(reads>cachedReads,'radius participates in the field cache key');
+  const cropped={...options,crop:{x:10,y:2,width:40,height:28}};
+  assert.deepEqual(extractLogoPixels(source,cropped).data,extractLogoPixels({...raw,data:raw.data.slice()},cropped).data);
+  for(let i=0;i<5;i++)extractLogoPixels({...raw,data:raw.data.slice()},options);
+  reads=0;const recomputed=extractLogoPixels(source,options);assert.ok(reads>cachedReads,'old cached crops are bounded and can be recomputed');
+  assert.deepEqual(recomputed.data,first.data);
+});
+
+test('texture boundaries clamp even for one-pixel crops and invalid persisted options are rejected',()=>{
+  assert.equal(extractLogoPixels(image(1,1,()=>black),{mode:'texture',textureRadius:80}).foregroundCount,1);
+  assert.equal(extractLogoPixels(image(1,1,()=>white),{mode:'texture',textureRadius:80,textureContrast:1}).foregroundCount,0);
+  assert.equal(extractLogoPixels(image(0,0),{mode:'texture'}).foregroundCount,0);
+  for(const textureContrast of [.19,1.01,NaN,Infinity,'0.7',null])for(const source of [woodFixture(),image(0,0)])assert.throws(()=>extractLogoPixels(source,{mode:'texture',textureContrast}),e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
+  for(const textureRadius of [0,81,NaN,Infinity,'18',null])for(const source of [woodFixture(),image(0,0)])assert.throws(()=>extractLogoPixels(source,{mode:'texture',textureRadius}),e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
+});

@@ -7,6 +7,8 @@ import { composeArtwork } from '../web/artwork-core.js';
 import { curveTrace, validateArc, validateArcGlyphs } from '../web/arc-core.js';
 import { toHPGL, toSVG } from '../web/trace-core.js';
 import * as cutout from '../web/cutout-core.js';
+import { SURFACE_DEFAULTS, validateSurfacePreview, surfaceBounds, warpSurfaceRing } from '../web/preview-core.js';
+import { getColorArtworkImage as actualColorArtworkImage, warpSurfaceColorPixels } from '../web/color-artwork.js';
 
 const source = await readFile(new URL('../web/app.js', import.meta.url), 'utf8');
 function appFunction(name) {
@@ -19,7 +21,7 @@ function appFunction(name) {
 }
 const names = ['saveProject', 'scheduleSave', 'edited', 'sourceTracedArtwork', 'tracedArtwork', 'artworkEntries',
   'syncArtworkPreview', 'loadArtworkColor', 'ensureArtworkColor', 'setArtworkAppearance', 'applyLogoCleanup',
-  'syncInputs', 'drawLogo', 'drawArtwork', 'productionArtwork', 'proofBlob', 'validateProject', 'restoreProject'];
+  'syncInputs', 'drawLogo', 'drawArtwork', 'productionArtwork', 'productionIssue', 'proofBlob', 'validateProject', 'restoreProject'];
 const handlers = names.map(appFunction).join('\n');
 const rect = (x, y, w, h) => [[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]];
 const rawTrace = { rings: [rect(0,0,4,2),rect(1,.5,1,1)], bounds: { minX:0,minY:0,maxX:4,maxY:2,width:4,height:2 } };
@@ -30,12 +32,15 @@ function pixelsImage(name, colors, width = 4, height = 2) {
 const coloredPixels = [[250,20,30,255],[255,255,255,255],[15,170,80,255],[20,60,230,255],[220,180,40,255],[0,0,0,0],[120,200,240,255],[30,30,30,255]];
 const maskPixels = coloredPixels.map((_,i) => [0,0,0,i === 5 ? 0 : 255]);
 function drawingContext(calls) {
-  const ctx = { globalAlpha:1, fillStyle:'', strokeStyle:'', font:'' };
-  for (const method of ['save','restore','translate','rotate','scale','beginPath','moveTo','lineTo','closePath','clip','fill','stroke','fillRect','fillText']) {
-    ctx[method] = (...args) => calls.push({ method, args, alpha:ctx.globalAlpha, fill:ctx.fillStyle });
+  const ctx = { globalAlpha:1, globalCompositeOperation:'source-over',fillStyle:'', strokeStyle:'', font:'' }, stack=[];
+  ctx.save=()=>{stack.push({globalAlpha:ctx.globalAlpha,globalCompositeOperation:ctx.globalCompositeOperation,fillStyle:ctx.fillStyle,strokeStyle:ctx.strokeStyle});calls.push({method:'save',args:[]});};
+  ctx.restore=()=>{Object.assign(ctx,stack.pop());calls.push({method:'restore',args:[]});};
+  for (const method of ['translate','rotate','scale','beginPath','moveTo','lineTo','closePath','clip','fill','stroke','fillRect','fillText']) {
+    ctx[method] = (...args) => calls.push({ method, args, alpha:ctx.globalAlpha, fill:ctx.fillStyle,composite:ctx.globalCompositeOperation });
   }
-  ctx.drawImage = (...args) => { ctx.lastImage = args[0]; calls.push({ method:'drawImage', args, alpha:ctx.globalAlpha }); };
+  ctx.drawImage = (...args) => { ctx.lastImage = args[0]; calls.push({ method:'drawImage', args, alpha:ctx.globalAlpha,composite:ctx.globalCompositeOperation }); };
   ctx.getImageData = (x,y,width,height) => ({ width,height,data:ctx.lastImage.data.slice() });
+  ctx.createImageData = (width,height)=>({width,height,data:new Uint8ClampedArray(width*height*4)});
   ctx.putImageData = image => { ctx.bitmap = { width:image.width,height:image.height,data:image.data.slice() }; };
   return ctx;
 }
@@ -65,7 +70,7 @@ function fixture() {
     };
   };
   const context = vm.createContext({
-    project,createArtwork,activeArtwork,hydrateProject,composeArtwork,curveTrace,validateArc,validateArcGlyphs,
+    project,createArtwork,activeArtwork,hydrateProject,composeArtwork,curveTrace,validateArc,validateArcGlyphs,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing,
     extractLogoPixels:cutout.extractLogoPixels,colorizeLogoMask:cutout.colorizeLogoMask,
     structuredClone,clone:structuredClone,now:()=> '2026-12-01T02:00:00Z',round:(n,d=2)=>Math.round(n*10**d)/10**d,
     $:el,setText:(id,text)=>{el(id).textContent=text;},document:{createElement:makeCanvas},
@@ -74,7 +79,7 @@ function fixture() {
     artworkTraces:new Map(project.objects.map(object=>[object.id,{data:object.logoData,options:JSON.stringify(object.traceOptions),trace:rawTrace}])),
     loading:false,logoPending:false,tracePending:false,productViewPending:false,storageErrorShown:false,saveTimer:null,logoUploadGeneration:4,traceGeneration:0,
     restoreGeneration:0,traceTimer:null,productGeneration:0,drag:null,objectSelected:true,objectTransformMode:'scale',logoImage:null,
-    logoEditor:{close(){}},textLogoEditor:{close(){}},arcTool:{deactivate(){}},products:[],customProducts:[],availableProducts:()=>[],renderProductViews(){},
+    logoEditor:{close(){}},textLogoEditor:{close(){}},arcTool:{deactivate(){}},surfaceTool:{active:false,dragging:false,deactivate(){},sync(){}},products:[],customProducts:[],availableProducts:()=>[],renderProductViews(){},
     trace:rawTrace,scene:{scale:1},
     selectedProduct:{name:'白色餐盘',viewLabel:'正面'},productImage:{name:'product',naturalWidth:400,naturalHeight:300},
     displayPosition:()=>({x:context.project.placement.x,y:context.project.placement.y}),
@@ -193,6 +198,26 @@ test('drawing uses each object’s own bitmap within its transformed even-odd ou
   c.drawArtwork(ctx);assert.deepEqual(f.drawCalls.filter(call=>call.method==='drawImage').map(call=>call.args[0]),[image,secondImage],'two color objects must not reuse the active object’s bitmap');
   f.drawCalls.length=0;c.drawArtwork(ctx,{outline:true});assert.equal(f.drawCalls.filter(call=>call.method==='drawImage').length,0);assert.equal(f.drawCalls.filter(call=>call.method==='stroke').length,2);
   assert.equal(f.drawCalls.filter(call=>call.method==='restore').length,2);
+});
+
+test('bowl-surface color uses its actual UV descriptor and warped clip while white stays source-over',t=>{
+  const f=fixture(),c=f.context,a=c.project.objects[0],surface={...SURFACE_DEFAULTS};a.appearanceMode='color';a.placement.surfacePreview=surface;
+  const white=pixelsImage('white-color',Array.from({length:8},()=>[255,255,255,255]));c.artworkColorImages.set(a.logoColorData,white);
+  const previousDocument=globalThis.document;globalThis.document=c.document;t.after(()=>{if(previousDocument===undefined)delete globalThis.document;else globalThis.document=previousDocument;});
+  c.getColorArtworkImage=actualColorArtworkImage;
+  const expected=warpSurfaceColorPixels(white,rawTrace,rawTrace,a.placement),g=c.geometry(a.placement,rawTrace),calls=[],ctx=drawingContext(calls);
+  c.drawLogo(ctx,g,{itemTrace:rawTrace,placement:a.placement,artwork:a});
+  const draw=calls.find(call=>call.method==='drawImage');assert.ok(draw);assert.equal(draw.composite,'source-over');
+  assert.deepEqual(draw.args.slice(1),[expected.drawRect.x*g.width,expected.drawRect.y*g.height,expected.drawRect.width*g.width,expected.drawRect.height*g.height]);
+  assert.deepEqual(calls.find(call=>call.method==='clip').args,['evenodd']);
+  const first=warpSurfaceRing(rawTrace.rings[0],rawTrace.bounds,surface)[0];
+  assert.deepEqual(calls.find(call=>call.method==='moveTo').args,[first[0]*g.width,first[1]*g.height]);
+  const bitmap=draw.args[0].getContext('2d').bitmap;
+  assert.ok([...bitmap.data].some((value,i)=>i%4===3&&value>0));
+  for(let i=0;i<bitmap.data.length;i+=4)if(bitmap.data[i+3])assert.deepEqual([...bitmap.data.slice(i,i+3)],[255,255,255]);
+  a.appearanceMode='mono';calls.length=0;c.drawLogo(ctx,g,{itemTrace:rawTrace,placement:a.placement,artwork:a});
+  assert.equal(calls.find(call=>call.method==='fill').composite,'multiply');assert.equal(calls.some(call=>call.method==='drawImage'),false);
+  assert.equal(ctx.globalCompositeOperation,'source-over','compositing mode must be restored for the next object');
 });
 
 test('PNG proof awaits color decoding before drawing and uses the same colored artwork path',async()=>{

@@ -4,8 +4,8 @@
  * crop and eraseRects use ORIGINAL image pixel coordinates. Fractional edges
  * include the touched pixels (floor left/top, ceil right/bottom), clipped to the
  * image. A crop with no pixels returns a 0 x 0 result. Automatic extraction
- * ignores source alpha below alphaThreshold (default 1) and never fills,
- * smooths, or reletters ink. Edge/background sampling uses the same cutoff.
+ * ignores source alpha below alphaThreshold (default 1) and never redraws
+ * lettering. Edge/background sampling uses the same cutoff.
  * Optional manualStrokes explicitly add/erase black ink after extraction and
  * eraseRects, including over transparent source pixels. Brush strokes and
  * shape:'rect' erase operations run in array order. They use original-image
@@ -24,6 +24,10 @@
  * requires a chromatic sample; the default maxLuminance of 255 keeps all tones.
  * background keeps pixels OUTSIDE it. background can infer its reference color
  * from the visible crop edge when options.color is omitted.
+ * texture is an opt-in local dark-detail aid for texture and uneven lighting:
+ * 3x3 median Rec.709 luminance divided by a three-box local background must be
+ * below textureContrast. It can lose fine/bright details; it is not semantic
+ * lettering extraction and does not automatically close or fill contours.
  *
  * The returned RGBA buffer contains black, opaque foreground and transparent
  * background. Returned mode is the resolved mode, never "auto". The source
@@ -39,7 +43,7 @@ export class CutoutError extends Error {
   }
 }
 
-const MODES = new Set(['auto', 'light', 'dark', 'color', 'background', 'hue', 'alpha']);
+const MODES = new Set(['auto', 'light', 'dark', 'color', 'background', 'hue', 'alpha', 'texture']);
 const MAX_PIXELS = 40_000_000;
 const MAX_MANUAL_STROKES = 10_000;
 const MAX_STROKE_POINTS = 10_000;
@@ -47,6 +51,9 @@ const MAX_TOTAL_STROKE_POINTS = 100_000;
 const MAX_BRUSH_RADIUS = 10_000;
 const MAX_BRUSH_COORDINATE = 1_000_000_000;
 const MAX_BRUSH_VISITS = 100_000_000;
+const TEXTURE_CACHE_BYTES = 64_000_000;
+const TEXTURE_CACHE_ENTRIES = 4;
+const textureCache = [];
 const isNumber = n => typeof n === 'number' && Number.isFinite(n);
 const luminance = (r, g, b) => (2126 * r + 7152 * g + 722 * b) / 10000;
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
@@ -116,6 +123,69 @@ function normalizeRect(rect, imageWidth, imageHeight, label) {
   const right = rect.width === 0 ? left : clamp(Math.ceil(rect.x + rect.width), 0, imageWidth);
   const bottom = rect.height === 0 ? top : clamp(Math.ceil(rect.y + rect.height), 0, imageHeight);
   return { left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+}
+
+function boxBlurField(input, horizontal, output, width, height, radius) {
+  const divisor = radius * 2 + 1;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    let sum = 0;
+    for (let x = -radius; x <= radius; x++) sum += input[row + clamp(x, 0, width - 1)];
+    for (let x = 0; x < width; x++) {
+      horizontal[row + x] = sum / divisor;
+      sum += input[row + Math.min(width - 1, x + radius + 1)] - input[row + Math.max(0, x - radius)];
+    }
+  }
+  for (let x = 0; x < width; x++) {
+    let sum = 0;
+    for (let y = -radius; y <= radius; y++) sum += horizontal[clamp(y, 0, height - 1) * width + x];
+    for (let y = 0; y < height; y++) {
+      output[y * width + x] = sum / divisor;
+      sum += horizontal[Math.min(height - 1, y + radius + 1) * width + x] - horizontal[Math.max(0, y - radius) * width + x];
+    }
+  }
+}
+
+function textureField(image, crop, alphaThreshold, radius) {
+  // Original ImageData is immutable during an editor session. The ratio field
+  // depends on crop/alpha/radius, but not on contrast, erasures or hand paint.
+  const key = JSON.stringify([image.width, image.height, crop, alphaThreshold, radius]);
+  const at = textureCache.findIndex(entry => entry.image === image && entry.data === image.data && entry.key === key);
+  if (at >= 0) { const [entry] = textureCache.splice(at, 1); textureCache.push(entry); return entry.field; }
+  const { width, height } = crop, count = width * height;
+  const scratch = new Float32Array(count), median = new Float32Array(count), background = new Float32Array(count);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const source = ((crop.top + y) * image.width + crop.left + x) * 4;
+    scratch[y * width + x] = image.data[source + 3] < alphaThreshold ? 255
+      : luminance(image.data[source], image.data[source + 1], image.data[source + 2]);
+  }
+  const neighbours = new Float32Array(9);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    let n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) neighbours[n++] = scratch[clamp(y + dy, 0, height - 1) * width + clamp(x + dx, 0, width - 1)];
+    for (let i = 1; i < 9; i++) {
+      const value = neighbours[i]; let j = i - 1;
+      while (j >= 0 && neighbours[j] > value) { neighbours[j + 1] = neighbours[j]; j--; }
+      neighbours[j + 1] = value;
+    }
+    median[y * width + x] = neighbours[4];
+  }
+  // Three radius-r separable boxes approximate Gaussian sigma sqrt(r*(r+1)).
+  // Each pass uses O(n) clamped sliding windows. Reuse the source-luma buffer
+  // as horizontal scratch; later passes can overwrite their background input.
+  boxBlurField(median, scratch, background, width, height, radius);
+  boxBlurField(background, scratch, background, width, height, radius);
+  boxBlurField(background, scratch, background, width, height, radius);
+  for (let i = 0; i < count; i++) median[i] /= Math.max(background[i], 1);
+  // Charge both the ratio and its retained source buffer. Counting a shared
+  // source per cached crop is conservative, and prevents tiny crops from
+  // retaining arbitrarily large old images outside the raster budget.
+  const bytes = median.byteLength + (image.data.byteLength ?? image.data.length * 8);
+  if (bytes <= TEXTURE_CACHE_BYTES) {
+    textureCache.push({ image, data: image.data, key, field: median, bytes });
+    while (textureCache.length > TEXTURE_CACHE_ENTRIES || textureCache.reduce((sum, entry) => sum + entry.bytes, 0) > TEXTURE_CACHE_BYTES) textureCache.shift();
+  }
+  return median;
 }
 
 function validateStrokes(value) {
@@ -372,6 +442,7 @@ export function colorizeLogoMask(sourcePixels, maskPixels, options = {}) {
  * @param {{crop?:{x:number,y:number,width:number,height:number},mode?:string,
  * threshold?:number,color?:number[],tolerance?:number,alphaThreshold?:number,
  * hueTolerance?:number,saturationThreshold?:number,maxLuminance?:number,
+ * textureContrast?:number,textureRadius?:number,
  * eraseRects?:Array<{x:number,y:number,width:number,height:number}>,blankBase?:boolean,
  * manualStrokes?:Array<({shape?:'brush',mode:'add'|'erase',radius:number,points:Array<[number,number]>}|
  * {shape:'rect',mode:'erase',rect:{x:number,y:number,width:number,height:number}})>}} options
@@ -383,7 +454,7 @@ export function extractLogoPixels(imageData, options = {}) {
     fail('抠图参数必须是一个对象', 'INVALID_OPTIONS');
   }
   const requestedMode = options.mode === undefined ? 'auto' : options.mode;
-  if (!MODES.has(requestedMode)) fail('请选择自动、透明图案、亮字、暗字、取色、同色系或去背景模式', 'INVALID_MODE');
+  if (!MODES.has(requestedMode)) fail('请选择自动、透明图案、亮字、暗字、取色、同色系、木纹辅助或去背景模式', 'INVALID_MODE');
   const blankBase = options.blankBase === undefined ? false : options.blankBase;
   if (typeof blankBase !== 'boolean') fail('空白底稿选项必须是布尔值', 'INVALID_OPTIONS');
   const manualStrokes = validateStrokes(options.manualStrokes);
@@ -393,6 +464,8 @@ export function extractLogoPixels(imageData, options = {}) {
   const hueTolerance = validateRange(options.hueTolerance, 65, 1, 180, '色相容差');
   const saturationThreshold = validateRange(options.saturationThreshold, .12, 0, 1, '最低饱和度');
   const maxLuminance = validateRange(options.maxLuminance, 255, 0, 255, '浅色纹路分界');
+  const textureContrast = validateRange(options.textureContrast, .70, .2, 1, '笔画对比分界');
+  const textureRadiusOption = options.textureRadius === undefined ? null : validateRange(options.textureRadius, 18, 1, 80, '纹理背景半径');
   if (options.paintColor !== undefined) validateColor(options.paintColor);
   let referenceColor = options.color === undefined ? null : validateColor(options.color);
   if (!blankBase && requestedMode === 'color' && !referenceColor) fail('请先选择要保留的图案颜色', 'INVALID_COLOR');
@@ -436,6 +509,8 @@ export function extractLogoPixels(imageData, options = {}) {
   }
   const output = new Uint8ClampedArray(crop.width * crop.height * 4);
   const toleranceSquared = tolerance * tolerance;
+  const texture = !blankBase && mode === 'texture' ? textureField(imageData, crop, alphaThreshold,
+    textureRadiusOption === null ? clamp(Math.round(Math.min(crop.width, crop.height) * .053), 3, 60) : Math.round(textureRadiusOption)) : null;
   let foregroundCount = 0;
   if (!blankBase) for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
     const p = y * crop.width + x;
@@ -444,6 +519,7 @@ export function extractLogoPixels(imageData, options = {}) {
     const r = imageData.data[i], g = imageData.data[i + 1], b = imageData.data[i + 2];
     let foreground;
     if (mode === 'alpha') foreground = true;
+    else if (mode === 'texture') foreground = texture[p] < textureContrast;
     else if (mode === 'light') foreground = luminance(r, g, b) >= threshold;
     else if (mode === 'dark') foreground = luminance(r, g, b) <= threshold;
     else if (mode === 'hue') {

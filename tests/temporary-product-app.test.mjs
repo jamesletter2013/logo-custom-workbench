@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+import {createArtwork,hydrateProject} from '../web/project-artwork.js';
+import {composeArtwork} from '../web/artwork-core.js';
+import {toHPGL,toSVG} from '../web/trace-core.js';
+
+const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
+function appFunction(name){
+  const start=new RegExp(`^(?:async )?function ${name}\\(`,'m').exec(source);assert.ok(start,`missing actual app function ${name}`);
+  const tail=source.slice(start.index),next=/\n(?:(?:async )?function |canvas\.addEventListener\()/g;next.lastIndex=1;
+  const end=next.exec(tail);return tail.slice(0,end?end.index:tail.length);
+}
+const functions=['availableProducts','useTemporaryProduct','catalogSearchText','renderProductGrid','productView','setProductLabels','selectProduct','productionIssue',
+  'syncStatus','proofBlob','confirmationValid','openConfirmation','submitConfirmation','exportPlt','exportProject','validateTemplate','saveTemplate'];
+const svgHandler=source.split('\n').find(line=>line.trim().startsWith("$('downloadSvg').onclick="));assert.ok(svgHandler);
+const script=functions.map(appFunction).join('\n')+'\n'+svgHandler;
+const uri=(name,mime='image/png')=>'data:'+mime+';base64,'+Buffer.from(name).toString('base64');
+const trace={rings:[[[0,0],[4,0],[4,2],[0,2],[0,0]]],bounds:{minX:0,minY:0,maxX:4,maxY:2,width:4,height:2}};
+
+function fixture(){
+  const elements=new Map(),units=Array.from({length:4},()=>({textContent:'mm'})),calls=[],writes=[],downloads=[],mimeCalls=[],texts=[],images=new Map(),imageGates=new Map();let sequence=0,dbFailure=null;
+  const element=(id='')=>({id,value:'',checked:false,disabled:false,hidden:false,textContent:'',innerHTML:'',dataset:{},children:[],open:false,
+    classList:{toggle(){}},setAttribute(name,value){this[name]=value;},replaceChildren(...items){this.children=items;},showModal(){this.open=true;},close(){this.open=false;}});
+  const $=id=>{if(!elements.has(id))elements.set(id,element(id));return elements.get(id);};
+  const image=(data,name='product')=>({name,src:data,naturalWidth:600,naturalHeight:400,alpha:[0,128,255]});
+  const formal={id:'catalog-formal',name:'正式产品',sku:'FORMAL-001',category:'碗',image:uri('formal','image/jpeg'),catalogVersion:'current',calibrated:true,area:{x:.15,y:.15,width:.7,height:.7,rotationDeg:0},maxWidthMm:120,maxHeightMm:80,defaultWidthMm:30};
+  const logo=createArtwork({id:'logo',logoData:uri('mask'),placement:{...createArtwork().placement,widthMm:20,heightMm:10}});
+  const project=hydrateProject({schema:'logo-workbench/2',id:'order-1',orderNo:'ORDER-1',customerName:'客户',productId:formal.id,templateSnapshot:structuredClone(formal),objects:[logo],activeObjectId:logo.id,revision:4,confirmed:{revision:4,person:'原经办人'}});
+  images.set(formal.image,image(formal.image,'formal'));
+  const makeCanvas=()=>{
+    const ctx={drawImage(source){this.image=source;},fillRect(){},fillText(text){texts.push(text);},save(){},restore(){},translate(){},scale(){}};
+    return {width:0,height:0,getContext:()=>ctx,
+      toDataURL(mime){mimeCalls.push({mime,image:ctx.image});return uri(JSON.stringify({alpha:ctx.image?.alpha||[],name:ctx.image?.name}),mime);},
+      toBlob(callback,mime){callback(new Blob(['proof'],{type:mime}));},
+    };
+  };
+  const context=vm.createContext({project,products:[structuredClone(formal)],customProducts:[],catalogVersion:'current',selectedProduct:structuredClone(formal),productImage:images.get(formal.image),
+    loading:false,logoPending:false,tracePending:false,productViewPending:false,productGeneration:0,zoom:2,viewCenter:{x:10,y:20},viewPan:{},trace,objectSelected:true,objectTransformMode:'scale',
+    clone:structuredClone,structuredClone,uid:()=> 'fixture-'+(++sequence),now:()=> '2026-12-01T03:00:00Z',number:(value,fallback=0)=>Number.isFinite(Number(value))?Number(value):fallback,round:(n,d=2)=>Math.round(n*10**d)/10**d,
+    readableDate:()=> '时间',escape:value=>String(value??''),$,
+    document:{createElement:tag=>tag==='canvas'?makeCanvas():element(),querySelectorAll:selector=>selector==='[data-placement-unit]'?units:[]},
+    artworkColorImages:new Map(),arcTool:{sync(){}},surfaceTool:{active:false,dragging:false,sync(){},deactivate(){}},
+    artworkEntries:()=>context.project.objects.filter(object=>object.logoData).map(object=>({object,trace})),
+    productionArtwork:()=>composeArtwork(context.project.objects.filter(object=>object.logoData).map(object=>({trace,placement:object.placement}))),
+    placementIssue:()=>'',canRemoveArtwork:()=>true,
+    renderCategories:()=>calls.push('categories'),renderTemplates:()=>calls.push('templates'),renderProductViews:()=>calls.push('views'),renderArtworkList:()=>calls.push('artwork-list'),renderStage:()=>calls.push('stage'),syncInputs:()=>calls.push('inputs'),
+    switchView:view=>calls.push(['view',view]),scheduleSave:()=>calls.push('schedule-save'),fitLogo:()=>calls.push('fit'),
+    edited:reason=>{context.project.revision++;context.project.confirmed=null;calls.push(['edited',reason]);},
+    saveProject:async()=>calls.push(['save-project',structuredClone(context.project)]),
+    toast:(message,type)=>calls.push(['toast',message,type]),errorToast:error=>calls.push(['error',error.message]),
+    setText:(id,value)=>{$(id).textContent=value;},loadArtworkColor:async()=>{},
+    loadImage:async data=>{if(imageGates.has(data))return imageGates.get(data);if(images.has(data))return images.get(data);if(/^data:image\/(png|jpeg);base64,/.test(data))return image(data);throw new Error('load failed');},
+    db:async(action,store,value)=>{if(dbFailure)throw dbFailure;writes.push({action,store,value:structuredClone(value)});},
+    drawArtwork:()=>calls.push('draw-artwork'),toHPGL,toSVG,
+    filename:suffix=>'ORDER-1_'+suffix,download:(data,name,mime)=>downloads.push({data,name,mime}),
+    templateState:null,templateImage:null,
+  });
+  vm.runInContext(script,context,{filename:'actual-temporary-product-app-functions.js'});
+  return {context,$,units,calls,writes,downloads,mimeCalls,texts,images,imageGates,formal,image,
+    failDb(error){dbFailure=error;},
+    temporary(overrides={}){return {...structuredClone(formal),id:'custom-temp-existing',name:'临时托盘',sku:undefined,image:uri('temporary'),temporary:true,calibrated:false,catalogVersion:'old',...overrides};},
+  };
+}
+
+test('using a temporary PNG saves a reusable uncalibrated product, selects it, and keeps transparent PNG snapshots',async()=>{
+  const f=fixture(),c=f.context,png=uri('transparent-tray');f.images.set(png,f.image(png,'transparent-tray'));
+  await c.useTemporaryProduct({imageDataUrl:png,name:'  临时蒸盘  '});
+  const stored=f.writes.find(write=>write.store==='templates').value;
+  assert.equal(stored.name,'临时蒸盘');assert.match(stored.id,/^custom-temp-/);assert.equal(stored.temporary,true);assert.equal(stored.calibrated,false);assert.equal(stored.image,png);
+  assert.equal(stored.imageWidth,600);assert.equal(stored.imageHeight,400);assert.equal(stored.maxWidthMm,100);assert.equal(stored.maxHeightMm,100);
+  assert.deepEqual(stored.area,{x:.15,y:.15,width:.7,height:.7,rotationDeg:0});
+  assert.equal(c.project.productId,stored.id);assert.equal(c.customProducts[0].id,stored.id);assert.equal(c.selectedProduct.temporary,true);
+  assert.match(c.project.templateSnapshot.image,/^data:image\/png;base64,/);assert.ok(f.mimeCalls.length>0);assert.ok(f.mimeCalls.every(call=>call.mime==='image/png'));
+  assert.equal(f.$('productSearch').value,'');assert.equal(f.$('productCategory').value,'');
+  assert.ok(f.calls.some(call=>Array.isArray(call)&&call[0]==='view'&&call[1]==='workspace'));
+  assert.ok(f.calls.some(call=>Array.isArray(call)&&call[0]==='save-project'));
+});
+
+test('temporary products stay first across catalog updates and have a usable name without a SKU',()=>{
+  const f=fixture(),c=f.context,temp=f.temporary(),oldFormal={...f.formal,id:'custom-old',catalogVersion:'old'},currentFormal={...f.formal,id:'custom-current',catalogVersion:'current'};
+  c.customProducts=[oldFormal,temp,currentFormal];
+  assert.deepEqual([...c.availableProducts()].map(p=>p.id),[temp.id,f.formal.id,currentFormal.id]);
+  c.catalogVersion='new';assert.deepEqual([...c.availableProducts()].map(p=>p.id),[temp.id,f.formal.id]);
+  assert.match(c.catalogSearchText(temp),/临时托盘/);f.$('productSearch').value='临时托盘';f.$('productCategory').value='';c.renderProductGrid();
+  assert.equal(f.$('productGrid').children.length,1);assert.match(f.$('productGrid').children[0].innerHTML,/临时托盘/);assert.doesNotMatch(f.$('productGrid').children[0].innerHTML,/undefined/);
+});
+
+test('invalid data, busy work, decoding failures, and storage failures leave the current project untouched',async()=>{
+  for(const setup of [
+    f=>({imageDataUrl:'https://example.com/product.png'}),
+    f=>{f.context.loading=true;return {imageDataUrl:uri('temp')};},
+    f=>{const png=uri('bad-load');f.imageGates.set(png,Promise.reject(new Error('load failed')));return {imageDataUrl:png};},
+    f=>{f.failDb(new Error('storage failed'));return {imageDataUrl:uri('temp')};},
+  ]){
+    const f=fixture(),before=structuredClone(f.context.project),selected=structuredClone(f.context.selectedProduct),payload=setup(f);
+    await assert.rejects(f.context.useTemporaryProduct(payload));
+    assert.deepEqual(structuredClone(f.context.project),before);assert.deepEqual(structuredClone(f.context.selectedProduct),selected);assert.equal(f.context.customProducts.length,0);
+  }
+});
+
+test('temporary creation finishing after an order switch saves the template without replacing the new order',async()=>{
+  const f=fixture(),c=f.context,png=uri('delayed');let resolve;f.imageGates.set(png,new Promise(done=>resolve=done));
+  const pending=c.useTemporaryProduct({imageDataUrl:png,name:'待载入产品'});c.project=hydrateProject({...structuredClone(c.project),id:'another-order'});const before=structuredClone(c.project);
+  resolve(f.image(png));await pending;
+  assert.equal(f.writes.filter(write=>write.store==='templates').length,1);assert.equal(c.customProducts.length,1);assert.deepEqual(structuredClone(c.project),before);
+});
+
+test('uncalibrated temporary products allow PNG proof without fictitious millimetres and block confirmation, PLT, and SVG',async()=>{
+  const f=fixture(),c=f.context;c.selectedProduct=f.temporary();c.project.confirmed={revision:c.project.revision,person:'旧确认'};
+  assert.match(c.productionIssue(),/未标定/);c.syncStatus();
+  assert.equal(f.$('downloadProof').disabled,false);for(const id of ['downloadPlt','downloadSvg','openConfirm'])assert.equal(f.$(id).disabled,true,id);
+  const blob=await c.proofBlob();assert.equal(blob.type,'image/png');assert.ok(f.calls.includes('draw-artwork'));
+  assert.ok(f.texts.some(text=>text.includes('临时产品未标定')));assert.equal(f.texts.some(text=>/\bmm\b/.test(text)),false,'relative preview parameters must not appear as real millimetres');
+  c.openConfirmation();assert.equal(f.$('confirmDialog').open,false);const confirmation=structuredClone(c.project.confirmed);
+  await c.submitConfirmation();assert.deepEqual(structuredClone(c.project.confirmed),confirmation);
+  c.exportPlt();f.$('downloadSvg').onclick();assert.equal(f.downloads.length,0);assert.ok(f.calls.some(call=>Array.isArray(call)&&call[0]==='toast'&&call[1].includes('未标定')));
+});
+
+test('formal products retain confirmation and production exports, and preview labels use real units',async()=>{
+  const f=fixture(),c=f.context;assert.equal(c.productionIssue(),'');c.syncStatus();
+  assert.equal(f.$('openConfirm').disabled,false);assert.equal(f.$('downloadPlt').disabled,false);assert.equal(f.$('downloadSvg').disabled,false);
+  c.openConfirmation();assert.equal(f.$('confirmDialog').open,true);assert.match(f.$('confirmSummary').textContent,/mm/);
+  c.exportPlt();f.$('downloadSvg').onclick();assert.equal(f.downloads.length,2);assert.match(f.downloads[0].mime,/hpgl/);assert.equal(f.downloads[1].mime,'image/svg+xml');
+  c.selectedProduct.calibrated=false;assert.equal(c.productionIssue(),'','new temporary restriction must not silently change the prior formal-template workflow');
+  c.setProductLabels(c.selectedProduct);assert.ok(f.units.every(unit=>unit.textContent==='mm'));assert.equal(f.$('calibrateTemporaryProduct').hidden,true);
+});
+
+test('temporary labels disclose relative units and expose calibration; product export preserves PNG transparency metadata',async()=>{
+  const f=fixture(),c=f.context;c.selectedProduct=f.temporary();c.productImage=f.image(c.selectedProduct.image,'alpha-product');
+  c.setProductLabels(c.selectedProduct);assert.ok(f.units.every(unit=>unit.textContent==='预览'));assert.equal(f.$('printAreaInfo').hidden,false);assert.equal(f.$('calibrateTemporaryProduct').hidden,false);assert.match(f.$('stageCaption').textContent,/未标定/);
+  await c.exportProject();assert.equal(f.downloads.length,1);const packet=JSON.parse(f.downloads[0].data);
+  assert.match(packet.portableTemplate.image,/^data:image\/png;base64,/);assert.equal(packet.portableTemplate.temporary,true);assert.equal(packet.portableTemplate.exportScope,'current-view');
+  const encoded=JSON.parse(Buffer.from(packet.portableTemplate.image.split(',')[1],'base64').toString());assert.deepEqual(encoded.alpha,[0,128,255]);
+  assert.ok(f.mimeCalls.every(call=>call.mime==='image/png'));
+});
+
+test('saving a temporary template keeps it temporary until explicit calibration and keeps PNG when converted to formal',async()=>{
+  for(const calibrated of [false,true]){
+    const f=fixture(),c=f.context,temp=f.temporary();c.templateState=temp;c.templateImage=f.image(temp.image,'temporary');
+    f.$('templateName').value='标定后的托盘';f.$('templateCategory').value='托盘';f.$('templateWidth').value='250';f.$('templateHeight').value='200';f.$('templatePlacement').value='托盘中心';f.$('templateCalibrated').checked=calibrated;
+    await c.saveTemplate();const value=f.writes.find(write=>write.store==='templates').value;
+    assert.equal(value.calibrated,calibrated);assert.equal(value.temporary,!calibrated);assert.equal(value.maxWidthMm,250);assert.equal(value.maxHeightMm,200);assert.equal(value.catalogVersion,'current');
+    assert.match(value.image,/^data:image\/png;base64,/);assert.ok(f.mimeCalls.every(call=>call.mime==='image/png'));
+    assert.equal(c.productionIssue()==='',calibrated);
+  }
+});

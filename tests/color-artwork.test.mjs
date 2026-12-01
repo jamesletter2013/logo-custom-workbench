@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { arcPoint, curveTrace } from '../web/arc-core.js';
-import { ColorArtworkError, getColorArtworkImage, warpColorPixels } from '../web/color-artwork.js';
+import { SURFACE_DEFAULTS, surfaceBounds, warpSurfaceRing } from '../web/preview-core.js';
+import { ColorArtworkError, getColorArtworkImage, warpColorPixels, warpSurfaceColorPixels } from '../web/color-artwork.js';
 
 const rect = (x, y, width, height) => [[x, y], [x + width, y], [x + width, y + height], [x, y + height], [x, y]];
 function trace(x = 16, y = 12, width = 96, height = 56) {
@@ -30,6 +31,19 @@ function mappedSample(output, source, p, x, y) {
   const [wx, wy] = arcPoint(u, v, p.arc.angle), r = output.drawRect;
   const px = Math.floor((wx - r.x) / r.width * output.width), py = Math.floor((wy - r.y) / r.height * output.height);
   assert.ok(px >= 0 && px < output.width && py >= 0 && py < output.height, 'forward-mapped point belongs in the output descriptor');
+  return rgba(output, px, py);
+}
+
+function surfaceSample(output, source, curved, p, x, y) {
+  let point = [x + .5, y + .5];
+  if (p.arc?.enabled) {
+    const b = source.bounds;
+    point = arcPoint((point[0] - b.minX - b.width / 2) / b.width,
+      (point[1] - b.minY - b.height / 2) / b.height * p.arc.designRatio, p.arc.angle);
+  }
+  const [U, V] = warpSurfaceRing([point, point], curved.bounds, p.surfacePreview)[0], r = output.drawRect;
+  const px = Math.floor((U - r.x) / r.width * output.width), py = Math.floor((V - r.y) / r.height * output.height);
+  assert.ok(px >= 0 && py >= 0 && px < output.width && py < output.height);
   return rgba(output, px, py);
 }
 
@@ -171,4 +185,83 @@ test('missing browser Canvas support is reported for an enabled warp', t => {
   browser(t, { noContext: true });
   const image = artwork(), source = trace(), p = placement(30), curved = curveTrace(source, p.arc);
   assert.throws(() => getColorArtworkImage(image, source, curved, p), error => error instanceof ColorArtworkError && error.code === 'NO_CANVAS');
+});
+
+test('surface-only and combined arc/surface warps align RGB, white and holes with warpSurfaceRing at signed parameter extremes', () => {
+  const image = artwork(), source = trace(), original = structuredClone({ image, source });
+  for (const curve of [-.55, 0, .55]) for (const compression of [.45, 1]) for (const perspective of [-.25, 0, .25]) {
+    for (const angle of [null, 0, 50, -50]) {
+      const p = { ...(angle === null ? {} : placement(angle, .9)), surfacePreview: { enabled: true, curve, compression, perspective } };
+      const curved = angle === null ? source : curveTrace(source, p.arc), output = warpSurfaceColorPixels(image, source, curved, p);
+      for (const [x, y, expected] of [[29, 24, [240, 20, 30, 255]], [65, 35, [255, 255, 255, 255]], [46, 53, [10, 210, 55, 255]]]) {
+        assert.deepEqual(surfaceSample(output, source, curved, p, x, y), expected,
+          `curve ${curve}, compression ${compression}, perspective ${perspective}, arc ${angle}, marker ${x},${y}`);
+      }
+      assert.equal(surfaceSample(output, source, curved, p, 91, 48)[3], 0);
+      const bounds = surfaceBounds({ width: 1, height: 1 }, p.surfacePreview);
+      assert.deepEqual(output.drawRect, { x: -bounds.width / 2, y: -bounds.height / 2, width: bounds.width, height: bounds.height });
+    }
+  }
+  assert.deepEqual({ image, source }, original);
+});
+
+test('identity surface projection uses centered UV coordinates and keeps the source ink crop exactly', () => {
+  const image = bitmap(10, 6, (x, y) => [x * 20, y * 30, 80, 255]), source = trace(2, 1, 6, 4);
+  const p = { surfacePreview: { enabled: true, curve: 0, compression: 1, perspective: 0 } };
+  const output = warpSurfaceColorPixels(image, source, source, p);
+  assert.deepEqual(output.drawRect, { x: -.5, y: -.5, width: 1, height: 1 });
+  assert.equal(output.width, 6); assert.equal(output.height, 4);
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) assert.deepEqual(rgba(output, x, y), rgba(image, x + 2, y + 1));
+});
+
+test('surface inversion retains position-dependent gradients instead of stretching an unwarped bitmap into a warped clip', () => {
+  const image = bitmap(128, 80, (x, y) => [x * 2, y * 3, 80, 255]), source = trace();
+  for (const angle of [null, -45, 45]) {
+    const p = { ...(angle === null ? {} : placement(angle, .35)), surfacePreview: { enabled: true, curve: -.55, compression: .45, perspective: .25 } };
+    const curved = angle === null ? source : curveTrace(source, p.arc), output = warpSurfaceColorPixels(image, source, curved, p);
+    for (const [x, y] of [[20, 15], [60, 42], [105, 63]]) {
+      const pixel = surfaceSample(output, source, curved, p, x, y), expected = rgba(image, x, y);
+      assert.ok(pixel.every((value, i) => Math.abs(value - expected[i]) <= 8), `incorrect projected gradient ${x},${y}: ${pixel}`);
+    }
+  }
+});
+
+test('surface resampling preserves premultiplied alpha and its output stays below the PNG size cap', () => {
+  const blue = bitmap(8, 8, (_, y) => y > 2 ? [0, 0, 255, 255] : [255, 0, 0, 0]), source = trace(0, 0, 8, 8);
+  const p = { surfacePreview: { ...SURFACE_DEFAULTS } }, output = warpSurfaceColorPixels(blue, source, source, p);
+  let partial = 0;
+  for (let y = 0; y < output.height; y++) for (let x = 0; x < output.width; x++) {
+    const pixel = rgba(output, x, y);
+    if (pixel[3]) assert.deepEqual(pixel.slice(0, 3), [0, 0, 255]);
+    if (pixel[3] > 0 && pixel[3] < 255) partial++;
+  }
+  assert.ok(partial > 0);
+  const large = bitmap(3000, 2, () => [0, 160, 50, 255]), largeTrace = trace(0, 0, 3000, 2);
+  const largePlacement = { ...placement(40, .01), surfacePreview: { enabled: true, curve: .55, compression: 1, perspective: -.25 } };
+  const capped = warpSurfaceColorPixels(large, largeTrace, curveTrace(largeTrace, largePlacement.arc), largePlacement);
+  assert.equal(Math.max(capped.width, capped.height), 2400);
+});
+
+test('surface getter returns UV descriptors and includes every surface parameter in its bounded cache', t => {
+  const stats = browser(t), image = artwork(), source = trace(), p = { surfacePreview: { ...SURFACE_DEFAULTS } };
+  const first = getColorArtworkImage(image, source, source, p);
+  assert.notEqual(first.image, image);
+  assert.deepEqual({ x: first.x, y: first.y, width: first.width, height: first.height }, { x: -.54, y: -.51, width: 1.08, height: 1.02 });
+  assert.equal(getColorArtworkImage(image, source, source, p), first); assert.equal(stats.reads, 1);
+  for (const change of [{ curve: -.3 }, { compression: .9 }, { perspective: -.16 }]) {
+    const next = { surfacePreview: { ...p.surfacePreview, ...change } };
+    assert.notEqual(getColorArtworkImage(image, source, source, next), first);
+  }
+  assert.equal(stats.reads, 4);
+  const flat = { surfacePreview: { ...SURFACE_DEFAULTS, enabled: false } };
+  assert.deepEqual(getColorArtworkImage(image, source, source, flat), { image, x: 0, y: 0, width: 128, height: 80 });
+  assert.equal(stats.reads, 4);
+});
+
+test('invalid and disabled surface projection requests fail explicitly', () => {
+  const image = artwork(), source = trace();
+  assert.throws(() => warpSurfaceColorPixels(image, source, source, {}), error => error.code === 'NO_SURFACE');
+  for (const surfacePreview of [{ enabled: false }, null, { enabled: true, curve: .551 }, { enabled: true, perspective: -.251 }, { enabled: true, compression: .449 }, { enabled: true, curve: NaN }]) {
+    assert.throws(() => warpSurfaceColorPixels(image, source, source, { surfacePreview }), /碗内贴合/);
+  }
 });

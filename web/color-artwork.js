@@ -1,4 +1,5 @@
 import { arcPoint, validateArc } from './arc-core.js';
+import { validateSurfacePreview } from './preview-core.js';
 
 const RAD = Math.PI / 180;
 const MAX_EDGE = 2400;
@@ -46,7 +47,8 @@ function configuration(image, sourceTrace, curvedTrace, placement) {
   }
   const arc = validateArc(placement.arc);
   if (arc && arc.mode !== 'warp') fail('彩标暂不支持逐字弧形排版，请使用图片弧形排版。', 'UNSUPPORTED_ARC_MODE');
-  return { ...size, source, curved, arc };
+  const surface = validateSurfacePreview(placement.surfacePreview);
+  return { ...size, source, curved, arc, surface };
 }
 
 function validatePixels(image, size) {
@@ -88,11 +90,66 @@ export function warpColorPixels(image, sourceTrace, curvedTrace, placement) {
   const c = configuration(image, sourceTrace, curvedTrace, placement);
   validatePixels(image, c);
   if (!c.arc) fail('彩标像素弯曲需要已开启的图片弧形配置。', 'NO_ARC');
-  const b = c.source, out = c.curved, { angle, designRatio } = c.arc;
+  return renderColorPixels(image, c, false);
+}
+
+/**
+ * Apply the bowl-photo projection to the current trace, with an optional image
+ * arc before it. Its drawRect uses centred surface UV units, not trace pixels;
+ * callers multiply those coordinates by the placement geometry width/height.
+ * Arc and surface inverses share one premultiplied-alpha resampling pass.
+ */
+export function warpSurfaceColorPixels(image, sourceTrace, curvedTrace, placement) {
+  const c = configuration(image, sourceTrace, curvedTrace, placement);
+  validatePixels(image, c);
+  if (!c.surface?.enabled) fail('彩标碗内贴合需要已开启的曲面预览配置。', 'NO_SURFACE');
+  return renderColorPixels(image, c, true);
+}
+
+function inverseSurface(U, V, surface, point) {
+  const { curve: k, compression: compression, perspective: p } = surface;
+  if (Math.abs(k) < 1e-12 || Math.abs(p) < 1e-12) {
+    const u = Math.abs(p) < 1e-12 ? U : U / (1 + p * V / compression);
+    const v = (V - (4 * u * u - .5) * k) / compression;
+    if (Math.abs(u) > .5 + 1e-9 || Math.abs(v) > .5 + 1e-9) return false;
+    point[0] = u; point[1] = v; return true;
+  }
+  // Substitution gives |U|=q*(1+p*(v0-t*q*q)), q=|u|. Restrict q
+  // first to v in [-.5,.5]; on that interval the validated projection has a
+  // positive Jacobian, including maximum curve/perspective and compression.
+  const v0 = (V + k / 2) / compression, t = 4 * k / compression;
+  const q2a = (v0 - .5) / t, q2b = (v0 + .5) / t;
+  const low2 = Math.max(0, Math.min(q2a, q2b)), high2 = Math.min(.25, Math.max(q2a, q2b));
+  if (high2 < low2 - 1e-12 || high2 < 0 || low2 > .25) return false;
+  let low = Math.sqrt(Math.max(0, low2)), high = Math.sqrt(Math.max(0, high2));
+  const target = Math.abs(U), A = 1 + p * v0, B = p * t;
+  if (target < low * (A - B * low * low) - 1e-9 || target > high * (A - B * high * high) + 1e-9) return false;
+  let q = Math.max(low, Math.min(high, target / Math.max(.5, A)));
+  for (let step = 0; step < 10; step++) {
+    const value = q * (A - B * q * q) - target;
+    if (Math.abs(value) < 1e-11) break;
+    if (value < 0) low = q; else high = q;
+    const derivative = A - 3 * B * q * q;
+    const next = q - value / derivative;
+    q = finite(next) && next > low && next < high ? next : (low + high) / 2;
+  }
+  if (Math.abs(q * (A - B * q * q) - target) > 1e-7) return false;
+  point[0] = Math.sign(U) * q; point[1] = v0 - t * q * q; return true;
+}
+
+function renderColorPixels(image, c, withSurface) {
+  const b = c.source, out = c.curved, { angle = 0, designRatio = 1 } = c.arc || {};
   // Keep at least the source sampling density along either normalized axis,
   // subject to the final raster cap. Display opacity is applied by the caller.
-  const density = Math.max(b.width, b.height / designRatio);
-  const rawWidth = out.width * density, rawHeight = out.height * density;
+  const density = c.arc ? Math.max(b.width, b.height / designRatio) : 1;
+  const drawRect = withSurface ? {
+    x: -(1 + Math.abs(c.surface.perspective) / 2) / 2,
+    y: -(c.surface.compression + Math.abs(c.surface.curve)) / 2,
+    width: 1 + Math.abs(c.surface.perspective) / 2,
+    height: c.surface.compression + Math.abs(c.surface.curve),
+  } : { x: out.minX, y: out.minY, width: out.width, height: out.height };
+  const rawWidth = out.width * density * (withSurface ? drawRect.width : 1);
+  const rawHeight = out.height * density * (withSurface ? drawRect.height : 1);
   if (![density, rawWidth, rawHeight].every(value => finite(value) && value > 0)) fail('彩标弧形尺寸超出可用范围。', 'INVALID_OUTPUT_SIZE');
   const factor = Math.min(1, MAX_EDGE / Math.max(rawWidth, rawHeight));
   const width = Math.min(MAX_EDGE, Math.max(1, Math.ceil(rawWidth * factor)));
@@ -103,9 +160,19 @@ export function warpColorPixels(image, sourceTrace, curvedTrace, placement) {
   const r = linear ? 0 : 1 / (2 * Math.sin(a / 2)), sign = Math.sign(r);
   // arcPoint(0,0) is numerically stable even at extremely small angles.
   const baseline = linear ? 0 : arcPoint(0, 0, angle)[1];
+  const surfacePoint = withSurface ? new Float64Array(2) : null;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const worldX = out.minX + (x + .5) * out.width / width;
-    const worldY = out.minY + (y + .5) * out.height / height;
+    let worldX = drawRect.x + (x + .5) * drawRect.width / width;
+    let worldY = drawRect.y + (y + .5) * drawRect.height / height;
+    if (withSurface) {
+      if (!inverseSurface(worldX, worldY, c.surface, surfacePoint)) continue;
+      worldX = out.minX + (surfacePoint[0] + .5) * out.width;
+      worldY = out.minY + (surfacePoint[1] + .5) * out.height;
+    }
+    if (!c.arc) {
+      interpolate(image.data, c.width, c.height, worldX, worldY, data, (y * width + x) * 4);
+      continue;
+    }
     let u = worldX, v = worldY;
     if (!linear) {
       // Forward: X=(r+v)sin(a*u), Y=(r+v)cos(a*u)-r*cos(a/2).
@@ -122,7 +189,7 @@ export function warpColorPixels(image, sourceTrace, curvedTrace, placement) {
     const sourceX = cx + u * b.width, sourceY = cy + v * b.height / designRatio;
     interpolate(image.data, c.width, c.height, sourceX, sourceY, data, (y * width + x) * 4);
   }
-  return { width, height, data, drawRect: { x: out.minX, y: out.minY, width: out.width, height: out.height } };
+  return { width, height, data, drawRect };
 }
 
 function canvasFor(width, height) {
@@ -134,14 +201,14 @@ function canvasFor(width, height) {
 }
 
 /**
- * A drawImage descriptor in the active trace's coordinate system. The caller
- * applies placement, opacity and even-odd trace clipping. Frozen image objects
- * are cached by identity, source trace, arc and bounds, with a global LRU cap.
+ * A drawImage descriptor in active trace coordinates, or centred surface UV
+ * units when surfacePreview is enabled. The caller applies placement, opacity
+ * and even-odd trace clipping. Frozen images use a bounded global LRU cache.
  */
 export function getColorArtworkImage(image, sourceTrace, curvedTrace, placement) {
   const c = configuration(image, sourceTrace, curvedTrace, placement);
-  if (!c.arc) return { image, x: 0, y: 0, width: c.width, height: c.height };
-  const key = JSON.stringify([c.arc, c.source, c.curved, c.width, c.height, image.currentSrc || image.src || '']);
+  if (!c.arc && !c.surface?.enabled) return { image, x: 0, y: 0, width: c.width, height: c.height };
+  const key = JSON.stringify([c.arc, c.surface, c.source, c.curved, c.width, c.height, image.currentSrc || image.src || '']);
   const index = cache.findIndex(entry => entry.image === image && entry.sourceTrace === sourceTrace && entry.key === key);
   if (index >= 0) { const [entry] = cache.splice(index, 1); cache.push(entry); return entry.descriptor; }
   let pixels;
@@ -153,7 +220,8 @@ export function getColorArtworkImage(image, sourceTrace, curvedTrace, placement)
     if (cause instanceof ColorArtworkError) throw cause;
     const error = new ColorArtworkError('无法读取彩标图片像素，请重新上传图片后再开启弧形。', 'IMAGE_READ_FAILED'); error.cause = cause; throw error;
   }
-  const warped = warpColorPixels(pixels, sourceTrace, curvedTrace, placement);
+  const warped = c.surface?.enabled ? warpSurfaceColorPixels(pixels, sourceTrace, curvedTrace, placement)
+    : warpColorPixels(pixels, sourceTrace, curvedTrace, placement);
   const output = canvasFor(warped.width, warped.height), bitmap = output.context.createImageData(warped.width, warped.height);
   bitmap.data.set(warped.data); output.context.putImageData(bitmap, 0, 0);
   const descriptor = { image: output.canvas, ...warped.drawRect };
