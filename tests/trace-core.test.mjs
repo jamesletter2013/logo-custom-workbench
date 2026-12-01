@@ -117,6 +117,123 @@ test('processing resize returns bounds in original image pixels', () => {
   assert.equal(result.bounds.width,100);assert.equal(result.bounds.height,50);closed(result);
 });
 
+test('subpixel placement is opt-in and linearly locates a gray edge', () => {
+  const input=image(8,6,x=>{
+    const gray=x===2?64:x===3?192:255;
+    return [gray,gray,gray,255];
+  });
+  const options={threshold:127.5,speckle:0,simplify:0};
+  const legacy=traceRaster(input,options),explicitLegacy=traceRaster(input,{...options,subpixel:false});
+  assert.deepEqual(legacy,explicitLegacy);
+  assert.equal(legacy.bounds.minX,2);assert.equal(legacy.bounds.maxX,3);
+  const refined=traceRaster(input,{...options,subpixel:true});
+  assert.ok(Math.abs(refined.bounds.minX-(1.5+(255-127.5)/(255-64)))<1e-12);
+  assert.ok(Math.abs(refined.bounds.maxX-(2.5+(127.5-64)/(192-64)))<1e-12);
+  assert.equal(refined.stats.paths,legacy.stats.paths);assert.equal(refined.stats.holes,legacy.stats.holes);
+  assert.equal(refined.stats.subpixel,true);closed(refined);
+  const reversed=image(8,6,(x,y)=>{
+    const at=(y*input.width+x)*4;return [255-input.data[at],255-input.data[at+1],255-input.data[at+2],255];
+  });
+  assert.deepEqual(traceRaster(reversed,{...options,invert:true,subpixel:true}).rings,refined.rings);
+});
+
+test('subpixel alpha crossings substantially reduce circular edge error', () => {
+  const center=24,radius=15.8;
+  const input=image(48,48,(x,y)=>{
+    const coverage=Math.max(0,Math.min(1,radius-Math.hypot(x+.5-center,y+.5-center)+.5));
+    return [0,0,0,Math.round(255*coverage)];
+  });
+  const options={threshold:127.5,speckle:0,simplify:0};
+  const legacy=traceRaster(input,options),refined=traceRaster(input,{...options,subpixel:true});
+  const errors=trace=>trace.rings.flat().map(([x,y])=>Math.abs(Math.hypot(x-center,y-center)-radius));
+  const mean=values=>values.reduce((sum,n)=>sum+n,0)/values.length;
+  assert.ok(mean(errors(refined))<mean(errors(legacy))*.2,'interpolation must improve actual contour location');
+  assert.ok(Math.max(...errors(refined))<.1,'the curve stays within .1 source pixels of the analytic circle');
+  assert.equal(refined.stats.paths,1);assert.equal(refined.stats.holes,0);closed(refined);
+});
+
+test('subpixel preserves antialiased annulus counters and production contours', () => {
+  const input=image(40,40,(x,y)=>{
+    const radius=Math.hypot(x+.5-20,y+.5-20);
+    const coverage=Math.max(0,Math.min(1,Math.min(13-radius,radius-9)+.5));
+    return [0,0,0,Math.round(255*coverage)];
+  });
+  const refined=traceRaster(input,{threshold:127.5,speckle:0,subpixel:true});
+  assert.equal(refined.stats.paths,2);assert.equal(refined.stats.holes,1);
+  assert.equal(refined.stats.foregroundComponents,1);closed(refined);
+  const file=toHPGL(refined,{widthMm:50});
+  assert.equal(file.paths,2);assert.equal(hpglPaths(file.text).length,2);
+  assert.match(toSVG(refined,{widthMm:50}),/fill-rule="evenodd"/);
+});
+
+test('subpixel retains one-pixel strokes, a one-pixel counter and separate diagonal contacts', () => {
+  const input=image(24,24,(x,y)=>{
+    const line=x===2&&y>=2&&y<=20;
+    const box=x>=7&&x<=18&&y>=4&&y<=18&&!(x===12&&y===10);
+    const diagonal=(x===20&&y===20)||(x===21&&y===21);
+    return line||box||diagonal?black:white;
+  });
+  const options={threshold:127.5,speckle:0,simplify:0};
+  const legacy=traceRaster(input,options),refined=traceRaster(input,{...options,subpixel:true});
+  assert.equal(refined.stats.foregroundComponents,4);assert.equal(refined.stats.holes,1);
+  assert.deepEqual(refined.rings,legacy.rings,'binary 50% crossings retain every narrow detail');
+  const line=refined.rings.find(r=>Math.max(...r.map(p=>p[0]))===3);
+  assert.ok(line);assert.equal(Math.max(...line.map(p=>p[0]))-Math.min(...line.map(p=>p[0])),1);
+  closed(refined);
+});
+
+test('subpixel classifies holes from topology even when gray edges move across pixel centres', () => {
+  const input=image(12,12,(x,y)=>{
+    let gray=255;
+    if(x>=2&&x<=9&&y>=2&&y<=9)gray=0;
+    if(x>=4&&x<=7&&y>=4&&y<=7)gray=200;
+    return [gray,gray,gray,255];
+  });
+  const refined=traceRaster(input,{threshold:190,speckle:0,simplify:0,subpixel:true});
+  assert.equal(refined.stats.paths,2);assert.equal(refined.stats.holes,1);
+  assert.equal(refined.stats.foregroundComponents,1);closed(refined);
+  const hole=refined.rings[refined.ringInfo.findIndex(r=>r.isHole)];
+  assert.ok(Math.min(...hole.map(p=>p[0]))>4.4,'the counter edge moves well beyond the old interior sample');
+});
+
+test('subpixel clips image-border crossings and retains exact full-image dimensions', () => {
+  for(const invert of [false,true]){
+    const full=traceRaster(image(12,6,()=>invert?white:black),{threshold:127.5,invert,speckle:0,subpixel:true});
+    assert.deepEqual(full.bounds,{minX:0,minY:0,maxX:12,maxY:6,width:12,height:6});closed(full);
+    const clipped=traceRaster(image(12,6,(x,y)=>{
+      const gray=x<6?32:y===0?96:255;return [gray,gray,gray,255];
+    }),{threshold:127.5,speckle:0,subpixel:true});
+    for(const [x,y]of clipped.rings.flat())assert.ok(x>=0&&x<=12&&y>=0&&y<=6);
+  }
+});
+
+test('subpixel interpolation maps processing coordinates back to source pixels on resize', () => {
+  const input=image(24,12,(x,y)=>{
+    const gray=x<8?20:x<12?100:x<16?180:255;
+    return [gray,gray,gray,y<10?255:0];
+  });
+  const sampled=image(12,6,(x,y)=>Array.from(input.data.slice(((2*y+1)*24+2*x+1)*4,((2*y+1)*24+2*x+1)*4+4)));
+  const options={threshold:127.5,speckle:0,simplify:0,subpixel:true};
+  const resized=traceRaster(input,{...options,maxSize:12}),direct=traceRaster(sampled,{...options,maxSize:12});
+  assert.deepEqual(resized.rings,direct.rings.map(r=>r.map(([x,y])=>[x*2,y*2])));
+  assert.equal(resized.stats.scaleX,2);assert.equal(resized.stats.scaleY,2);closed(resized);
+});
+
+test('subpixel keeps the legacy grayscale saddle connections and speckle removal', () => {
+  const shades=[[206,171],[174,201]];
+  const input=image(10,8,(x,y)=>{
+    if(x===8&&y===6)return black;
+    if((x===4&&y===2)||(x===2&&y===4))return black;
+    if(x<2||x>3||y<2||y>3)return white;
+    const n=shades[y-2][x-2];return [n,n,n,255];
+  });
+  const options={threshold:196,speckle:2};
+  const legacy=traceRaster(input,options),refined=traceRaster(input,{...options,subpixel:true});
+  assert.equal(refined.stats.grayscaleSaddleBridges,legacy.stats.grayscaleSaddleBridges);
+  assert.equal(refined.stats.foregroundComponents,legacy.stats.foregroundComponents);
+  assert.equal(refined.stats.holes,legacy.stats.holes);assert.equal(refined.stats.droppedPixels,1);closed(refined);
+});
+
 test('50 mm exports exactly 2000 integer units and explicit closed paths', () => {
   const trace=traceRaster(image(20,10,()=>black));
   const file=toHPGL(trace,{widthMm:50});

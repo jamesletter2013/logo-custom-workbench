@@ -1,6 +1,6 @@
 import {traceRaster,toHPGL,toSVG} from './trace-core.js';
-import {extractLogoPixels,colorizeLogoMask} from './cutout-core.js?v=493a8e159776';
-import {createLogoEditor} from './logo-editor.js?v=44ca2425069e';
+import {extractLogoPixels,colorizeLogoMask} from './cutout-core.js?v=5aa3a903f35f';
+import {createLogoEditor} from './logo-editor.js?v=11ad9f5ad011';
 import {createTextLogoEditor,validateTextRecipe,buildTextArcLayout} from './text-logo.js?v=37250670767d';
 import {resizePickBox} from './transform-core.js?v=51550f37bd35';
 import {pickHandles,drawPickSelection} from './pick-handles.js?v=700357ec09b1';
@@ -254,7 +254,8 @@ async function applyLogoCleanup({source,settings,token,dataUrl,colorDataUrl,appe
     if(appearanceMode==='color')await loadArtworkColor(colorDataUrl);
     if(generation!==logoUploadGeneration||project.id!==projectId||token.objectId!==project.activeObjectId)return;
     project.logoOriginalData=source;project.logoEdit=settings;project.logoData=dataUrl;project.logoColorData=colorDataUrl||null;project.appearanceMode=appearanceMode;project.logoNeedsCleanup=false;
-    project.traceOptions={...project.traceOptions,invert:false,threshold:200,speckle:0};edited('LOGO抠图已修改');
+    const refined=['fine','smooth'].includes(settings.edgeRefinement);
+    project.traceOptions={...project.traceOptions,invert:false,threshold:refined?128:200,speckle:0,subpixel:refined,simplify:refined ? .08 : .25};edited('LOGO抠图已修改');
     $('logoPreview').src=appearanceMode==='color'?colorDataUrl:dataUrl;$('logoPreview').hidden=false;
     await runTrace();if(generation!==logoUploadGeneration||project.id!==projectId)return;if(first&&trace)fitLogo(false);
   }
@@ -773,7 +774,7 @@ function bindControls(){
   $('artworkList').addEventListener('keydown',deleteArtworkOnKey);
   if($('clearAllArtwork'))$('clearAllArtwork').onclick=clearAllArtwork;
   $('transformMode').onclick=()=>{endDrag();arcTool?.deactivate();surfaceTool?.deactivate();objectTransformMode=objectTransformMode==='scale'?'rotate':'scale';objectSelected=true;syncStatus();renderStage();};
-  for(const id of ['traceThreshold','traceInvert','traceSpeckle'])$(id).addEventListener('input',()=>{traceGeneration++;trace=null;artworkTraces.delete(project.activeObjectId);project.traceOptions={threshold:clamp(number($('traceThreshold').value,200),1,254),invert:$('traceInvert').checked,speckle:clamp(number($('traceSpeckle').value,0),0,200),maxSize:2400};setText('thresholdValue',String(project.traceOptions.threshold));edited('轮廓参数已调整');clearTimeout(traceTimer);traceTimer=setTimeout(runTrace,250);});
+  for(const id of ['traceThreshold','traceInvert','traceSpeckle'])$(id).addEventListener('input',()=>{traceGeneration++;trace=null;artworkTraces.delete(project.activeObjectId);project.traceOptions={...project.traceOptions,threshold:clamp(number($('traceThreshold').value,200),1,254),invert:$('traceInvert').checked,speckle:clamp(number($('traceSpeckle').value,0),0,200),maxSize:2400};setText('thresholdValue',String(project.traceOptions.threshold));edited('轮廓参数已调整');clearTimeout(traceTimer);traceTimer=setTimeout(runTrace,250);});
   $('productSearch').oninput=renderProductGrid;$('productCategory').onchange=renderProductGrid;
   $('productViewSelect').onchange=e=>selectProductView(e.target.value).catch(errorToast);
   for(const [id,key]of [['logoWidth','widthMm'],['logoHeight','heightMm'],['posX','x'],['posY','y'],['logoRotation','rotation']])$(id).addEventListener('change',()=>{

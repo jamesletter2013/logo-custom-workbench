@@ -625,3 +625,92 @@ test('texture boundaries clamp even for one-pixel crops and invalid persisted op
   for(const textureContrast of [.19,1.01,NaN,Infinity,'0.7',null])for(const source of [woodFixture(),image(0,0)])assert.throws(()=>extractLogoPixels(source,{mode:'texture',textureContrast}),e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
   for(const textureRadius of [0,81,NaN,Infinity,'18',null])for(const source of [woodFixture(),image(0,0)])assert.throws(()=>extractLogoPixels(source,{mode:'texture',textureRadius}),e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
 });
+
+test('edge refinement retains grayscale coverage around the unchanged selection boundary',()=>{
+  const shades=[0,110,119,120,124,128,132,136,137,146,255];
+  const source=image(shades.length,1,x=>[shades[x],shades[x],shades[x],255]),before=source.data.slice();
+  for(const edgeRefinement of ['fine','smooth'])for(const mode of ['light','dark']){
+    const refined=extractLogoPixels(source,{mode,threshold:128,edgeRefinement});
+    const legacy=extractLogoPixels(source,{mode,threshold:128});
+    for(let x=0;x<shades.length;x++)assert.equal(pixel(refined,x,0)[3]>=128,pixel(legacy,x,0)[3]===255,`${mode}/${edgeRefinement}, shade ${shades[x]}`);
+    assert.equal(pixel(refined,5,0)[3],128,'exact inclusive threshold stays at the half-coverage centre');
+    assert.ok(pixel(refined,4,0)[3]>0&&pixel(refined,4,0)[3]<255,'a threshold-adjacent pixel has fractional coverage');
+  }
+  const fine=extractLogoPixels(source,{mode:'dark',threshold:128,edgeRefinement:'fine'});
+  const smooth=extractLogoPixels(source,{mode:'dark',threshold:128,edgeRefinement:'smooth'});
+  assert.equal(pixel(fine,2,0)[3],255);assert.ok(pixel(smooth,2,0)[3]<255);
+  assert.equal(pixel(fine,8,0)[3],0);assert.ok(pixel(smooth,8,0)[3]>0);
+  assert.deepEqual(source.data,before);
+});
+
+test('refinement retains source alpha and removes rejected faint pixels without promoting noise',()=>{
+  const alphas=[0,1,63,127,128,180,254,255],source=image(alphas.length,1,x=>[20,30,40,alphas[x]]);
+  for(const mode of ['alpha','dark'])for(const edgeRefinement of ['fine','smooth']){
+    const result=extractLogoPixels(source,{mode,alphaThreshold:128,threshold:160,edgeRefinement});
+    for(let x=0;x<alphas.length;x++)assert.equal(pixel(result,x,0)[3],alphas[x]<128?0:alphas[x]);
+  }
+  const soft=extractLogoPixels(image(1,1,()=>[128,128,128,180]),{mode:'dark',threshold:128,edgeRefinement:'fine'});
+  assert.equal(soft.data[3],Math.round(128/255*180));
+});
+
+test('pointwise refinement preserves one-pixel strokes and counters instead of blurring neighbours',()=>{
+  const source=image(9,9,(x,y)=>ring(x,y)?black:white),before=source.data.slice();
+  for(const edgeRefinement of ['fine','smooth']){
+    const result=extractLogoPixels(source,{mode:'dark',threshold:128,edgeRefinement});
+    assert.equal(result.foregroundCount,16);
+    for(let y=0;y<9;y++)for(let x=0;x<9;x++)assert.equal(pixel(result,x,y)[3],ring(x,y)?255:0);
+    assert.equal(pixel(result,3,3)[3],0);assert.equal(pixel(result,2,3)[3],255);
+  }
+  assert.deepEqual(source.data,before);
+});
+
+test('refined distance selection uses fractional coverage and preserves opposite threshold ties',()=>{
+  const source=image(5,1,x=>[[0,0,0,255],[4,0,0,255],[10,0,0,255],[14,0,0,255],[30,0,0,255]][x]);
+  const keep=extractLogoPixels(source,{mode:'color',color:[0,0,0],tolerance:10,edgeRefinement:'fine'});
+  const drop=extractLogoPixels(source,{mode:'background',color:[0,0,0],tolerance:10,edgeRefinement:'fine'});
+  assert.equal(pixel(keep,0,0)[3],255);assert.equal(pixel(drop,0,0)[3],0);
+  assert.equal(pixel(keep,2,0)[3],128);assert.equal(pixel(drop,2,0)[3],127);
+  assert.ok(pixel(keep,3,0)[3]>0&&pixel(keep,3,0)[3]<128);
+  assert.ok(pixel(drop,3,0)[3]>128&&pixel(drop,3,0)[3]<255);
+  assert.equal(pixel(keep,4,0)[3],0);assert.equal(pixel(drop,4,0)[3],255);
+});
+
+test('refined hue selection softens its actual boundaries while full-family limits keep solid ink',()=>{
+  const source=image(5,1,x=>[[255,0,0,255],[255,102,0,255],[255,128,0,255],[255,153,0,255],[128,128,128,255]][x]);
+  const result=extractLogoPixels(source,{mode:'hue',color:[255,0,0],hueTolerance:30,saturationThreshold:.2,maxLuminance:255,edgeRefinement:'fine'});
+  assert.equal(pixel(result,0,0)[3],255);assert.equal(pixel(result,1,0)[3],255);
+  assert.ok(pixel(result,2,0)[3]>0&&pixel(result,2,0)[3]<255);
+  assert.equal(pixel(result,3,0)[3],0);assert.equal(pixel(result,4,0)[3],0);
+  const full=extractLogoPixels(source,{mode:'hue',color:[255,0,0],hueTolerance:180,saturationThreshold:0,maxLuminance:255,edgeRefinement:'smooth'});
+  for(let x=0;x<4;x++)assert.equal(pixel(full,x,0)[3],255);
+  assert.equal(pixel(full,4,0)[3],0,'neutral RGB never gains a made-up hue');
+  const wood=extractLogoPixels(woodFixture(),{mode:'texture',textureRadius:6,edgeRefinement:'smooth'});
+  assert.equal(pixel(wood,30,9)[3],255);assert.equal(pixel(wood,32,16)[3],0);assert.equal(pixel(wood,5,15)[3],0);
+});
+
+test('manual erasure and re-add remain exact after refined extraction and color shares the finalized coverage',()=>{
+  const source=image(6,4,()=>[128,128,128,180]),settings={mode:'dark',threshold:128,edgeRefinement:'fine',
+    eraseRects:[{x:0,y:0,width:2,height:1}],manualStrokes:[
+      {mode:'erase',radius:.25,points:[[2.5,1.5]]},
+      {mode:'add',radius:.25,points:[[3.5,1.5]]},
+      {shape:'rect',mode:'erase',rect:{x:3,y:1,width:1,height:1}},
+      {mode:'add',radius:.25,points:[[4.5,1.5]]},
+    ]},before=structuredClone(settings),pixelsBefore=source.data.slice();
+  const result=extractLogoPixels(source,settings),colored=colorizeLogoMask(source,result);
+  assert.equal(pixel(result,0,0)[3],0);assert.equal(pixel(result,2,1)[3],0);assert.equal(pixel(result,3,1)[3],0);assert.equal(pixel(result,4,1)[3],255);
+  assert.equal(pixel(result,5,3)[3],90);
+  for(let at=3;at<result.data.length;at+=4)assert.equal(colored.data[at],result.data[at]);
+  assert.deepEqual(settings,before);assert.deepEqual(source.data,pixelsBefore);
+});
+
+test('legacy recipes remain binary and absent refinement equals explicit none in every selector',()=>{
+  const source=image(20,10,(x,y)=>[x*12,y*25,120,(x+y)*8]),modes=['auto','light','dark','alpha','color','background','hue','texture'];
+  for(const mode of modes){
+    const options={mode,color:[200,30,40],threshold:128,alphaThreshold:50,textureRadius:2};
+    const original=extractLogoPixels(source,options),explicit=extractLogoPixels(source,{...options,edgeRefinement:'none'});
+    assert.deepEqual(original,explicit);
+    for(let at=3;at<original.data.length;at+=4)assert.ok(original.data[at]===0||original.data[at]===255);
+  }
+  for(const edgeRefinement of ['soft','',null,0,false,{},[]])for(const source of [image(1,1),image(0,0)])
+    assert.throws(()=>extractLogoPixels(source,{edgeRefinement}),e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
+});

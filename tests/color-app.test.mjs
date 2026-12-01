@@ -254,6 +254,23 @@ test('applying color cleanup freezes both assets only after successful decode, a
   }
 });
 
+test('applying a refined cutout persists the matching production boundary and subpixel settings on that object',async()=>{
+  for(const refinement of ['fine','smooth','none',undefined]){
+    const f=fixture(),c=f.context,beforeOther=structuredClone(c.project.objects[1]);
+    const settings={mode:'dark',threshold:180,...(refinement?{edgeRefinement:refinement}:{})};
+    await c.applyLogoCleanup({source:uri('source'),settings,token:f.token(),dataUrl:uri('mask'),appearanceMode:'mono'});
+    const refined=refinement==='fine'||refinement==='smooth';
+    assert.equal(c.project.traceOptions.threshold,refined?128:200);
+    assert.equal(c.project.traceOptions.subpixel,refined);
+    assert.equal(c.project.traceOptions.simplify,refined ? .08 : .25);
+    assert.equal(c.project.traceOptions.speckle,0);
+    assert.deepEqual(structuredClone(c.project.objects[1]),beforeOther);
+    const restored=hydrateProject(JSON.parse(JSON.stringify(c.project)));
+    assert.deepEqual(restored.traceOptions,structuredClone(c.project.traceOptions));
+    assert.deepEqual(restored.logoEdit,settings);
+  }
+});
+
 test('project validation rejects unsupported appearance and corrupt color assets while accepting legacy monochrome data',()=>{
   const f=fixture(),c=f.context;c.validateProject(c.project);
   const valid=structuredClone(c.project);valid.objects[0].appearanceMode='color';assert.doesNotThrow(()=>c.validateProject(valid));

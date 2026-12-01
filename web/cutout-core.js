@@ -29,8 +29,12 @@
  * below textureContrast. It can lose fine/bright details; it is not semantic
  * lettering extraction and does not automatically close or fill contours.
  *
- * The returned RGBA buffer contains black, opaque foreground and transparent
- * background. Returned mode is the resolved mode, never "auto". The source
+ * By default the returned RGBA buffer contains black, opaque foreground and
+ * transparent background. Opt-in edgeRefinement ('fine' or 'smooth') retains
+ * fractional coverage in a narrow band around the selection boundary and
+ * respects the source alpha, without blurring neighbouring pixels. Existing
+ * recipes lacking this option retain their exact binary extraction. Returned
+ * mode is the resolved mode, never "auto". The source
  * buffer is not modified. Holes/erased pixels stay transparent unless a later
  * manual add stroke explicitly paints over them.
  */
@@ -44,6 +48,7 @@ export class CutoutError extends Error {
 }
 
 const MODES = new Set(['auto', 'light', 'dark', 'color', 'background', 'hue', 'alpha', 'texture']);
+const EDGE_REFINEMENTS = new Set(['none', 'fine', 'smooth']);
 const MAX_PIXELS = 40_000_000;
 const MAX_MANUAL_STROKES = 10_000;
 const MAX_STROKE_POINTS = 10_000;
@@ -442,7 +447,7 @@ export function colorizeLogoMask(sourcePixels, maskPixels, options = {}) {
  * @param {{crop?:{x:number,y:number,width:number,height:number},mode?:string,
  * threshold?:number,color?:number[],tolerance?:number,alphaThreshold?:number,
  * hueTolerance?:number,saturationThreshold?:number,maxLuminance?:number,
- * textureContrast?:number,textureRadius?:number,
+ * textureContrast?:number,textureRadius?:number,edgeRefinement?:'none'|'fine'|'smooth',
  * eraseRects?:Array<{x:number,y:number,width:number,height:number}>,blankBase?:boolean,
  * manualStrokes?:Array<({shape?:'brush',mode:'add'|'erase',radius:number,points:Array<[number,number]>}|
  * {shape:'rect',mode:'erase',rect:{x:number,y:number,width:number,height:number}})>}} options
@@ -455,6 +460,13 @@ export function extractLogoPixels(imageData, options = {}) {
   }
   const requestedMode = options.mode === undefined ? 'auto' : options.mode;
   if (!MODES.has(requestedMode)) fail('请选择自动、透明图案、亮字、暗字、取色、同色系、木纹辅助或去背景模式', 'INVALID_MODE');
+  const edgeRefinement = options.edgeRefinement === undefined ? 'none' : options.edgeRefinement;
+  if (!EDGE_REFINEMENTS.has(edgeRefinement)) fail('轮廓精修请选择原始、细节优先或平滑模式', 'INVALID_OPTIONS');
+  const refine = edgeRefinement !== 'none', transition = edgeRefinement === 'smooth' ? 16 : 8;
+  // Signed distances stay in each selector's own units. A zero distance is
+  // half coverage; a small finite band preserves the original 50% boundary.
+  // This is pointwise coverage estimation, never a spatial blur or closing.
+  const coverageAt = (distance, band = transition) => clamp(.5 + distance / (2 * band), 0, 1);
   const blankBase = options.blankBase === undefined ? false : options.blankBase;
   if (typeof blankBase !== 'boolean') fail('空白底稿选项必须是布尔值', 'INVALID_OPTIONS');
   const manualStrokes = validateStrokes(options.manualStrokes);
@@ -517,21 +529,47 @@ export function extractLogoPixels(imageData, options = {}) {
     const i = ((crop.top + y) * imageData.width + crop.left + x) * 4;
     if ((erased && erased[p]) || imageData.data[i + 3] < alphaThreshold) continue;
     const r = imageData.data[i], g = imageData.data[i + 1], b = imageData.data[i + 2];
-    let foreground;
+    let foreground, coverage = 1;
     if (mode === 'alpha') foreground = true;
-    else if (mode === 'texture') foreground = texture[p] < textureContrast;
-    else if (mode === 'light') foreground = luminance(r, g, b) >= threshold;
-    else if (mode === 'dark') foreground = luminance(r, g, b) <= threshold;
+    else if (mode === 'texture') {
+      foreground = texture[p] < textureContrast;
+      if (refine) coverage = coverageAt(textureContrast - texture[p], transition / 255);
+    }
+    else if (mode === 'light') {
+      const distance = luminance(r, g, b) - threshold;
+      foreground = distance >= 0;
+      if (refine) coverage = coverageAt(distance);
+    }
+    else if (mode === 'dark') {
+      const distance = threshold - luminance(r, g, b);
+      foreground = distance >= 0;
+      if (refine) coverage = coverageAt(distance);
+    }
     else if (mode === 'hue') {
       const color = hsv(r, g, b);
       foreground = color.chroma > 0 && color.saturation >= saturationThreshold && hueDistance(color.hue, referenceHue) <= hueTolerance && luminance(r, g, b) <= maxLuminance;
+      if (refine) coverage = color.chroma <= 0 ? 0 : Math.min(
+        hueTolerance === 180 ? 1 : coverageAt(hueTolerance - hueDistance(color.hue, referenceHue), transition / 2),
+        saturationThreshold === 0 ? 1 : coverageAt(color.saturation - saturationThreshold, transition / 320),
+        maxLuminance === 255 ? 1 : coverageAt(maxLuminance - luminance(r, g, b)));
     }
     else {
       const dr = r - referenceColor[0], dg = g - referenceColor[1], db = b - referenceColor[2];
       const distanceSquared = dr * dr + dg * dg + db * db;
       foreground = mode === 'color' ? distanceSquared <= toleranceSquared : distanceSquared > toleranceSquared;
+      if (refine) {
+        const distance = Math.sqrt(distanceSquared) - tolerance;
+        coverage = coverageAt(mode === 'color' ? -distance : distance);
+      }
     }
-    if (foreground) { output[p * 4 + 3] = 255; foregroundCount++; }
+    if (refine) {
+      // Preserve inclusive/exclusive threshold ties when opaque coverage is
+      // sampled at 50%. Source alpha is applied once, including alpha mode;
+      // faint rejected source pixels never become opaque foreground.
+      if (coverage === .5) coverage = (foreground ? 128 : 127) / 255;
+      const alpha = Math.round(coverage * imageData.data[i + 3]);
+      if (alpha) { output[p * 4 + 3] = alpha; foregroundCount++; }
+    } else if (foreground) { output[p * 4 + 3] = 255; foregroundCount++; }
   }
   if (manualStrokes.length) {
     applyManualStrokes(output, crop, manualStrokes);

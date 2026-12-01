@@ -101,9 +101,11 @@ function removeSmallForeground(mask, width, height, minimum) {
  * maxSize controls processing resolution; returned coordinates always map back
  * to the original image. Speckle is a processing-pixel foreground area threshold.
  * Simplification is capped at 0.35 processing px to preserve narrow separations.
+ * Subpixel placement is opt-in: it interpolates gray-level crossings without
+ * changing the existing marching-square connections or legacy midpoint output.
  */
 export function traceRaster(imageData, {
-  threshold = 200, invert = false, speckle = 2, simplify = 0.25, maxSize = 1200,
+  threshold = 200, invert = false, speckle = 2, simplify = 0.25, maxSize = 1200, subpixel = false,
 } = {}) {
   const sourceWidth = Number(imageData?.width), sourceHeight = Number(imageData?.height);
   if (!Number.isInteger(sourceWidth) || !Number.isInteger(sourceHeight) || sourceWidth < 1 || sourceHeight < 1 ||
@@ -163,6 +165,31 @@ export function traceRaster(imageData, {
   };
   const sample = (x, y) => x >= 0 && x < width && y >= 0 && y < height ? mask[y * width + x] : 0;
   const scalar = (x, y) => x >= 0 && x < width && y >= 0 && y < height ? field[y * width + x] : -255;
+  // Integer gray values are selected with strict < / > comparisons. Their
+  // crossing lies halfway between the last excluded and first included value,
+  // including when the supplied threshold is fractional (e.g. 127.5 for alpha).
+  // Keep the original field untouched for saddle topology and old projects.
+  const interpolationShift = invert ? threshold - Math.floor(threshold)
+    : Math.ceil(threshold) - threshold;
+  const edgeScalar = (x, y) => {
+    const at = y * width + x, value = field[at] + interpolationShift;
+    // Speckle removal may have changed a pixel's membership after sampling.
+    return mask[at] ? Math.max(0.5, value) : Math.min(-0.5, value);
+  };
+  const decodeSubpixel = value => {
+    const [x, y] = decode(value);
+    if (Number.isInteger(x)) {
+      // This shared edge connects two horizontally adjacent pixel centres.
+      // At image borders the virtual exterior is mirrored, pinning the crossing
+      // to the image edge rather than shrinking or extending a clipped stroke.
+      if (x <= 0 || x >= width) return [x, y];
+      const row = Math.floor(y), a = edgeScalar(x - 1, row), b = edgeScalar(x, row);
+      return [x - 0.5 + a / (a - b), y];
+    }
+    if (y <= 0 || y >= height) return [x, y];
+    const column = Math.floor(x), a = edgeScalar(column, y - 1), b = edgeScalar(column, y);
+    return [x, y - 0.5 + a / (a - b)];
+  };
   let grayscaleSaddleBridges = 0;
   for (let gy = 0; gy <= height; gy++) {
     for (let gx = 0; gx <= width; gx++) {
@@ -196,11 +223,12 @@ export function traceRaster(imageData, {
   while (graph.size) {
     const start = graph.keys().next().value;
     let current = start, previous = -1;
-    const ring = [];
+    const ring = [], nodes = [];
     do {
       const neighbours = graph.get(current);
       if (!neighbours || neighbours.length !== 2) throw new TraceError('轮廓连接异常，请重新调整图片。', 'OPEN_CONTOUR');
       ring.push(decode(current));
+      if (subpixel) nodes.push(current);
       graph.delete(current);
       const next = neighbours[0] === previous ? neighbours[1] : neighbours[0];
       previous = current; current = next;
@@ -215,7 +243,11 @@ export function traceRaster(imageData, {
     const ix = Math.floor((a[0] + b[0]) / 2 - side * dy / length * 0.125);
     const iy = Math.floor((a[1] + b[1]) / 2 + side * dx / length * 0.125);
     const isHole = sample(ix, iy) === 0;
-    let simple = simplifyClosed(ring, effectiveSimplify);
+    // Classify the original topological ring before moving any vertices. A
+    // shifted edge's nearby pixel need not belong to its geometric interior.
+    const positioned = subpixel ? nodes.map(decodeSubpixel) : ring;
+    if (subpixel) positioned.push(positioned[0].slice());
+    let simple = simplifyClosed(positioned, effectiveSimplify);
     // Normalize winding: positive outer rings and negative holes in image y-down
     // coordinates. Even-odd fill remains authoritative for all nested islands.
     if ((area(simple) > 0) === isHole) simple = simple.slice().reverse();
@@ -238,7 +270,7 @@ export function traceRaster(imageData, {
       paths: rings.length, points, holes, foregroundComponents: rings.length - holes,
       foregroundPixels, sourceWidth, sourceHeight, processingWidth: width, processingHeight: height,
       resized: width !== sourceWidth || height !== sourceHeight, scaleX, scaleY,
-      threshold, invert: Boolean(invert), speckle, requestedSimplify, effectiveSimplify,
+      threshold, invert: Boolean(invert), speckle, requestedSimplify, effectiveSimplify, subpixel: Boolean(subpixel),
       saddleRule: grayToneEdges ? 'grayscale-asymptotic' : 'binary-foreground-4', grayscaleSaddleBridges,
       ...removal,
     },

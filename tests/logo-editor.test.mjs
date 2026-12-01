@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLogoEditor} from '../web/logo-editor.js';
 
-function platform(t,{onApply,loadImage}={}){
+function platform(t,{onApply,loadImage,renderPreview}={}){
   const originals=Object.fromEntries(['document','ImageData','requestAnimationFrame','cancelAnimationFrame'].map(key=>[key,globalThis[key]]));
   t.after(()=>{for(const[key,value]of Object.entries(originals)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}});
   const controls=new Map(),frames=new Map(),applied=[],errors=[],scrolls=Array.from({length:2},()=>{
@@ -31,7 +31,9 @@ function platform(t,{onApply,loadImage}={}){
   globalThis.document={createElement:element,body:{append:el=>dialog=el}};
   globalThis.ImageData=class{constructor(data,width,height){Object.assign(this,{data,width,height});}};
   globalThis.requestAnimationFrame=fn=>{frames.set(++nextFrame,fn);return nextFrame;};globalThis.cancelAnimationFrame=id=>frames.delete(id);
-  const editor=createLogoEditor({loadImage:loadImage||(async()=>image),onApply:async payload=>{applied.push(payload);return onApply?.(payload);},onError:error=>errors.push(error)});
+  // This fixture inspects extraction pixels; the renderer has separate path
+  // tests and browser coverage with a real Canvas implementation.
+  const editor=createLogoEditor({loadImage:loadImage||(async()=>image),renderPreview:renderPreview||((canvas,{mask,colorCanvas,maskCanvas,appearanceMode})=>{canvas.width=mask.width;canvas.height=mask.height;canvas.getContext('2d').drawImage(appearanceMode==='color'?colorCanvas:maskCanvas,0,0);}),onApply:async payload=>{applied.push(payload);return onApply?.(payload);},onError:error=>errors.push(error)});
   t.after(()=>editor.close());
   const pointer=(id,type,x,y,extra={})=>{const canvas=controls.get(id),r=canvas.getBoundingClientRect();return canvas.dispatch(type,{clientX:r.left+x/canvas.width*r.width,clientY:r.top+y/canvas.height*r.height,...extra});};
   const click=id=>controls.get(id).onclick(),set=(id,value,event='change')=>{controls.get(id).value=String(value);controls.get(id).dispatch(event);};
@@ -230,7 +232,7 @@ test('extracting the main color retains cyan highlights and yellow-green shading
   const image=coloredImage(),p=platform(t,{loadImage:async()=>image});
   await p.editor.open({source:'colored-gradient-logo',token:{id:'color'}});
   const old=structuredClone(p.controls.get('cutoutPreview').bitmap);
-  assert.equal(p.alpha(old,32,20),0,'brightness extraction misses the cyan highlight');
+  assert.ok(p.alpha(old,32,20)<128,'brightness extraction misses the cyan highlight at the production boundary');
   assert.equal(p.alpha(old,35,46),0,'brightness extraction misses the pale yellow-green base');
   assert.equal(p.alpha(old,2,20),255,'brightness extraction mistakenly retains the red frame');
   p.click('cutoutColorAuto');
@@ -452,6 +454,46 @@ function woodTextureImage(){
   }
   return image;
 }
+
+test('new cutouts retain edge coverage and refinement survives undo, redo and reopening while legacy recipes stay binary',async t=>{
+  const p=platform(t);p.image.data.set([176,176,176,255],(5*20+8)*4);
+  await p.editor.open({source:'antialiased-ink',token:{}});
+  assert.equal(p.controls.get('cutoutRefinement').value,'fine');
+  const refined=structuredClone(p.controls.get('cutoutPreview').bitmap),coverage=p.alpha(refined,8,5);
+  assert.ok(coverage>128&&coverage<255,'threshold-adjacent ink keeps its fractional edge coverage');
+  assert.equal(p.controls.get('cutoutPreview').className,'cutout-refined-preview');
+  p.set('cutoutRefinement','none');assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,8,5),255);
+  p.click('cutoutUndo');assert.deepEqual(p.controls.get('cutoutPreview').bitmap,refined);
+  p.click('cutoutRedo');assert.equal(p.controls.get('cutoutRefinement').value,'none');
+  p.set('cutoutRefinement','smooth');await p.click('cutoutApply');const saved=p.applied[0];
+  assert.equal(saved.settings.edgeRefinement,'smooth');sameAlpha(p.output(saved),colorOutput(saved));
+  await p.editor.open({source:saved.source,settings:JSON.parse(JSON.stringify(saved.settings)),token:{}});
+  assert.equal(p.controls.get('cutoutRefinement').value,'smooth');await p.click('cutoutApply');
+  assert.deepEqual(p.output(p.applied[1]),p.output(saved));
+  const legacy={mode:'dark',threshold:180};await p.editor.open({source:'antialiased-ink',settings:legacy,token:{}});
+  assert.equal(p.controls.get('cutoutRefinement').value,'none');assert.equal(p.alpha(p.controls.get('cutoutPreview').bitmap,8,5),255);
+  assert.deepEqual(legacy,{mode:'dark',threshold:180});assert.deepEqual(p.errors,[]);
+});
+
+test('a refined preview containing only weak edge coverage cannot be applied as an empty production outline',async t=>{
+  const p=platform(t);for(let at=0;at<p.image.data.length;at+=4)p.image.data.set([181,181,181,255],at);
+  await p.editor.open({source:'weak-edge-only',settings:{mode:'dark',threshold:180,edgeRefinement:'fine'},token:{}});
+  assert.ok(p.alpha(p.controls.get('cutoutPreview').bitmap,0,0)>0);
+  assert.equal(p.controls.get('cutoutApply').disabled,true);assert.match(p.controls.get('cutoutStatus').textContent,/没有可描摹/);
+  await p.click('cutoutApply');assert.equal(p.applied.length,0);assert.equal(p.dialog.open,true);
+  p.click('cutoutBrushAdd');p.pointer('cutoutPreview','pointerdown',10,6);p.pointer('cutoutPreview','pointerup',10,6);
+  assert.equal(p.controls.get('cutoutApply').disabled,false);await p.click('cutoutApply');assert.equal(p.applied.length,1);assert.deepEqual(p.errors,[]);
+});
+
+test('painting on a high resolution contour preview maps back to the original cropped pixels at every zoom',async t=>{
+  const p=platform(t,{renderPreview:(canvas,{mask})=>{canvas.width=mask.width*3;canvas.height=mask.height*3;}});
+  await p.editor.open({source:'retina-preview',settings:{crop:{x:4,y:2,width:12,height:8},edgeRefinement:'fine'},token:{}});
+  assert.equal(p.controls.get('cutoutPreview').width,36);
+  p.set('cutoutZoom',4);p.scrolls[1].scrollLeft=65;p.scrolls[1].scrollTop=40;
+  p.click('cutoutBrushAdd');p.pointer('cutoutPreview','pointerdown',10.5,4.5);p.pointer('cutoutPreview','pointerup',10.5,4.5);
+  await p.click('cutoutApply');assert.deepEqual(p.applied[0].settings.manualStrokes[0].points[0],[7.5,3.5]);
+  assert.deepEqual(p.applied[0].settings.crop,{x:4,y:2,width:12,height:8});assert.deepEqual(p.errors,[]);
+});
 const inkCount=bitmap=>{let count=0;for(let at=3;at<bitmap.data.length;at+=4)if(bitmap.data[at])count++;return count;};
 
 test('wood-and-shadow assistance is explicitly selected and keeps dark ring strokes while opening the genuine inner hole',async t=>{
