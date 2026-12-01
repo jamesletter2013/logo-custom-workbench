@@ -33,7 +33,9 @@
  * transparent background. Opt-in edgeRefinement ('fine' or 'smooth') retains
  * fractional coverage in a narrow band around the selection boundary and
  * respects the source alpha, without blurring neighbouring pixels. Existing
- * recipes lacking this option retain their exact binary extraction. Returned
+ * recipes lacking this option retain their exact binary extraction. Optional
+ * toneEdgeWidth sets only the light/dark half-band; smooth mode doubles it.
+ * Omitting it preserves the original fine8/smooth16 transition. Returned
  * mode is the resolved mode, never "auto". The source
  * buffer is not modified. Holes/erased pixels stay transparent unless a later
  * manual add stroke explicitly paints over them.
@@ -332,6 +334,80 @@ function autoMode(image, crop, erased, edge, alphaThreshold, threshold) {
   return agreeing >= 2 ? 'dark' : mode;
 }
 
+function splitToneHistogram(histogram, first, last) {
+  let count = 0, sum = 0;
+  for (let value = first; value <= last; value++) {
+    count += histogram[value]; sum += histogram[value] * value;
+  }
+  let leftCount = 0, leftSum = 0, bestScore = -1, best = null;
+  for (let value = first; value < last; value++) {
+    leftCount += histogram[value]; leftSum += histogram[value] * value;
+    const rightCount = count - leftCount;
+    if (!leftCount || !rightCount || !histogram[value]) continue;
+    const lowMean = leftSum / leftCount, highMean = (sum - leftSum) / rightCount;
+    const separation = highMean - lowMean;
+    // Otsu's between-class variance; the common count denominator is omitted.
+    const score = leftCount * rightCount * separation * separation;
+    if (score > bestScore) { bestScore = score; best = { split: value, lowMean, highMean, separation }; }
+  }
+  if (best) {
+    best.lowMax = best.split;
+    best.highMin = best.split + 1;
+    while (!histogram[best.highMin]) best.highMin++;
+  }
+  return best;
+}
+
+/**
+ * Suggest initial light/dark settings without changing extraction semantics.
+ * Direction uses the existing border/frame and transparent-ink policy at
+ * 127.5. A 256-bin Otsu split places the boundary between its class means;
+ * up to two further splits on the background side retain bright/dark inks
+ * that an initial split might group with the background. Differences below
+ * four luma levels are treated as insufficient evidence, not another ink.
+ * Uniform/empty images retain the neutral 127.5 fallback. This helper never
+ * paints, fills holes or edits a caller's saved/manual settings.
+ * @param {{width:number,height:number,data:ArrayLike<number>}} imageData
+ * @param {{crop?:{x:number,y:number,width:number,height:number},alphaThreshold?:number}} options
+ * @returns {{threshold:number,toneEdgeWidth:number,autoMode:string,autoModeVersion:2}}
+ */
+export function suggestLogoAutoSettings(imageData, options = {}) {
+  validateImage(imageData);
+  if (!options || typeof options !== 'object' || Array.isArray(options)) fail('自动深浅参数必须是一个对象', 'INVALID_OPTIONS');
+  const alphaThreshold = validateRange(options.alphaThreshold, 1, 1, 255, '透明边缘阈值');
+  const crop = normalizeRect(options.crop === undefined ? { x: 0, y: 0, width: imageData.width, height: imageData.height } : options.crop,
+    imageData.width, imageData.height, '裁切区域');
+  let mode = 'dark';
+  const fallback = () => ({ threshold: 127.5, toneEdgeWidth: 8, autoMode: mode, autoModeVersion: 2 });
+  if (!crop.width || !crop.height) return fallback();
+  const edge = samplePixels(imageData, crop, null, true, alphaThreshold);
+  mode = autoMode(imageData, crop, null, edge, alphaThreshold, 127.5);
+  const histogram = new Uint32Array(256);
+  for (let y = crop.top; y < crop.bottom; y++) for (let x = crop.left; x < crop.right; x++) {
+    const at = (y * imageData.width + x) * 4;
+    if (imageData.data[at + 3] < alphaThreshold) continue;
+    histogram[Math.round(luminance(imageData.data[at], imageData.data[at + 1], imageData.data[at + 2]))]++;
+  }
+  let first = 0, last = 255, selected = null;
+  for (let depth = 0; depth < 3; depth++) {
+    const candidate = splitToneHistogram(histogram, first, last);
+    if (!candidate || candidate.separation < 4) break;
+    selected = candidate;
+    if (mode === 'dark') first = candidate.split + 1;
+    else last = candidate.split;
+  }
+  if (!selected) return fallback();
+  const threshold = clamp(Math.round((selected.lowMean + selected.highMean)) / 2, .5, 254.5);
+  // Smooth mode doubles this base width. Account for the half-level threshold
+  // rounding and the nearest background bin as well, so the wider band cannot
+  // give the faintest background noise fractional foreground coverage.
+  const backgroundDistance = mode === 'dark' ? selected.highMin - threshold : threshold - selected.lowMax;
+  const toneEdgeWidth = Math.max(.125, Math.min(8, selected.separation / 4,
+    (threshold - selected.lowMean) / 2, (selected.highMean - threshold) / 2,
+    backgroundDistance > 0 ? backgroundDistance / 2 : 8));
+  return { threshold, toneEdgeWidth, autoMode: mode, autoModeVersion: 2 };
+}
+
 /**
  * Suggest the dominant chromatic family inside a crop, never a guessed color
  * for grayscale input. Saturation and alpha weight the evidence; reduced edge
@@ -447,7 +523,7 @@ export function colorizeLogoMask(sourcePixels, maskPixels, options = {}) {
  * @param {{crop?:{x:number,y:number,width:number,height:number},mode?:string,
  * threshold?:number,color?:number[],tolerance?:number,alphaThreshold?:number,
  * hueTolerance?:number,saturationThreshold?:number,maxLuminance?:number,
- * textureContrast?:number,textureRadius?:number,edgeRefinement?:'none'|'fine'|'smooth',
+ * textureContrast?:number,textureRadius?:number,edgeRefinement?:'none'|'fine'|'smooth',toneEdgeWidth?:number,
  * eraseRects?:Array<{x:number,y:number,width:number,height:number}>,blankBase?:boolean,
  * manualStrokes?:Array<({shape?:'brush',mode:'add'|'erase',radius:number,points:Array<[number,number]>}|
  * {shape:'rect',mode:'erase',rect:{x:number,y:number,width:number,height:number}})>}} options
@@ -463,6 +539,8 @@ export function extractLogoPixels(imageData, options = {}) {
   const edgeRefinement = options.edgeRefinement === undefined ? 'none' : options.edgeRefinement;
   if (!EDGE_REFINEMENTS.has(edgeRefinement)) fail('轮廓精修请选择原始、细节优先或平滑模式', 'INVALID_OPTIONS');
   const refine = edgeRefinement !== 'none', transition = edgeRefinement === 'smooth' ? 16 : 8;
+  const toneEdgeWidth = validateRange(options.toneEdgeWidth, 8, .125, 16, '深浅边缘过渡宽度');
+  const toneTransition = toneEdgeWidth * (edgeRefinement === 'smooth' ? 2 : 1);
   // Signed distances stay in each selector's own units. A zero distance is
   // half coverage; a small finite band preserves the original 50% boundary.
   // This is pointwise coverage estimation, never a spatial blur or closing.
@@ -538,12 +616,12 @@ export function extractLogoPixels(imageData, options = {}) {
     else if (mode === 'light') {
       const distance = luminance(r, g, b) - threshold;
       foreground = distance >= 0;
-      if (refine) coverage = coverageAt(distance);
+      if (refine) coverage = coverageAt(distance, toneTransition);
     }
     else if (mode === 'dark') {
       const distance = threshold - luminance(r, g, b);
       foreground = distance >= 0;
-      if (refine) coverage = coverageAt(distance);
+      if (refine) coverage = coverageAt(distance, toneTransition);
     }
     else if (mode === 'hue') {
       const color = hsv(r, g, b);

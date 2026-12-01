@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
 const code = await readFile(new URL('../web/cutout-core.js', import.meta.url), 'utf8');
-const { extractLogoPixels, suggestLogoColor, suggestLogoToneThreshold, colorizeLogoMask, CutoutError } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const { extractLogoPixels, suggestLogoAutoSettings, suggestLogoColor, suggestLogoToneThreshold, colorizeLogoMask, CutoutError } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 
 const white = [255,255,255,255], black = [0,0,0,255], red = [204,22,34,255];
 function image(width, height, draw, background = white) {
@@ -713,4 +713,116 @@ test('legacy recipes remain binary and absent refinement equals explicit none in
   }
   for(const edgeRefinement of ['soft','',null,0,false,{},[]])for(const source of [image(1,1),image(0,0)])
     assert.throws(()=>extractLogoPixels(source,{edgeRefinement}),e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
+});
+
+test('initial automatic thresholds retain gold and very pale gray one-pixel rings with completely clear white holes and backgrounds',()=>{
+  for(const ink of [[245,193,31,255],[225,225,225,255],[248,248,248,255]]){
+    const source=image(9,9,(x,y)=>ring(x,y)?ink:white),settings=suggestLogoAutoSettings(source);
+    assert.equal(settings.autoMode,'dark');assert.equal(settings.autoModeVersion,2);
+    assert.ok(settings.threshold>180&&settings.threshold<255);
+    assert.equal(settings.threshold*2,Math.round(settings.threshold*2));
+    for(const edgeRefinement of ['none','fine','smooth']){
+      const result=extractLogoPixels(source,{...settings,mode:settings.autoMode,edgeRefinement});
+      assert.equal(result.foregroundCount,16,`${ink.slice(0,3)} ${edgeRefinement}`);
+      for(let y=0;y<9;y++)for(let x=0;x<9;x++)assert.equal(pixel(result,x,y)[3],ring(x,y)?255:0,`${ink.slice(0,3)} ${edgeRefinement} at ${x},${y}`);
+    }
+    assert.equal(extractLogoPixels(source,{mode:'dark',threshold:180,edgeRefinement:'fine'}).foregroundCount,0,'manual threshold 180 must remain exactly as requested');
+  }
+  const pale=suggestLogoAutoSettings(image(9,9,(x,y)=>ring(x,y)?[248,248,248,255]:white));
+  assert.equal(pale.threshold,251.5);assert.equal(pale.toneEdgeWidth,1.75,'a narrow brightness separation cannot use the old 8/16-level edge band');
+});
+
+test('background-side recursive splitting retains mixed black, gold and pale ink instead of stopping at the darkest group',()=>{
+  for(const reverse of [false,true]){
+    const source=image(40,20,(x,y)=>{
+      let shade=x<20&&y>=4&&y<16?0:x>=22&&x<29&&y>=4&&y<16?192:x>=31&&x<37&&y>=4&&y<16?248:255;
+      if(reverse)shade=255-shade;
+      return[shade,shade,shade,255];
+    });
+    const settings=suggestLogoAutoSettings(source);assert.equal(settings.autoMode,reverse?'light':'dark');
+    for(const edgeRefinement of ['fine','smooth']){
+      const result=extractLogoPixels(source,{...settings,mode:settings.autoMode,edgeRefinement});
+      assert.equal(pixel(result,8,8)[3],255,'the strongest ink remains');
+      assert.equal(pixel(result,24,8)[3],255,'mid-brightness ink remains');
+      assert.equal(pixel(result,33,8)[3],255,'the lightest/darkest foreground group remains');
+      assert.equal(pixel(result,39,8)[3],0,'the background stays completely transparent');
+    }
+  }
+});
+
+test('minor near-white JPEG background variations do not become an additional foreground class',()=>{
+  for(const ink of [[245,193,31,255],[248,248,248,255]]){
+    const source=image(32,24,(x,y)=>x>=8&&x<24&&y>=6&&y<18?ink:[253+(x+y)%3,253+(x+y)%3,253+(x+y)%3,255]);
+    const settings=suggestLogoAutoSettings(source);
+    assert.ok(settings.threshold<253,'the split must separate ink from the entire JPEG background cluster');
+    for(const edgeRefinement of ['fine','smooth']){
+      const result=extractLogoPixels(source,{...settings,mode:settings.autoMode,edgeRefinement});
+      assert.equal(result.foregroundCount,16*12);assert.equal(pixel(result,10,10)[3],255);
+      for(let y=0;y<24;y++)for(let x=0;x<32;x++)if(x<8||x>=24||y<6||y>=18)assert.equal(pixel(result,x,y)[3],0);
+    }
+  }
+});
+
+test('automatic suggestions preserve existing colored-border polarity inference without silently cropping the frame',()=>{
+  const source=image(120,100,(x,y)=>x<4||x>=116||y<4||y>=96?red:x>=30&&x<90&&y>=25&&y<75?[15,145,65,255]:white);
+  const settings=suggestLogoAutoSettings(source);assert.equal(settings.autoMode,'dark');
+  const result=extractLogoPixels(source,{...settings,mode:settings.autoMode,edgeRefinement:'fine'});
+  assert.equal(pixel(result,35,30)[3],255);assert.equal(pixel(result,20,20)[3],0);assert.equal(pixel(result,0,0)[3],255,'only explicit cropping should remove a decorative frame');
+});
+
+test('uniform opaque backgrounds and empty crops use a neutral fallback while transparent monochrome ink remains extractable',()=>{
+  for(const ink of [black,white,[245,193,31,255],[225,225,225,255]]){
+    const solid=image(9,9,()=>ink),settings=suggestLogoAutoSettings(solid);
+    assert.equal(settings.threshold,127.5);assert.equal(settings.toneEdgeWidth,8);
+    assert.equal(extractLogoPixels(solid,{...settings,mode:settings.autoMode,edgeRefinement:'fine'}).foregroundCount,0,'uniform opaque pixels must not be interpreted as a filled logo');
+    const transparent=image(9,9,(x,y)=>ring(x,y)?ink:[255,0,255,0]),suggestion=suggestLogoAutoSettings(transparent);
+    assert.equal(suggestion.threshold,127.5);
+    assert.equal(suggestion.autoMode,ink===black?'dark':'light');
+    const result=extractLogoPixels(transparent,{...suggestion,mode:suggestion.autoMode,edgeRefinement:'fine'});
+    assert.equal(result.foregroundCount,16);assert.equal(pixel(result,4,4)[3],0);assert.equal(pixel(result,0,0)[3],0);
+  }
+  for(const source of [image(0,0),image(5,5,()=>[30,40,50,0])])assert.deepEqual(suggestLogoAutoSettings(source),{threshold:127.5,toneEdgeWidth:8,autoMode:'dark',autoModeVersion:2});
+  const outside=suggestLogoAutoSettings(image(5,5),{crop:{x:20,y:20,width:3,height:3}});assert.equal(outside.threshold,127.5);
+});
+
+test('automatic statistics honor crop and source alpha without changing caller pixels or saved options',()=>{
+  const source=image(20,15,(x,y)=>x>=5&&x<14&&y>=3&&y<12?ring(x-5,y-3)?[248,248,248,255]:white:[0,0,0,1]);
+  const options={crop:{x:5,y:3,width:9,height:9},alphaThreshold:128,threshold:42,mode:'light',manualStrokes:[{mode:'add',radius:1,points:[[2,2]]}]};
+  const before=structuredClone(options),sourceBefore=source.data.slice(),settings=suggestLogoAutoSettings(source,options);
+  const isolated=image(9,9,(x,y)=>ring(x,y)?[248,248,248,255]:white);
+  assert.deepEqual(settings,suggestLogoAutoSettings(isolated));
+  assert.deepEqual(options,before);assert.deepEqual(source.data,sourceBefore);
+  const hidden1=image(9,9,(x,y)=>ring(x,y)?[248,248,248,255]:x===0?[0,0,0,1]:white);
+  const hidden2=image(9,9,(x,y)=>ring(x,y)?[248,248,248,255]:x===0?[255,255,255,1]:white);
+  assert.deepEqual(suggestLogoAutoSettings(hidden1,{alphaThreshold:128}),suggestLogoAutoSettings(hidden2,{alphaThreshold:128}));
+});
+
+test('toneEdgeWidth affects only brightness edge transitions, preserves legacy defaults, and leaves ordered manual edits authoritative',()=>{
+  const source=image(5,1,x=>{const value=[110,124,128,132,146][x];return[value,value,value,255];});
+  for(const edgeRefinement of ['none','fine','smooth'])for(const mode of ['light','dark']){
+    const settings={mode,threshold:128,edgeRefinement};
+    assert.deepEqual(extractLogoPixels(source,settings),extractLogoPixels(source,{...settings,toneEdgeWidth:8}),'omitted width retains existing fine8/smooth16 behavior byte for byte');
+    const narrow=extractLogoPixels(source,{...settings,toneEdgeWidth:1});
+    if(edgeRefinement!=='none'){
+      assert.equal(pixel(narrow,1,0)[3],mode==='dark'?255:0);assert.equal(pixel(narrow,3,0)[3],mode==='dark'?0:255);
+    }
+  }
+  for(const mode of ['alpha','color','background','hue','texture']){
+    const colored=image(12,8,(x,y)=>[x*20,y*30,40,255]),settings={mode,color:[200,20,40],threshold:128,edgeRefinement:'smooth',textureRadius:2};
+    assert.deepEqual(extractLogoPixels(colored,settings),extractLogoPixels(colored,{...settings,toneEdgeWidth:.125}),`tone width must not change ${mode}`);
+  }
+  const pale=image(9,9,(x,y)=>ring(x,y)?[248,248,248,255]:white),settings=suggestLogoAutoSettings(pale);
+  const edited=extractLogoPixels(pale,{...settings,mode:settings.autoMode,edgeRefinement:'smooth',manualStrokes:[
+    {mode:'erase',radius:.25,points:[[2.5,3.5]]},{mode:'add',radius:.25,points:[[4.5,4.5]]},
+  ]});
+  assert.equal(pixel(edited,2,3)[3],0);assert.equal(pixel(edited,4,4)[3],255);assert.equal(pixel(edited,3,3)[3],0);
+});
+
+test('automatic suggestion inputs and persisted tone widths reject invalid values even with empty or blank images',()=>{
+  for(const options of [null,[],4,{alphaThreshold:0},{alphaThreshold:'128'},{crop:{x:0,y:0,width:-1,height:1}}])
+    assert.throws(()=>suggestLogoAutoSettings(image(2,2),options),e=>e instanceof CutoutError&&e.code.startsWith('INVALID_'));
+  assert.throws(()=>suggestLogoAutoSettings(null),e=>e instanceof CutoutError&&e.code==='INVALID_IMAGE');
+  for(const toneEdgeWidth of [0,.124,16.01,-1,Infinity,NaN,'8',null,false])for(const source of [image(0,0),image(2,2)])for(const blankBase of [true,false])
+    assert.throws(()=>extractLogoPixels(source,{toneEdgeWidth,blankBase}),e=>e instanceof CutoutError&&e.code==='INVALID_OPTIONS');
+  for(const toneEdgeWidth of [.125,16])assert.doesNotThrow(()=>extractLogoPixels(image(0,0),{toneEdgeWidth}));
 });

@@ -25,7 +25,7 @@ function platform(t,{onApply,loadImage,renderPreview}={}){
       getContext(){return this.context??={drawImage(source){if(source.data)this.image=source;else if(source.bitmap)this.target.bitmap={data:source.bitmap.data.slice(),width:source.bitmap.width,height:source.bitmap.height};},getImageData(x,y,width,height){return {width,height,data:this.image?.data.slice()||new Uint8ClampedArray(width*height*4)};},putImageData(pixels){this.target.bitmap={width:pixels.width,height:pixels.height,data:pixels.data.slice()};},fillRect(){},strokeRect(){},target:this};},
       toDataURL(){const b=this.bitmap||{width:this.width,height:this.height,data:[]};return 'data:image/png;base64,'+Buffer.from(JSON.stringify({...b,data:Array.from(b.data)})).toString('base64');},
     };
-    Object.defineProperty(el,'innerHTML',{set(html){for(const m of html.matchAll(/<([a-z]+)\b([^>]*\bid="([^"]+)"[^>]*)>/g)){const child=element(m[1]);child.id=m[3];child.checked=/\bchecked\b/.test(m[2]);const value=/\bvalue="([^"]*)"/.exec(m[2]);if(value)child.value=value[1];if(['cutoutSource','cutoutPreview'].includes(child.id)){const wrap=scrolls[child.id==='cutoutPreview'?1:0];child.parentElement=wrap;wrap.canvas=child;}controls.set(child.id,child);}}});
+    Object.defineProperty(el,'innerHTML',{set(html){for(const m of html.matchAll(/<([a-z]+)\b([^>]*\bid="([^"]+)"[^>]*)>/g)){const child=element(m[1]);child.id=m[3];child.checked=/\bchecked\b/.test(m[2]);child.hidden=/\bhidden\b/.test(m[2]);for(const key of ['value','min','max','step']){const value=new RegExp('\\b'+key+'="([^"]*)"').exec(m[2]);if(value)child[key]=value[1];}if(['cutoutSource','cutoutPreview'].includes(child.id)){const wrap=scrolls[child.id==='cutoutPreview'?1:0];child.parentElement=wrap;wrap.canvas=child;}controls.set(child.id,child);}}});
     return el;
   }
   globalThis.document={createElement:element,body:{append:el=>dialog=el}};
@@ -230,7 +230,9 @@ function coloredImage(){
 
 test('extracting the main color retains cyan highlights and yellow-green shading while excluding window UI, red border, and gold corners',async t=>{
   const image=coloredImage(),p=platform(t,{loadImage:async()=>image});
-  await p.editor.open({source:'colored-gradient-logo',token:{id:'color'}});
+  // The color-family action must still repair a saved brightness selection;
+  // fresh uploads now learn their own threshold rather than starting at 180.
+  await p.editor.open({source:'colored-gradient-logo',settings:{threshold:180,edgeRefinement:'fine'},token:{id:'color'}});
   const old=structuredClone(p.controls.get('cutoutPreview').bitmap);
   assert.ok(p.alpha(old,32,20)<128,'brightness extraction misses the cyan highlight at the production boundary');
   assert.equal(p.alpha(old,35,46),0,'brightness extraction misses the pale yellow-green base');
@@ -459,6 +461,7 @@ test('new cutouts retain edge coverage and refinement survives undo, redo and re
   const p=platform(t);p.image.data.set([176,176,176,255],(5*20+8)*4);
   await p.editor.open({source:'antialiased-ink',token:{}});
   assert.equal(p.controls.get('cutoutRefinement').value,'fine');
+  p.set('cutoutThreshold',180,'input');p.controls.get('cutoutThreshold').dispatch('change');
   const refined=structuredClone(p.controls.get('cutoutPreview').bitmap),coverage=p.alpha(refined,8,5);
   assert.ok(coverage>128&&coverage<255,'threshold-adjacent ink keeps its fractional edge coverage');
   assert.equal(p.controls.get('cutoutPreview').className,'cutout-refined-preview');
@@ -536,4 +539,127 @@ test('wood assistance preserves crop, manual correction and the shared alpha of 
   await p.click('cutoutApply');const saved=p.applied[0];sameAlpha(p.output(saved),colorOutput(saved));for(const key of ['crop','eraseRects','manualStrokes'])assert.deepEqual(saved.settings[key],before[key],key);assert.deepEqual(settings,before);
   await p.editor.open({source:saved.source,settings:saved.settings,appearanceMode:'color',token:{id:'wood-blank'}});p.controls.get('cutoutBlank').checked=true;p.controls.get('cutoutBlank').dispatch('change');assert.equal(p.controls.get('cutoutTexture').disabled,true);assert.equal(p.controls.get('cutoutTextureContrast').disabled,true);
   assert.deepEqual(p.errors,[]);
+});
+
+function goldLogoImage(){
+  const image={naturalWidth:64,naturalHeight:40,data:new Uint8ClampedArray(64*40*4).fill(255)};
+  for(let y=0;y<40;y++)for(let x=0;x<64;x++){
+    const frame=x>=8&&x<49&&y>=6&&y<34&&!(x>=14&&x<43&&y>=12&&y<28);
+    const fineStroke=x>=52&&x<55&&y>=6&&y<34;
+    if(frame||fineStroke)image.data.set([245,193,31,255],(y*64+x)*4);
+  }
+  return image;
+}
+
+test('a new gold-on-white logo learns its initial threshold and keeps clear background, counters and fine strokes',async t=>{
+  const image=goldLogoImage(),p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'new-gold-logo',token:{}});
+  const threshold=Number(p.controls.get('cutoutThreshold').value),mask=p.controls.get('cutoutPreview').bitmap;
+  assert.equal(p.controls.get('cutoutMode').value,'auto');assert.ok(threshold>192&&threshold<255);
+  assert.equal(threshold*2,Math.round(threshold*2));
+  assert.equal(p.controls.get('cutoutThreshold').min,'0.5');assert.equal(p.controls.get('cutoutThreshold').max,'254.5');assert.equal(p.controls.get('cutoutThreshold').step,'0.5');
+  assert.equal(p.alpha(mask,0,0),0,'the white image border stays transparent');
+  assert.equal(p.alpha(mask,25,20),0,'the genuine white counter remains open');
+  assert.equal(p.alpha(mask,10,10),255,'gold ink is retained rather than thresholded away');
+  assert.equal(p.alpha(mask,53,20),255,'the narrow gold stroke is also retained');
+  assert.equal(p.controls.get('cutoutApply').disabled,false);assert.equal(p.controls.get('cutoutAutoDetect').hidden,true);
+  await p.click('cutoutApply');const saved=p.applied[0];
+  assert.equal(saved.settings.threshold,threshold);assert.equal(saved.settings.autoMode,'dark');assert.equal(saved.settings.autoModeVersion,2);
+  assert.ok(saved.settings.toneEdgeWidth>=.125);sameAlpha(p.output(saved),colorOutput(saved));assert.deepEqual(p.errors,[]);
+});
+
+test('legacy gold threshold 180 stays blank until explicit re-detection, preserving crop and ordered hand edits through undo and reopening',async t=>{
+  const image=goldLogoImage(),p=platform(t,{loadImage:async()=>image}),settings={
+    mode:'auto',threshold:180,autoMode:'dark',autoModeVersion:2,alphaThreshold:128,edgeRefinement:'fine',toneEdgeWidth:3,
+    crop:{x:4,y:4,width:54,height:32},eraseRects:[{x:8,y:6,width:3,height:3}],
+    manualStrokes:[{mode:'add',radius:.6,points:[[6.5,6.5]]},{shape:'rect',mode:'erase',rect:{x:6,y:6,width:1,height:1}}],blankBase:false,
+  },before=structuredClone(settings);
+  await p.editor.open({source:'legacy-gold-logo',settings,token:{}});
+  assert.equal(Number(p.controls.get('cutoutThreshold').value),180);assert.equal(p.controls.get('cutoutApply').disabled,true);
+  assert.equal(p.controls.get('cutoutAutoDetect').hidden,false);assert.equal(p.controls.get('cutoutAutoDetect').disabled,false);
+  assert.match(p.controls.get('cutoutStatus').textContent,/浅色.*阈值.*重新自动识别/);
+  p.click('cutoutAutoDetect');const learned=Number(p.controls.get('cutoutThreshold').value),recovered=structuredClone(p.controls.get('cutoutPreview').bitmap);
+  assert.ok(learned>192&&learned<255);assert.equal(p.controls.get('cutoutApply').disabled,false);
+  assert.deepEqual([recovered.width,recovered.height],[54,32]);
+  assert.equal(p.alpha(recovered,6,6),255,'original gold strokes recover within the retained crop');
+  assert.equal(p.alpha(recovered,4,2),0,'rectangle erasure is not undone by re-detection');
+  assert.equal(p.alpha(recovered,2,2),0,'a later hand erase still follows its earlier added stroke');
+  assert.equal(p.alpha(recovered,21,16),0,'the original white counter stays open');
+  p.click('cutoutUndo');assert.equal(Number(p.controls.get('cutoutThreshold').value),180);assert.equal(p.controls.get('cutoutApply').disabled,true);
+  p.click('cutoutRedo');assert.equal(Number(p.controls.get('cutoutThreshold').value),learned);assert.deepEqual(p.controls.get('cutoutPreview').bitmap,recovered);
+  await p.click('cutoutApply');const saved=p.applied[0];
+  for(const key of ['crop','eraseRects','manualStrokes','blankBase'])assert.deepEqual(saved.settings[key],before[key],key);
+  assert.deepEqual(settings,before,'re-detection must not mutate a caller-owned old recipe');
+  await p.editor.open({source:saved.source,settings:JSON.parse(JSON.stringify(saved.settings)),token:{}});await p.click('cutoutApply');
+  assert.equal(p.applied[1].settings.threshold,learned);assert.deepEqual(p.output(p.applied[1]),p.output(saved));assert.deepEqual(p.errors,[]);
+});
+
+test('manual half-step thresholds and a custom edge width survive refreshes and saved reopening without automatic retuning',async t=>{
+  const image=goldLogoImage(),p=platform(t,{loadImage:async()=>image}),settings={
+    mode:'auto',threshold:221.5,toneEdgeWidth:2.5,autoMode:'dark',autoModeVersion:2,edgeRefinement:'fine',
+  },before=structuredClone(settings);
+  await p.editor.open({source:'manual-gold-recipe',settings,token:{}});
+  assert.equal(Number(p.controls.get('cutoutThreshold').value),221.5);
+  p.set('cutoutThreshold',210.5,'input');p.controls.get('cutoutThreshold').dispatch('change');
+  p.set('cutoutPaintColor','#203040','input');p.controls.get('cutoutPaintColor').dispatch('change');
+  p.set('cutoutAlpha',150,'input');p.controls.get('cutoutAlpha').dispatch('change');
+  p.set('cutoutZoom',2);p.controls.get('cutoutOverlay').dispatch('change');
+  assert.equal(Number(p.controls.get('cutoutThreshold').value),210.5);
+  await p.click('cutoutApply');const saved=p.applied[0];assert.equal(saved.settings.threshold,210.5);assert.equal(saved.settings.toneEdgeWidth,2.5);
+  await p.editor.open({source:saved.source,settings:saved.settings,token:{}});await p.click('cutoutApply');
+  assert.equal(p.applied[1].settings.threshold,210.5);assert.equal(p.applied[1].settings.toneEdgeWidth,2.5);assert.deepEqual(p.output(p.applied[1]),p.output(saved));
+  assert.deepEqual(settings,before);assert.deepEqual(p.errors,[]);
+});
+
+test('reset learns the source again once, retains the selected appearance, and undo restores the old cropped recipe',async t=>{
+  const image=goldLogoImage(),p=platform(t,{loadImage:async()=>image}),settings={
+    mode:'auto',threshold:180,toneEdgeWidth:3,crop:{x:4,y:4,width:54,height:32},eraseRects:[{x:8,y:6,width:3,height:3}],manualStrokes:[],
+  },before=structuredClone(settings);
+  await p.editor.open({source:'reset-gold',settings,appearanceMode:'color',token:{}});
+  assert.equal(p.controls.get('cutoutApply').disabled,true);p.click('cutoutReset');
+  const learned=Number(p.controls.get('cutoutThreshold').value);assert.ok(learned>192&&learned<255);assert.equal(p.controls.get('cutoutApply').disabled,false);
+  assert.equal(p.controls.get('cutoutAppearanceMode').value,'color');
+  p.click('cutoutUndo');assert.equal(Number(p.controls.get('cutoutThreshold').value),180);assert.equal(p.controls.get('cutoutApply').disabled,true);
+  assert.deepEqual([p.controls.get('cutoutPreview').width,p.controls.get('cutoutPreview').height],[54,32]);
+  p.click('cutoutRedo');await p.click('cutoutApply');const saved=p.applied[0];
+  assert.equal(saved.settings.threshold,learned);assert.deepEqual(saved.settings.crop,{x:0,y:0,width:64,height:40});assert.deepEqual(saved.settings.eraseRects,[]);assert.deepEqual(saved.settings.manualStrokes,[]);
+  assert.equal(saved.appearanceMode,'color');assert.deepEqual(settings,before);assert.deepEqual(p.errors,[]);
+});
+
+test('blank tracing disables re-detection and keeps its intentional empty base until the operator turns it off',async t=>{
+  const image=goldLogoImage(),p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'blank-gold',settings:{mode:'auto',threshold:180,blankBase:true},token:{}});
+  assert.equal(p.controls.get('cutoutAutoDetect').disabled,true);assert.match(p.controls.get('cutoutStatus').textContent,/空白底稿/);
+  p.click('cutoutAutoDetect');assert.equal(Number(p.controls.get('cutoutThreshold').value),180);assert.equal(p.controls.get('cutoutApply').disabled,true);
+  p.controls.get('cutoutBlank').checked=false;p.controls.get('cutoutBlank').dispatch('change');
+  assert.equal(p.controls.get('cutoutAutoDetect').disabled,false);p.click('cutoutAutoDetect');assert.equal(p.controls.get('cutoutApply').disabled,false);assert.deepEqual(p.errors,[]);
+});
+
+test('explicit re-detection samples the retained crop and current alpha filter rather than outside or faint artwork',async t=>{
+  const image={naturalWidth:30,naturalHeight:12,data:new Uint8ClampedArray(30*12*4).fill(255)};
+  for(let y=3;y<9;y++)for(let x=2;x<10;x++)image.data.set([245,193,31,255],(y*30+x)*4);
+  for(let y=3;y<9;y++){
+    image.data.set([248,248,248,100],(y*30+12)*4);
+    for(let x=20;x<27;x++)image.data.set([248,248,248,255],(y*30+x)*4);
+  }
+  const p=platform(t,{loadImage:async()=>image}),crop={x:0,y:0,width:15,height:12};
+  await p.editor.open({source:'cropped-gold-with-faint-distractor',settings:{mode:'auto',threshold:180,alphaThreshold:200,crop},token:{}});
+  assert.equal(p.controls.get('cutoutApply').disabled,true);p.click('cutoutAutoDetect');
+  const threshold=Number(p.controls.get('cutoutThreshold').value);assert.ok(threshold>215&&threshold<235,'outside pale-gray art and alpha-rejected pixels must not drive the gold threshold near white');
+  const mask=p.controls.get('cutoutPreview').bitmap;assert.deepEqual([mask.width,mask.height],[15,12]);assert.equal(p.alpha(mask,3,4),255);assert.equal(p.alpha(mask,12,4),0);
+  await p.click('cutoutApply');assert.deepEqual(p.applied[0].settings.crop,crop);assert.equal(p.applied[0].settings.alphaThreshold,200);assert.deepEqual(p.errors,[]);
+});
+
+test('a nearly empty legacy gold mask still offers re-detection when a dark speck passes its old threshold',async t=>{
+  const image=goldLogoImage();image.data.set([0,0,0,255],(1*64+1)*4);
+  const p=platform(t,{loadImage:async()=>image});
+  await p.editor.open({source:'old-gold-with-dark-speck',settings:{mode:'auto',threshold:180,autoMode:'dark',autoModeVersion:2,edgeRefinement:'fine'},token:{}});
+  const initial=p.controls.get('cutoutPreview').bitmap;
+  assert.equal(inkCount(initial),1);assert.equal(p.alpha(initial,1,1),255);assert.equal(p.alpha(initial,10,10),0);
+  assert.equal(p.controls.get('cutoutAutoDetect').hidden,false,'one surviving speck must not conceal the recovery action');
+  p.click('cutoutAutoDetect');const recovered=structuredClone(p.controls.get('cutoutPreview').bitmap),learned=Number(p.controls.get('cutoutThreshold').value);
+  assert.ok(learned>192&&learned<255);assert.equal(p.alpha(recovered,10,10),255);assert.equal(p.alpha(recovered,0,0),0);assert.equal(p.alpha(recovered,25,20),0);
+  assert.equal(p.controls.get('cutoutAutoDetect').hidden,true,'the restored gold artwork is no longer nearly blank');
+  p.click('cutoutUndo');assert.equal(Number(p.controls.get('cutoutThreshold').value),180);assert.deepEqual(p.controls.get('cutoutPreview').bitmap,initial);assert.equal(p.controls.get('cutoutAutoDetect').hidden,false);
+  p.click('cutoutRedo');assert.deepEqual(p.controls.get('cutoutPreview').bitmap,recovered);assert.deepEqual(p.errors,[]);
 });

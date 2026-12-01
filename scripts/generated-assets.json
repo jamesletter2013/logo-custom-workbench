@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "6f2ad1144f38a39b448a5c426e69a15fab584bb8153f1474a0177a44827489a9",
+  "sourceSha256": "9c005abdae4753a15f2c327118795f07aede4b27d774e2721f41395a2e795594",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "30abd1556fcdfae489e41940f12d9a770057734bd3db347dbc85017c00cbb423",
+      "sha256": "922f3a568e433b4702351eaeab177ceb2bdf932fa196fa86bfa6bb229554c9c1",
       "bytes": 97960,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 28796
+      "compressedBytes": 28797
     },
     {
       "logicalPath": "arc-core.js",
@@ -1520,10 +1520,10 @@
     {
       "logicalPath": "cutout-core.js",
       "source": "cutout-core.js",
-      "sha256": "5aa3a903f35f77537c02495d5a13e7ab95dc9545c6f8629e71707d9fea7dfab3",
-      "bytes": 33224,
+      "sha256": "5c98206df21611a532b1f6995059aa0252c083399e263ba09440b87111076be4",
+      "bytes": 37796,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 10448
+      "compressedBytes": 11594
     },
     {
       "logicalPath": "cutout-preview.js",
@@ -1552,7 +1552,7 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "6867754d6de7b6033626231d5ea91257573e8483473221093d6a18cb5945c74a",
+      "sha256": "b27c9a1abd9fdb611c79a7c8c6ebbadce95c195b4f326f465e28779c0542235b",
       "bytes": 23681,
       "contentType": "text/html; charset=utf-8",
       "compressedBytes": 6733
@@ -1568,10 +1568,10 @@
     {
       "logicalPath": "logo-editor.js",
       "source": "logo-editor.js",
-      "sha256": "11ad9f5ad01147a30e1ff43bf7e7ae9d186f84f7d766579b3dd68c84cb79c33b",
-      "bytes": 25224,
+      "sha256": "61ba93841b6ee5a2be4fa713971c2af67ef88b57b87438d389fccd45248e552b",
+      "bytes": 26462,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 8223
+      "compressedBytes": 8510
     },
     {
       "logicalPath": "order-core.js",
