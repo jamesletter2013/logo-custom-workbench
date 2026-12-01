@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="./artwork-editor.css?v=6e5cd30ceb6d">
   <link rel="stylesheet" href="./arc-editor.css?v=2a70f5c752c9">
   <link rel="stylesheet" href="./workspace-layout.css?v=20261201">
+  <link rel="stylesheet" href="./preview-controls.css?v=a9aa4f8f3059">
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -101,10 +102,10 @@
           </aside>
 
           <section class="canvas-column" aria-labelledby="preview-heading">
-            <div class="panel canvas-panel">
+            <div id="previewPanel" class="panel canvas-panel">
               <div class="canvas-header"><div><span class="section-kicker">效果预览</span><h2 id="preview-heading"><span id="selectedProductName">选择一款产品</span></h2></div><select id="productViewSelect" class="product-view-select" aria-label="切换产品照片或加工面" hidden></select></div>
               <div id="printAreaInfo" class="print-area-info" hidden>实际尺寸与可加工区域以产品模板为准。</div>
-              <div class="editor-tools" role="group" aria-label="对象编辑工具"><button id="toolSelect" class="editor-tool-button" type="button" aria-pressed="true">选择 / 移动</button><button id="toolPlace" class="editor-tool-button" type="button" aria-pressed="false">点放置</button><button id="transformMode" class="editor-tool-button" type="button" title="再次点击选中对象切换旋转">缩放模式</button><label class="editor-outline-toggle"><input id="outlineView" type="checkbox">轮廓查看</label><button id="deleteSelectedArtwork" class="editor-tool-button" type="button" disabled title="只删除选中的文字或图案（Delete / Backspace）">删除选中</button><span class="editor-tool-help">拖角等比 · 拖边拉伸</span></div>
+              <div class="editor-tools" role="group" aria-label="对象编辑工具"><button id="toolSelect" class="editor-tool-button" type="button" aria-pressed="true">选择 / 移动</button><button id="toolPlace" class="editor-tool-button" type="button" aria-pressed="false">点放置</button><button id="toolPan" class="editor-tool-button" type="button" aria-pressed="false" title="拖动画面查看；也可按住空格拖动">拖动查看</button><button id="transformMode" class="editor-tool-button" type="button" title="再次点击选中对象切换旋转">缩放模式</button><label class="editor-outline-toggle"><input id="outlineView" type="checkbox">轮廓查看</label><button id="deleteSelectedArtwork" class="editor-tool-button" type="button" disabled title="只删除选中的文字或图案（Delete / Backspace）">删除选中</button><button id="bowlSurfacePreview" class="editor-tool-button" type="button" disabled aria-pressed="false">碗内贴合</button><span class="editor-tool-help">滚轮放大 · 空格拖动查看</span></div>
 
               <div class="stage-viewport">
                 <div class="stage-board stage-shell">
@@ -118,7 +119,7 @@
                 <p id="productPhotoSource" class="product-photo-source"></p>
               </section>
               <p class="stage-help" title="点选文字或图案可拖动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。">点选文字或图案可拖动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。</p>
-              <div class="canvas-toolbar"><p id="stageCaption">拖动 LOGO 调整位置，使用参数设置实际尺寸。</p><div class="zoom-controls" aria-label="画布缩放"><button id="zoomOut" class="icon-button" type="button" aria-label="缩小预览">−</button><button id="resetPlacement" class="icon-button reset-button" type="button" aria-label="重置 LOGO 位置"><svg class="icon"><use href="#i-reset"/></svg></button><button id="zoomIn" class="icon-button" type="button" aria-label="放大预览">+</button></div></div>
+              <div class="canvas-toolbar"><p id="stageCaption">拖动 LOGO 调整位置，使用参数设置实际尺寸。</p><div class="preview-view-tools" role="group" aria-label="放大产品与图案"><button id="zoomProduct" class="preview-view-button" type="button" disabled>放大产品</button><button id="zoomLogo" class="preview-view-button" type="button" disabled>放大 LOGO</button><button id="expandPreview" class="preview-view-button" type="button" aria-expanded="false" aria-controls="previewPanel">大图查看</button><div class="zoom-controls" aria-label="画布缩放"><button id="zoomOut" class="icon-button" type="button" aria-label="缩小预览">−</button><output id="previewZoom" aria-label="预览缩放比例">100%</output><button id="zoomIn" class="icon-button" type="button" aria-label="放大预览">+</button><button id="resetPlacement" class="preview-view-button" type="button" title="恢复产品全图；不改变LOGO尺寸与位置">适合窗口</button></div></div></div>
             </div>
             <div class="workflow-note"><svg class="icon"><use href="#i-check"/></svg><p>效果图用于核对外观。生产轮廓保留 LOGO 原稿，并按实际毫米尺寸输出。</p></div>
           </section>
@@ -142,6 +143,7 @@
                 <label class="field" for="logoColor"><span class="field-label">效果颜色</span><input id="logoColor" type="color" value="#77787c"></label>
               </div>
               <label class="field range-field opacity-field" for="logoOpacity"><span class="field-label">效果深浅</span><input id="logoOpacity" type="range" min="10" max="100" value="85"></label>
+              <details id="surfaceSettings" class="surface-settings"><summary>碗内贴合预览</summary><label class="checkbox-label" for="surfaceEnabled"><input id="surfaceEnabled" type="checkbox"><span>模拟贴合碗内凹面</span></label><label class="field range-field" for="surfaceCurve"><span class="field-label">弯曲方向与弧度 <output id="surfaceCurveValue">30%</output></span><input id="surfaceCurve" type="range" min="-55" max="55" value="30"></label><label class="field range-field" for="surfaceCompression"><span class="field-label">内壁透视压缩 <output id="surfaceCompressionValue">72%</output></span><input id="surfaceCompression" type="range" min="45" max="100" value="72"></label><label class="field range-field" for="surfacePerspective"><span class="field-label">上窄下宽 <output id="surfacePerspectiveValue">16%</output></span><input id="surfacePerspective" type="range" min="-25" max="25" value="16"></label><p>按照片调整贴合效果；需要修改弧形排版时先关闭贴合。PNG包含贴合预览，PLT / SVG保留平面生产轮廓，曲面加工需按实物与设备标定。</p></details>
             </section>
 
             <section class="panel order-panel" aria-labelledby="order-heading">
@@ -187,6 +189,6 @@
     <div class="dialog-actions"><button id="confirmCancel" class="btn btn-secondary" type="button">取消</button><button id="confirmSubmit" class="btn btn-primary" type="button">保存确认记录</button></div>
   </dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=d1d410f55ee1"></script>
+  <script type="module" src="./app.js?v=fdb6399e82f1"></script>
 </body>
 </html>
