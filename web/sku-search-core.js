@@ -47,6 +47,8 @@ function comparison(query, reference) {
   compare('height', '高度', .07, .20, .12);
   if (query.models.some(model => reference.models.includes(model))) {
     adjustment -= .22; reasons.push('型号一致');
+  } else if(query.models.some(model=>(reference.fileModels||[]).includes(model))){
+    adjustment -= .18; reasons.push('文件编号一致');
   }
   if (query.models.length === 1) required++;
   return {adjustment, reasons, conflicts, coverage:{required,matched:reasons.length}};
@@ -106,7 +108,17 @@ export function decodeSkuIndex(value, references) {
     const bytes = atob(entry.rgb);
     if (bytes.length !== 768) continue;
     const text = [entry.text, ref.sku, ref.productName, ref.variant, ref.sourceFile.split('/').at(-1)].filter(Boolean).join('\n');
-    out.set(key, {...entry, rgb:Array.from(bytes, byte => byte.charCodeAt(0)), evidence:skuEvidence(text)});
+    const evidence=skuEvidence(text),name=normal(ref.productName||ref.sourceFile.split('/').at(-1));
+    // A descriptive filename such as 3008极光 is a useful reference clue.
+    // Pure camera numbers and IMG/DSC names never become invented SKUs.
+    const prefix=/^(\d{3,6}(?:[.-]\d+)*)(?=[-_]?[\u3400-\u9fff])/.exec(name);
+    evidence.fileModels=prefix?[prefix[1]]:[];
+    let subject=null;
+    if(entry.subject&&typeof entry.subject.rgb==='string'&&entry.subject.rgb.length===1024&&/^[A-Za-z0-9+/]+$/.test(entry.subject.rgb)&&
+        Number.isFinite(entry.subject.width)&&entry.subject.width>0&&Number.isFinite(entry.subject.height)&&entry.subject.height>0){
+      const raw=atob(entry.subject.rgb);if(raw.length===768)subject={width:entry.subject.width,height:entry.subject.height,rgb:Array.from(raw,c=>c.charCodeAt(0))};
+    }
+    out.set(key, {...entry, subject, rgb:Array.from(bytes, byte => byte.charCodeAt(0)), evidence});
   }
   return out;
 }
@@ -115,28 +127,41 @@ export function decodeSkuIndex(value, references) {
  * OCR evidence. The index is joined by product AND view, never by basename.
  * Every candidate remains reviewable, with conflicting specifications labeled.
  */
-export function rankSkuMatches(references, matches, {index, queries = [], queryText = '', limit = 5} = {}) {
+export function rankSkuMatches(references, matches, {index, queries = [], subjects = [], posterMatches, subjectMatches, queryText = '', limit = 5} = {}) {
   if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('候选数量必须是非负整数');
   if (!(index instanceof Map) || !index.size || !queries.length) return rankProductMatches(references, matches, {limit});
   const native = new Map();
   for (const match of matches || []) if (match && typeof match.distance === 'number' && Number.isFinite(match.distance) && match.distance >= 0 &&
       (!native.has(match.id) || native.get(match.id) > match.distance)) native.set(match.id, match.distance);
   if (!native.size) return [];
-  const distances = [...native.values()].sort((a,b)=>a-b), minimum = distances[0];
-  const scale = Math.max(.001, distances[Math.ceil((distances.length - 1) * .9)] - minimum);
+  const normalized=rows=>{
+    const values=new Map();for(const row of rows||[])if(row&&native.has(row.id)&&Number.isFinite(row.distance)&&row.distance>=0&&(!values.has(row.id)||values.get(row.id)>row.distance))values.set(row.id,row.distance);
+    const distances=[...values.values()].sort((a,b)=>a-b),minimum=distances[0]??0;
+    const scale=Math.max(.001,(distances[Math.ceil((distances.length-1)*.9)]??minimum)-minimum);
+    return id=>values.has(id)?Math.min(2,(values.get(id)-minimum)/scale):2;
+  };
+  // A crop and a complete poster have different distance distributions. Keep
+  // their rankings independent instead of treating the lowest raw number
+  // from unrelated image regions as stronger evidence.
+  const posterShape=normalized(posterMatches||matches),subjectShape=normalized(subjectMatches||matches);
   const queryEvidence = skuEvidence(queryText), best = new Map();
   for (const [order, ref] of references.entries()) {
     if (!native.has(ref.id)) continue;
     const entry = index.get(referenceKey(ref)), distance = native.get(ref.id);
     const poster = entry ? Math.min(...queries.map(query => skuVisualDistance(query,entry) ?? 1)) : null;
+    const subject = entry&&subjects.length?Math.min(...subjects.map(query=>skuVisualDistance(query,entry.subject||entry)??1)):null;
     const evidence = entry?.evidence || skuEvidence([ref.sku,ref.productName,ref.variant].filter(Boolean).join('\n'));
     const {adjustment,reasons,conflicts,coverage} = comparison(queryEvidence,evidence);
     const visual = poster ?? .30;
     // Layout is useful for a reused SKU poster, but different photographs of
     // white dishes often share almost identical coarse backgrounds. Limit its
     // effect outside close poster matches so it cannot replace object evidence.
-    const score = .55 * Math.min(2,(distance-minimum)/scale) + Math.min(.12,visual*.6) + adjustment;
-    const record = {...ref,distance,skuScore:score,matchReasons:reasons,specConflicts:conflicts,specCoverage:coverage,order};
+    const posterScore=.55*posterShape(ref.id)+Math.min(.12,visual*.6)+adjustment;
+    let score=subject===null?posterScore:.35*subjectShape(ref.id)+.65*Math.min(1,subject*3)+adjustment;
+    // Retain corroborated, close poster matches after JPEG/reframing. This is
+    // a routing rule, not a claim that feature distances are probabilities.
+    if(poster!==null&&poster<.065&&posterShape(ref.id)<.30)score=Math.min(score,posterScore);
+    const record = {...ref,distance,skuScore:score,matchReasons:reasons,specConflicts:conflicts,specCoverage:coverage,subjectCompared:subject!==null,order};
     const previous = best.get(ref.productId);
     if (!previous || conflictPriority(record)<conflictPriority(previous) ||
         (conflictPriority(record)===conflictPriority(previous)&&score<previous.skuScore)) best.set(ref.productId,record);

@@ -71,14 +71,33 @@ def build():
                 raise RuntimeError('Catalogue OCR failed: ' + str(errors[:3]))
         request.unlink()
     signatures = {}
-    for key, path in images.items():
-        with Image.open(path) as original:
-            rgba = ImageOps.exif_transpose(original).convert('RGBA')
-            background = Image.new('RGBA', rgba.size, 'white')
-            background.alpha_composite(rgba)
-            rgb = background.convert('RGB').resize((16, 16), Image.Resampling.BILINEAR)
-            signatures[key] = dict(width=rgba.width, height=rgba.height,
-                                   rgb=base64.b64encode(rgb.tobytes()).decode(), text=texts[key])
+    subject_process = subprocess.Popen(['node', str(ROOT / 'scripts' / 'prepare-subject-index.mjs')],
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        for count, (key, path) in enumerate(images.items(), 1):
+            with Image.open(path) as original:
+                rgba = ImageOps.exif_transpose(original).convert('RGBA')
+                background = Image.new('RGBA', rgba.size, 'white')
+                background.alpha_composite(rgba)
+                photo = background.convert('RGB')
+                rgb = photo.resize((16, 16), Image.Resampling.BILINEAR)
+                preview = photo.resize((128, 128), Image.Resampling.BILINEAR)
+                subject_process.stdin.write(json.dumps(dict(key=key, width=rgba.width, height=rgba.height,
+                    rgb=base64.b64encode(preview.tobytes()).decode())) + '\n')
+                subject_process.stdin.flush()
+                subject = json.loads(subject_process.stdout.readline())
+                if subject['key'] != key:
+                    raise RuntimeError('Subject index identity mismatch')
+                signatures[key] = dict(width=rgba.width, height=rgba.height,
+                    rgb=base64.b64encode(rgb.tobytes()).decode(), text=texts[key], subject=subject['subject'])
+            if count % 300 == 0:
+                print(f'Subjects {count}/{len(images)}', file=sys.stderr, flush=True)
+        subject_process.stdin.close()
+        if subject_process.wait():
+            raise RuntimeError('Subject index builder failed')
+    finally:
+        if subject_process.poll() is None:
+            subject_process.terminate()
     for entry in entries:
         entry.update(signatures[entry.pop('key')])
     result = dict(schema='logo-studio-sku-search/1', entries=entries)
