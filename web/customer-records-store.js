@@ -2,6 +2,7 @@ import {buildCustomerRecord} from './customer-records-core.js?v=7277bf77f773';
 
 const prefix = 'customer-confirmation:';
 const kind = 'customer-confirmation';
+const deletedKind = 'customer-confirmation-deleted';
 const pltPrefix = 'customer-plt:';
 const pltKind = 'customer-plt';
 const clone = value => structuredClone(value);
@@ -99,6 +100,25 @@ export function createCustomerRecordStore(databasePromise) {
     return clone(validatePlt(file));
   }
 
+  async function remove(recordId) {
+    if (typeof recordId !== 'string' || !recordId.trim()) throw new Error('客户确认记录无效。');
+    const database = await databasePromise;
+    const transaction = database.transaction('settings', 'readwrite');
+    const result = transactionResult(transaction, () => undefined);
+    try {
+      const settings = transaction.objectStore('settings');
+      // Keep only a non-customer marker so the unchanged draft cannot be
+      // imported as a historical confirmation again on the next refresh.
+      settings.put({id: prefix + recordId, kind: deletedKind, recordId, deletedAt: new Date().toISOString()});
+      settings.delete(pltPrefix + recordId);
+    } catch (error) {
+      transaction.abort();
+      await result.catch(() => {});
+      throw error;
+    }
+    return result;
+  }
+
   async function backfill(projects) {
     const candidates = new Map();
     for (const project of Array.isArray(projects) ? projects : []) {
@@ -134,5 +154,5 @@ export function createCustomerRecordStore(databasePromise) {
     return result;
   }
 
-  return {list, commit, getPlt, backfill};
+  return {list, commit, getPlt, remove, backfill};
 }

@@ -13,8 +13,8 @@ import {createSurfaceEditor} from './surface-editor.js?v=95cb8f92bb48';
 import {createOrderTools} from './order-tools.js?v=bc2caf3aa532';
 import {createProductFinder} from './product-finder.js?v=b1781357789d';
 import {buildCustomerRecord,exportCustomerWorkbook} from './customer-records-core.js?v=7277bf77f773';
-import {createCustomerRecordStore} from './customer-records-store.js?v=902972955ec4';
-import {createCustomerRecordsView} from './customer-records.js?v=d616056dfa9d';
+import {createCustomerRecordStore} from './customer-records-store.js?v=940640c5a294';
+import {createCustomerRecordsView} from './customer-records.js?v=7a54315ea8a1';
 import {orderFieldsFromRecognition,buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=1d732d9fbd20';
 
 import {curveTrace,validateArc,validateArcGlyphs,maxArcAngle} from './arc-core.js?v=61419bb55483';
@@ -855,6 +855,8 @@ async function init(){
     const file=await customerRecordStore.getPlt(record.id);
     if(!file)throw new Error('此确认记录没有保存 PLT 文件');
     download(file.text,file.filename,'application/vnd.hp-hpgl');
+  },onDeleteRecord:async record=>{
+    await customerRecordStore.remove(record.id);toast('已删除客户记录和归档 PLT');
   },onError:errorToast});
   bindControls();mountTemplateEditor();
   products=await fetch('./products.json?v=20261130-products',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('产品模板加载失败');return r.json();});

@@ -45,7 +45,7 @@ class MemoryTransaction {
       this.requests.push({store: name, operation, value: copied});
       return result;
     };
-    return {get: key => request('get', key), getAll: range => request('getAll', range), put: value => request('put', value), add: value => request('add', value)};
+    return {get: key => request('get', key), getAll: range => request('getAll', range), put: value => request('put', value), add: value => request('add', value), delete: key => request('delete', key)};
   }
   start() {
     if (this.finished || this.started) return;
@@ -66,6 +66,7 @@ class MemoryTransaction {
     if (failure) { request.error = failure; request.onerror?.({target: request}); this.abort(failure); return; }
     if (name === 'get') request.result = clone(entries.get(value));
     else if (name === 'getAll') request.result = [...entries].filter(([key]) => !value || key >= value.lower && key <= value.upper).map(([, entry]) => clone(entry));
+    else if (name === 'delete') { entries.delete(value); request.result = undefined; }
     else {
       if (name === 'add' && entries.has(value.id)) { this.abort(new Error('ConstraintError')); return; }
       entries.set(value.id, clone(value)); request.result = value.id;
@@ -247,4 +248,80 @@ test('reading an archived PLT rejects damaged metadata, unsafe paths and non-HPG
     await assert.rejects(store.getPlt(record.id), /不一致|PLT 文件无效/);
   }
   await assert.rejects(store.getPlt(''), /记录无效/);
+});
+
+test('removing one confirmation erases its metadata and PLT together while retaining drafts, last project and other revisions', async () => {
+  const database = new MemoryDatabase(), store = createCustomerRecordStore(Promise.resolve(database)), first = project(), later = project(5, {confirmed: {revision: 5, at: '2026-12-02T03:00:00.000Z'}});
+  await store.commit(first, row(first), {plt: plt()});
+  const laterFile = plt({filename: '新版本.plt'});
+  await store.commit(later, row(later), {plt: laterFile});
+  const draftBefore = database.get('projects', first.id), lastBefore = database.get('settings', 'lastProject');
+  await store.remove(row(first).id);
+  const tombstone = database.get('settings', prefix + row(first).id);
+  assert.deepEqual(Object.keys(tombstone).sort(), ['deletedAt', 'id', 'kind', 'recordId']);
+  assert.equal(tombstone.kind, 'customer-confirmation-deleted'); assert.equal(tombstone.recordId, row(first).id);
+  assert.equal(Number.isFinite(Date.parse(tombstone.deletedAt)), true);
+  assert.equal(database.get('settings', 'customer-plt:' + row(first).id), undefined);
+  assert.equal(await store.getPlt(row(first).id), null);
+  assert.deepEqual((await store.list()).map(record => record.id), [row(later).id]);
+  assert.deepEqual(await store.getPlt(row(later).id), laterFile);
+  assert.deepEqual(database.get('projects', first.id), draftBefore);
+  assert.deepEqual(database.get('settings', 'lastProject'), lastBefore);
+  const deletion = database.transactions.find(transaction => transaction.requests.some(request => request.operation === 'delete'));
+  assert.deepEqual(deletion.names, ['settings']);
+});
+
+test('deleted records stay deleted after legacy backfill and refresh, while an explicit new commit may restore the same ID', async () => {
+  const database = new MemoryDatabase(), store = createCustomerRecordStore(Promise.resolve(database)), snapshot = project(), record = row(snapshot);
+  await store.commit(snapshot, record, {plt: plt()}); await store.remove(record.id);
+  assert.equal(await store.backfill([snapshot]), 0); assert.deepEqual(await store.list(), []);
+  const refreshed = createCustomerRecordStore(Promise.resolve(database));
+  assert.equal(await refreshed.backfill([snapshot]), 0); assert.deepEqual(await refreshed.list(), []);
+  const newFile = plt({filename: '重新确认.plt'});
+  await refreshed.commit(snapshot, record, {plt: newFile});
+  assert.deepEqual(await refreshed.list(), [archivedRow(record, newFile)]);
+  assert.deepEqual(await refreshed.getPlt(record.id), newFile);
+});
+
+test('a tombstone or PLT deletion failure rolls back both removal operations without touching the project', async () => {
+  for (const phase of ['marker', 'file']) {
+    const database = new MemoryDatabase(), store = createCustomerRecordStore(Promise.resolve(database)), snapshot = project(), record = row(snapshot);
+    await store.commit(snapshot, record, {plt: plt()});
+    const before = clone([...database.stores].map(([name, values]) => [name, [...values]]));
+    database.fail = ({operation, value}) => (phase === 'marker' && operation === 'put' && value?.kind === 'customer-confirmation-deleted' || phase === 'file' && operation === 'delete') ? new Error('remove failed') : null;
+    await assert.rejects(store.remove(record.id), /remove failed/);
+    assert.deepEqual([...database.stores].map(([name, values]) => [name, [...values]]), before);
+    database.fail = null; await store.remove(record.id); assert.deepEqual(await store.list(), []);
+  }
+});
+
+test('removing a record with no PLT or a missing record is idempotent and leaves no customer data in its marker', async () => {
+  const database = new MemoryDatabase(), store = createCustomerRecordStore(Promise.resolve(database)), snapshot = project(), record = row(snapshot);
+  await store.backfill([snapshot]);
+  for (const id of [record.id, record.id, 'missing:1', 'missing:1']) await store.remove(id);
+  assert.deepEqual(await store.list(), []); assert.equal(await store.getPlt(record.id), null);
+  assert.equal(database.stores.get('projects').size, 0);
+  assert.equal(database.stores.get('settings').size, 2);
+  for (const marker of database.stores.get('settings').values()) {
+    assert.equal(marker.kind, 'customer-confirmation-deleted');
+    assert.equal(JSON.stringify(marker).includes('测试客户'), false);
+    assert.equal(Object.hasOwn(marker, 'value'), false);
+  }
+});
+
+test('empty or non-string record IDs never create a removal transaction', async () => {
+  const database = new MemoryDatabase(), store = createCustomerRecordStore(Promise.resolve(database));
+  for (const id of ['', '  ', '\n', null, undefined, 4, {}, []]) await assert.rejects(store.remove(id), /记录无效/);
+  assert.equal(database.transactions.length, 0);
+});
+
+test('an overlapping backfill never revives a deleted confirmation regardless of transaction order', async () => {
+  for (const backfillFirst of [true, false]) {
+    const database = new MemoryDatabase(), store = createCustomerRecordStore(Promise.resolve(database)), snapshot = project(), record = row(snapshot);
+    const operations = backfillFirst ? [store.backfill([snapshot]), store.remove(record.id)] : [store.remove(record.id), store.backfill([snapshot])];
+    await Promise.all(operations);
+    assert.deepEqual(await store.list(), []);
+    assert.equal(await store.getPlt(record.id), null);
+    assert.equal(database.get('settings', prefix + record.id).kind, 'customer-confirmation-deleted');
+  }
 });

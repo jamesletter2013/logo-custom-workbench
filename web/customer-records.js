@@ -25,7 +25,7 @@ function readableDate(value) {
   });
 }
 
-export function createCustomerRecordsView({root, loadRecords, onExport, onDownloadPlt, onError = () => {}}) {
+export function createCustomerRecordsView({root, loadRecords, onExport, onDownloadPlt, onDeleteRecord, confirmDelete = () => globalThis.confirm('删除这条客户记录和归档的 PLT 文件？'), onError = () => {}}) {
   if (!root || typeof root.replaceChildren !== 'function' || typeof loadRecords !== 'function') throw new TypeError('客户数据视图缺少容器或读取方法');
   const document = root.ownerDocument || globalThis.document;
   const make = (tag, className, text) => {
@@ -35,7 +35,7 @@ export function createCustomerRecordsView({root, loadRecords, onExport, onDownlo
     return node;
   };
   let records = [], query = '', limit = PAGE_SIZE, generation = 0, loading = false, exporting = false, failure = null;
-  const pendingDownloads = new Set(), downloadButtons = new Map();
+  const pendingDownloads = new Set(), pendingDeletes = new Set(), downloadButtons = new Map(), deleteButtons = new Map();
 
   const page = make('div', 'customer-records-page');
   const heading = make('div', 'customer-records-heading');
@@ -67,7 +67,7 @@ export function createCustomerRecordsView({root, loadRecords, onExport, onDownlo
   const tableHead = make('thead'), headerRow = make('tr');
   const indexHead = make('th', 'customer-records-index', '序号'); indexHead.scope = 'col'; headerRow.append(indexHead);
   for (const [, label, kind] of COLUMNS) { const th = make('th', 'customer-records-' + kind, label); th.scope = 'col'; headerRow.append(th); }
-  const pltHead = make('th', 'customer-records-actions', 'PLT文件'); pltHead.scope = 'col'; headerRow.append(pltHead);
+  const pltHead = make('th', 'customer-records-actions', '操作'); pltHead.scope = 'col'; headerRow.append(pltHead);
   tableHead.append(headerRow);
   const tableBody = make('tbody'); tableBody.id = 'customerRecordsRows';
   table.append(caption, tableHead, tableBody); tableWrap.append(table);
@@ -81,16 +81,22 @@ export function createCustomerRecordsView({root, loadRecords, onExport, onDownlo
     return text ? records.filter(record => SEARCH_FIELDS.some(key => plain(record[key]).toLocaleLowerCase('zh-CN').includes(text))) : records;
   }
   function syncExport(filtered = filteredRecords()) {
-    exportButton.disabled = loading || !!failure || exporting || !filtered.length || typeof onExport !== 'function';
+    exportButton.disabled = loading || !!failure || exporting || pendingDeletes.size > 0 || !filtered.length || typeof onExport !== 'function';
     exportButton.textContent = exporting ? '正在导出…' : '导出 Excel';
   }
-  function syncDownload(id) {
-    const button = downloadButtons.get(id);
-    if (!button) return;
-    const pending = pendingDownloads.has(id);
-    button.disabled = pending || typeof onDownloadPlt !== 'function';
-    button.textContent = pending ? '正在下载…' : '下载 PLT';
-    button.setAttribute('aria-busy', String(pending));
+  function syncRowActions(id) {
+    const downloading = pendingDownloads.has(id), deleting = pendingDeletes.has(id);
+    const download = downloadButtons.get(id), remove = deleteButtons.get(id);
+    if (download) {
+      download.disabled = downloading || deleting || typeof onDownloadPlt !== 'function';
+      download.textContent = downloading ? '正在下载…' : '下载 PLT';
+      download.setAttribute('aria-busy', String(downloading));
+    }
+    if (remove) {
+      remove.disabled = downloading || deleting || typeof onDeleteRecord !== 'function';
+      remove.textContent = deleting ? '删除中' : '删除';
+      remove.setAttribute('aria-busy', String(deleting));
+    }
   }
   function render() {
     const filtered = filteredRecords();
@@ -107,7 +113,7 @@ export function createCustomerRecordsView({root, loadRecords, onExport, onDownlo
     footer.hidden = loading || !!failure || !filtered.length;
     shown.textContent = `已显示 ${Math.min(limit, filtered.length)} / ${filtered.length} 条`;
     more.hidden = limit >= filtered.length;
-    tableBody.replaceChildren(); downloadButtons.clear();
+    tableBody.replaceChildren(); downloadButtons.clear(); deleteButtons.clear();
     if (!loading && !failure) {
       for (const [index, record] of filtered.slice(0, limit).entries()) {
         const row = make('tr'); row.dataset.recordId = plain(record.id);
@@ -117,19 +123,34 @@ export function createCustomerRecordsView({root, loadRecords, onExport, onDownlo
           const text = key === 'confirmedAt' ? readableDate(raw) : key === 'revision' ? raw ? 'V' + raw : '—' : raw || '—';
           const cell = make('td', 'customer-records-' + kind, text); cell.title = raw; row.append(cell);
         }
-        const files = make('td', 'customer-records-actions');
+        const id = plain(record.id), files = make('td', 'customer-records-actions'), actions = make('div', 'customer-records-actions-inner');
+        files.append(actions);
         if (record.hasPlt === true) {
-          const id = plain(record.id), button = make('button', 'customer-records-plt-button', '下载 PLT'); button.type = 'button'; button.title = plain(record.pltFilename); button.dataset.recordId = id;
-          downloadButtons.set(id, button); syncDownload(id);
+          const button = make('button', 'customer-records-plt-button', '下载 PLT'); button.type = 'button'; button.title = plain(record.pltFilename); button.dataset.recordId = id;
+          downloadButtons.set(id, button);
           button.onclick = async () => {
-            if (pendingDownloads.has(id) || typeof onDownloadPlt !== 'function') return;
-            pendingDownloads.add(id); syncDownload(id);
+            if (pendingDownloads.has(id) || pendingDeletes.has(id) || typeof onDownloadPlt !== 'function') return;
+            pendingDownloads.add(id); syncRowActions(id);
             try { await onDownloadPlt(record); }
             catch (error) { onError(error); }
-            finally { pendingDownloads.delete(id); syncDownload(id); }
+            finally { pendingDownloads.delete(id); syncRowActions(id); }
           };
-          files.append(button);
-        } else files.append(make('span', 'customer-records-no-plt', '未存 PLT'));
+          actions.append(button);
+        } else actions.append(make('span', 'customer-records-no-plt', '未存 PLT'));
+        const remove = make('button', 'customer-records-delete-button', '删除'); remove.type = 'button'; remove.dataset.recordId = id;
+        remove.setAttribute('aria-label', '删除客户记录 ' + (plain(record.orderNo) || plain(record.customerName) || id) + ' V' + plain(record.revision));
+        deleteButtons.set(id, remove);
+        remove.onclick = async () => {
+          if (pendingDownloads.has(id) || pendingDeletes.has(id) || typeof onDeleteRecord !== 'function') return;
+          pendingDeletes.add(id); syncRowActions(id); syncExport();
+          try {
+            if (!await confirmDelete(record)) return;
+            await onDeleteRecord(record);
+            await refresh();
+          } catch (error) { onError(error); }
+          finally { pendingDeletes.delete(id); syncRowActions(id); syncExport(); }
+        };
+        actions.append(remove); syncRowActions(id);
         row.append(files); tableBody.append(row);
       }
     }
@@ -156,7 +177,7 @@ export function createCustomerRecordsView({root, loadRecords, onExport, onDownlo
   retry.onclick = refresh;
   exportButton.onclick = async () => {
     const filtered = filteredRecords();
-    if (loading || failure || exporting || !filtered.length || typeof onExport !== 'function') return;
+    if (loading || failure || exporting || pendingDeletes.size > 0 || !filtered.length || typeof onExport !== 'function') return;
     exporting = true; syncExport(filtered);
     try { await onExport(filtered.slice()); }
     catch (error) { onError(error); }
