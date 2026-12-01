@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "184bd9aa84e9e9b13cbc122f2fb712434805ab348e0a7e8bd4eb87295dbcae62",
+  "sourceSha256": "2241b6b94ea2b549d9201cb3057cc10b1bf410dcf8b6d9be8dad7a9c256b5dc5",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "fdb6399e82f14bbdcc9a1bcc27b54c9c976c9cd7deae182046a0605c7ad85fdb",
-      "bytes": 77430,
+      "sha256": "c41731d589cbfdc06e3ea46d312f0da2ee23d3d76705160b3b3953c155cfa0a7",
+      "bytes": 79089,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 23092
+      "compressedBytes": 23767
     },
     {
       "logicalPath": "arc-core.js",
@@ -1486,6 +1486,14 @@
       "compressedBytes": 7738
     },
     {
+      "logicalPath": "downloads/order-helper-macos.zip",
+      "source": "downloads/order-helper-macos.zip",
+      "sha256": "0b9b9e704e208f4de34e35de900ee93e2c71d25280443c82169c6d0ce8491d70",
+      "bytes": 134207,
+      "contentType": "application/octet-stream",
+      "compressedBytes": 130744
+    },
+    {
       "logicalPath": "font-catalog.js",
       "source": "font-catalog.js",
       "sha256": "3c7191806d2021b90ae5a78947842e115e1dc90c3027937bad7c612325df4db0",
@@ -1496,10 +1504,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "8cfa0e8080cee12b912107428f109d0b21e5166d00425413d0aa84f184a1d242",
-      "bytes": 22427,
+      "sha256": "70a66613e3b3c08cc1cab72d7e9683f1c1f8d894aef640f26a0f792ece82181d",
+      "bytes": 22477,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 6605
+      "compressedBytes": 6666
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1516,6 +1524,38 @@
       "bytes": 19515,
       "contentType": "text/javascript; charset=utf-8",
       "compressedBytes": 6600
+    },
+    {
+      "logicalPath": "order-core.js",
+      "source": "order-core.js",
+      "sha256": "2c1d3815d37752d994a44c2a96ca3208948bec2d19eb4964c81a94e95cf60507",
+      "bytes": 9596,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 3764
+    },
+    {
+      "logicalPath": "order-handoff.css",
+      "source": "order-handoff.css",
+      "sha256": "d7abdfc8d4d45d25c6672b92288dcf6f6440dfb73735e64b591cad80f534f438",
+      "bytes": 2635,
+      "contentType": "text/css; charset=utf-8",
+      "compressedBytes": 903
+    },
+    {
+      "logicalPath": "order-helper-client.js",
+      "source": "order-helper-client.js",
+      "sha256": "e32402a86dbdf9dd594187967e9c3cbc73ce014f05c333e2a9dedc54274e47b1",
+      "bytes": 1785,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 917
+    },
+    {
+      "logicalPath": "order-tools.js",
+      "source": "order-tools.js",
+      "sha256": "f09126542b1f9b4a7204212f61101431e245f46a165afa18fac660b0abfbc178",
+      "bytes": 6786,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 2588
     },
     {
       "logicalPath": "pick-handles.js",
