@@ -6,7 +6,7 @@ const orderSignature = p => JSON.stringify([p.id, p.orderNo, p.customerName, p.n
 const versionSignature = p => JSON.stringify([p.id, p.revision, p.confirmed?.at]);
 const supportedImage = file => file && ['image/png', 'image/jpeg', 'image/webp'].includes(file.type);
 
-export function createOrderTools({getState, readImage, applyOrder, makePacket, onStateChange, onError}) {
+export function createOrderTools({getState, readImage, applyOrder, makePacket, onStateChange, onError, onNotice = () => {}}) {
   let recognizing = false, copying = false, copyingText = false;
   let seenProject = getState().project.id, seenVersion = versionSignature(getState().project);
   const panel = $('customerName').closest('.order-panel');
@@ -14,9 +14,10 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
   function status(message, error = false) {
     $('orderCaptureStatus').textContent = message;
     $('orderCaptureStatus').classList.toggle('error', error);
+    if (error) onError(new Error(message));
   }
-  function connected() { $('orderHelperLinks').hidden = true; }
-  function failed(error) { $('orderHelperLinks').hidden = false; status(error.message || String(error), true); }
+  function connected() { const links = $('orderHelperLinks'); if (links) links.hidden = true; }
+  function failed(error) { const links = $('orderHelperLinks'); if (links) links.hidden = false; status(error.message || String(error), true); }
   function sync() {
     const {project, issue, busy} = getState();
     if (seenProject !== project.id) { seenProject = project.id; status('点上方后粘贴订单截图，或粘贴平台复制的订单信息。'); }
@@ -47,6 +48,7 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
       applyOrder(fields);
       const found = [fields.orderNo && '订单号', fields.customerName && '客户', fields.note && '备注', fields.details && '收货 / 商品信息'].filter(Boolean);
       status(`已填入${found.join('、')}，请核对。${fields.noteTruncated ? '截图备注有省略，请展开后截图或粘贴完整备注。' : ''}${/\*/.test(fields.receiver + fields.phone + fields.address) ? '打码内容按原样保留。' : ''}`);
+      onNotice($('orderCaptureStatus').textContent);
     } catch (error) { failed(error); }
     finally { recognizing = false; $('orderScreenshotInput').value = ''; onStateChange(); }
   }
@@ -59,7 +61,7 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
       const text = event.clipboardData?.getData('text/plain');
       if (!text?.trim()) return;
       event.preventDefault(); event.stopPropagation();
-      try { applyOrder(parseOrderText(text)); status('已填写复制的订单信息，请核对。'); }
+      try { applyOrder(parseOrderText(text)); status('已填写复制的订单信息，请核对。'); onNotice('已填写复制的订单信息，请核对。'); }
       catch (error) { status(error.message, true); }
     }
   }, true);
@@ -70,7 +72,7 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
   $('chooseOrderScreenshot').onclick = () => $('orderScreenshotInput').click();
   $('orderScreenshotInput').onchange = event => { const file = event.target.files[0]; if (file) recognizeFile(file); };
   $('connectOrderHelper').onclick = async () => {
-    try { await connectOrderHelper(); connected(); status('本机助手已连接，可粘贴订单截图'); }
+    try { await connectOrderHelper(); connected(); status('本机助手已连接，可粘贴订单截图'); onNotice('本机助手已连接'); }
     catch (error) { failed(error); }
   };
   $('copyOrderText').onclick = async () => {
@@ -83,6 +85,7 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
       if (!globalThis.navigator?.clipboard?.writeText) throw new Error('浏览器暂时无法复制文字，请允许剪贴板访问后重试');
       await navigator.clipboard.writeText(text);
       $('handoffState').textContent = signature === orderSignature(getState().project) ? '订单文字已复制，可直接粘贴。' : '订单信息已变化，请重新复制当前订单文字。';
+      onNotice($('handoffState').textContent);
     } catch (error) { $('handoffState').textContent = error.message || String(error); onError(error); }
     finally { seenVersion = versionSignature(getState().project); copyingText = false; onStateChange(); }
   };
@@ -101,6 +104,7 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
       const result = await copyOrderFiles(packet);
       if (result.fileCount !== 2 || result.textCopied !== !!packet.orderText.trim()) throw new Error('订单文字或附件复制不完整，请重新复制');
       $('handoffState').textContent = `${packet.orderText ? '已复制订单文字、效果确认.png 和 ' : '已复制效果确认.png 和 '}${packet.pltFilename}。可粘贴到聊天；若平台只接收附件，点“复制订单文字”补上文字。`;
+      onNotice(`已复制${packet.orderText ? '订单文字、效果图和 PLT' : '效果图和 PLT'}`);
     } catch (error) { $('handoffState').textContent = error.message || String(error); failed(error); }
     finally { seenVersion = versionSignature(getState().project); copying = false; onStateChange(); }
   };

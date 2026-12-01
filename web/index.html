@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="./text-editor.css?v=b2cd11af4ec9">
   <link rel="stylesheet" href="./artwork-editor.css?v=6e5cd30ceb6d">
   <link rel="stylesheet" href="./arc-editor.css?v=2a70f5c752c9">
-  <link rel="stylesheet" href="./preview-controls.css?v=a9aa4f8f3059">
+  <link rel="stylesheet" href="./preview-controls.css?v=a797fdcd4d7f">
   <link rel="stylesheet" href="./order-handoff.css?v=d7abdfc8d4d4">
   <link rel="stylesheet" href="./workspace-layout.css?v=3a55c4417711">
   <link rel="stylesheet" href="./product-finder.css?v=15e546d056b9">
@@ -127,8 +127,8 @@
                 <div id="productViewStrip" class="product-view-strip"></div>
                 <p id="productPhotoSource" class="product-photo-source"></p>
               </section>
-              <p class="stage-help" title="拖产品或空白处查看；拖文字或图案移动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。">拖产品或空白处查看；拖文字或图案移动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。</p>
-              <div class="canvas-toolbar"><p id="stageCaption">拖动 LOGO 调整位置，使用参数设置实际尺寸。</p><div class="preview-view-tools" role="group" aria-label="放大产品与图案"><button id="zoomProduct" class="preview-view-button" type="button" disabled>放大产品</button><button id="zoomLogo" class="preview-view-button" type="button" disabled title="取消选中或移出视野后也可找回图案">定位 LOGO</button><button id="expandPreview" class="preview-view-button" type="button" aria-expanded="false" aria-controls="previewPanel">大图查看</button><div class="zoom-controls" aria-label="画布缩放"><button id="zoomOut" class="icon-button" type="button" aria-label="缩小预览">−</button><output id="previewZoom" aria-label="预览缩放比例">100%</output><button id="zoomIn" class="icon-button" type="button" aria-label="放大预览">+</button><button id="resetPlacement" class="preview-view-button" type="button" title="恢复产品全图；不改变LOGO尺寸与位置">适合窗口</button></div></div></div>
+
+              <div class="canvas-toolbar"><div class="preview-view-tools" role="group" aria-label="放大产品与图案"><button id="zoomProduct" class="preview-view-button" type="button" disabled>放大产品</button><button id="zoomLogo" class="preview-view-button" type="button" disabled title="取消选中或移出视野后也可找回图案">定位 LOGO</button><button id="expandPreview" class="preview-view-button" type="button" aria-expanded="false" aria-controls="previewPanel">大图查看</button><div class="zoom-controls" aria-label="画布缩放"><button id="zoomOut" class="icon-button" type="button" aria-label="缩小预览">−</button><output id="previewZoom" aria-label="预览缩放比例">100%</output><button id="zoomIn" class="icon-button" type="button" aria-label="放大预览">+</button><button id="resetPlacement" class="preview-view-button" type="button" title="恢复产品全图；不改变LOGO尺寸与位置">适合窗口</button></div></div></div>
             </div>
           </section>
 
@@ -158,8 +158,8 @@
               <div class="order-capture">
                 <button id="orderPasteZone" class="order-paste-zone" type="button"><strong>粘贴订单截图或复制文本</strong><span>千牛 / 抖店 / 拼多多 · 含备注</span></button>
                 <div class="order-capture-actions"><button id="chooseOrderScreenshot" class="text-button" type="button">选择截图</button><button id="connectOrderHelper" class="text-button" type="button">连接本机助手</button><button id="copyOrderText" class="text-button" type="button" disabled>复制订单文字</button><input id="orderScreenshotInput" type="file" accept="image/png,image/jpeg,image/webp" aria-label="选择订单截图" hidden></div>
-                <p id="orderCaptureStatus" class="order-capture-status" role="status" aria-live="polite">点上方后按 Ctrl+V / ⌘V，截图在本机识别。</p>
-                <div id="orderHelperLinks" class="order-helper-links"><a href="logo-studio-helper://open">打开助手</a><a href="./downloads/order-helper-macos.zip?v=1.3.0" download>下载 macOS 助手 1.3.0</a></div>
+                <p id="orderCaptureStatus" class="sr-only" role="status" aria-live="polite"></p>
+
               </div>
               <label class="field" for="customerName"><span class="field-label">客户名称</span><input id="customerName" maxlength="100" type="text" placeholder="填写客户或店名" autocomplete="off"></label>
               <label class="field" for="orderNo"><span class="field-label">订单编号</span><input id="orderNo" maxlength="100" type="text" placeholder="用于区分本次定制" autocomplete="off"></label>
@@ -173,9 +173,8 @@
               <button id="openConfirm" class="btn btn-primary full-width" type="button" disabled><svg class="icon"><use href="#i-check"/></svg>记录客户确认</button></div>
               <div class="production-downloads"><button id="downloadPlt" class="btn btn-dark" type="button" disabled>下载 PLT</button><button id="downloadSvg" class="btn btn-secondary" type="button" disabled>下载 SVG</button></div>
               <button id="copyHandoff" class="btn btn-primary full-width copy-handoff" type="button" disabled>一键复制订单文字＋效果图＋PLT</button>
-              <p id="handoffState" class="handoff-state" role="status" aria-live="polite">确认资料自动准备，客户确认后点“记录客户确认”即可。</p>
+              <p id="handoffState" class="sr-only" role="status" aria-live="polite"></p>
 
-              <p class="field-hint confirmation-hint">PNG 保留彩标原色；PLT / SVG 为单色轮廓。修改内容后，需要核对新的确认版本。</p>
             </section>
           </aside>
         </div>
@@ -200,6 +199,6 @@
   </div>
 
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=c58d0281c1ed"></script>
+  <script type="module" src="./app.js?v=59a6c3b26055"></script>
 </body>
 </html>
