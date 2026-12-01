@@ -14,7 +14,7 @@ const handlers = [
   section('function sourceTracedArtwork(', 'function artworkEntries('),
   section('function syncArtworkPreview(', 'function renderArtworkList('),
   section('function appendArtwork(', 'function clearAllArtwork('),
-  section('function endDrag(', "canvas.addEventListener('pointerup'"),
+  section('function endDrag(', 'canvas.addEventListener('),
 ].join('\n');
 const rawTrace = { rings: [[[0, 0], [20, 0], [20, 10], [0, 10], [0, 0]]], bounds: { minX: 0, minY: 0, maxX: 20, maxY: 10, width: 20, height: 10 } };
 

@@ -15,19 +15,20 @@ function appFunction(name){
   return tail.slice(0,end?end.index:tail.length);
 }
 const names=['geometry','photoPositionFrame','displayPosition','moveLogoTo','setDisplayPosition','pickGeometry','updateCamera','zoomPreview','fitProductPreview','focusLogoPreview','setSurfacePreview','toggleSurfaceEditing','prepareSurfaceEditing',
-  'scenePoint','hitArtwork','selectionHandles','handleAt'];
-const pointerStart=source.indexOf("canvas.addEventListener('pointerdown'");
+  'scenePoint','hitArtwork','selectionHandles','handleAt','startViewPan'];
+const pointerStart=source.search(/canvas\.addEventListener\('pointer(?:enter|down)'/);
 const pointerEnd=source.indexOf('async function proofBlob(',pointerStart);
 assert.ok(pointerStart>=0&&pointerEnd>pointerStart);
 const controllerSource=names.map(appFunction).join('\n')+'\n'+source.slice(pointerStart,pointerEnd);
-const controlsSource=source.split('\n').filter(line=>line.includes("$('bowlSurfacePreview').onclick=")||line.includes("for(const [id,tool]of [['toolSelect'")||line.trim().startsWith("window.addEventListener('keydown'")||line.trim().startsWith("window.addEventListener('keyup'")).join('\n');
+const controlsSource=source.split('\n').filter(line=>line.includes("$('bowlSurfacePreview').onclick=")||line.includes("for(const [id,tool]of [['toolSelect'")||line.trim().startsWith("$('resetPlacement').onclick=")||line.trim().startsWith("$('zoomProduct').onclick=")||line.trim().startsWith("window.addEventListener('keydown'")||line.trim().startsWith("window.addEventListener('keyup'")).join('\n');
 const zoomDisabledSource=source.split('\n').find(line=>line.includes("$('zoomLogo').disabled="));
 const rawTrace={rings:[[[0,0],[100,0],[100,40],[0,40],[0,0]]],bounds:{minX:0,minY:0,maxX:100,maxY:40,width:100,height:40}};
 const viewport={width:1100,height:700},photo={width:2000,height:1600};
 function fixture(){
   const elements=new Map(),handlers=new Map(),windowHandlers=new Map(),calls=[],selectionCalls=[],errors=[];
-  const element=id=>{if(!elements.has(id))elements.set(id,{id,open:false,hidden:false,disabled:false,textContent:'',style:{},classList:{toggle(){}},setAttribute(name,value){this[name]=value;}});return elements.get(id);};
-  const canvas={width:0,height:0,style:{},focus(){documentStub.activeElement=canvas;},setPointerCapture(){},releasePointerCapture(){},getBoundingClientRect(){return {left:17,top:23,...viewport};},
+  const element=id=>{if(!elements.has(id))elements.set(id,{id,open:false,hidden:false,disabled:false,textContent:'',style:{},editable:false,matches(){return this.editable;},classList:{toggle(){}},setAttribute(name,value){this[name]=value;}});return elements.get(id);};
+  const captures=new Set();
+  const canvas={width:0,height:0,style:{},matches:()=>false,focus(){documentStub.activeElement=canvas;},setPointerCapture(id){captures.add(id);},hasPointerCapture:id=>captures.has(id),releasePointerCapture(id){captures.delete(id);},getBoundingClientRect(){return {left:17,top:23,...viewport};},
     addEventListener(type,fn,options){if(!handlers.has(type))handlers.set(type,[]);handlers.get(type).push({fn,capture:options===true||options?.capture===true});}};
   const documentStub={activeElement:canvas,querySelector:()=>null,body:{classList:{toggle(){}}}};
   const objects=[createArtwork({id:'a',logoData:'data:image/png;base64,YQ==',placement:{...createArtwork().placement,widthMm:30,heightMm:12,x:15,y:-10,rotation:17}}),
@@ -36,7 +37,7 @@ function fixture(){
   const surfaceTool={active:false,dragging:false,activate(){this.active=true;calls.push('surface-activate');},deactivate(){this.active=false;calls.push('surface-deactivate');},draw(){calls.push('surface-draw');},sync(){}};
   const context=vm.createContext({canvas,window:{addEventListener(type,fn){if(!windowHandlers.has(type))windowHandlers.set(type,[]);windowHandlers.get(type).push(fn);}},document:documentStub,
     project,activeArtwork,trace:rawTrace,selectedProduct:{area:{x:.2,y:.25,width:.6,height:.5,rotationDeg:20},maxWidthMm:120,maxHeightMm:80},
-    productImage:{naturalWidth:photo.width,naturalHeight:photo.height},zoom:1,viewCenter:null,viewPan:null,spacePanning:false,previewExpanded:false,
+    productImage:{naturalWidth:photo.width,naturalHeight:photo.height},zoom:1,viewCenter:null,viewPan:null,spacePanning:false,previewExpanded:false,previewPointerInside:false,
     scene:cameraScene(viewport,photo),drag:null,loading:false,logoPending:false,tracePending:false,productViewPending:false,objectSelected:true,objectTransformMode:'scale',editorTool:'select',
     surfaceTool,arcTool:{active:false,dragging:false,deactivate(){this.active=false;calls.push('arc-deactivate');}},
     cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing,pickHandles,resizePickBox,
@@ -78,7 +79,7 @@ test('body dragging remains available after zoom and camera movement and maps CS
     const dxCss=36,dyCss=-24,dx=dxCss/scale,dy=dyCss/scale,a=g.area;
     const expectedX=before.x+(dx*Math.cos(a.angle)+dy*Math.sin(a.angle))/a.width*c.selectedProduct.maxWidthMm;
     const expectedY=before.y+(-dx*Math.sin(a.angle)+dy*Math.cos(a.angle))/a.height*c.selectedProduct.maxHeightMm;
-    const down=f.fire('pointerdown',start);assert.equal(down.defaultPrevented,true);assert.equal(c.drag.mode,'move');
+    const down=f.fire('pointerdown',start);assert.equal(down.defaultPrevented,true);assert.equal(c.drag.mode,'move');assert.equal(c.viewPan,null,'a LOGO hit must retain object movement after background pan is added');
     f.fire('pointermove',{clientX:start.clientX+dxCss,clientY:start.clientY+dyCss});f.fire('pointerup',{clientX:start.clientX+dxCss,clientY:start.clientY+dyCss});
     near(c.project.placement.x,expectedX);near(c.project.placement.y,expectedY);
     for(const field of ['widthMm','heightMm','rotation'])assert.equal(c.project.placement[field],before[field],field);
@@ -96,6 +97,73 @@ test('Space, middle button, and the pan tool move only the camera and do not sta
     f.fire('pointermove',{clientX:530,clientY:365});f.fire('pointerup',{clientX:530,clientY:365});
     assert.notEqual(c.viewCenter,null);near(c.scene.scale,oldScale);assert.equal(c.viewPan,null);assert.deepEqual(structuredClone(c.project),before);
     if(kind==='space'){f.key('keyup',{code:'Space',key:' '});assert.equal(c.spacePanning,false);}
+  }
+});
+
+test('view buttons return focus to the canvas and Space pans after a zoom-button focus when the pointer is over the preview',async()=>{
+  const f=fixture(),c=f.context,before=structuredClone(c.project);
+  for(const id of ['zoomIn','zoomOut','resetPlacement','fitProductView','zoomProduct','toolPan','toolSelect']){
+    c.document.activeElement=f.element(id);f.element(id).onclick();assert.equal(c.document.activeElement,f.canvas,`${id} must restore preview keyboard control`);
+  }
+  c.document.activeElement=f.element('zoomLogo');await f.element('zoomLogo').onclick();assert.equal(c.document.activeElement,f.canvas);
+  c.document.activeElement=f.element('zoomIn');f.fire('pointerenter');assert.equal(c.previewPointerInside,true);
+  const down=f.key('keydown',{code:'Space',key:' '});assert.equal(down.defaultPrevented,true);assert.equal(c.document.activeElement,f.canvas);assert.equal(c.spacePanning,true);
+  const g=c.geometry(),point=f.client(g.cx,g.cy),oldCenter={...c.scene.center};f.fire('pointerdown',point);assert.ok(c.viewPan);assert.equal(c.drag,null);
+  f.fire('pointermove',{clientX:point.clientX+90,clientY:point.clientY+60});f.fire('pointerup',{clientX:point.clientX+90,clientY:point.clientY+60});f.key('keyup',{code:'Space',key:' '});
+  assert.notDeepEqual({...c.scene.center},oldCenter);assert.equal(c.spacePanning,false);assert.deepEqual(structuredClone(c.project),before);
+  f.fire('pointerleave');assert.equal(c.previewPointerInside,false);
+});
+
+test('Space remains text input in editable fields and is not intercepted outside the preview',()=>{
+  const f=fixture(),c=f.context,before=structuredClone(c.project);f.fire('pointerenter');
+  for(const id of ['orderNote','orderDetails','customerName','logoWidth','editableText']){
+    const input=f.element(id);input.editable=true;c.document.activeElement=input;
+    const down=f.key('keydown',{code:'Space',key:' ',target:input});assert.equal(down.defaultPrevented,false,id);assert.equal(c.spacePanning,false);assert.equal(c.document.activeElement,input);
+  }
+  f.fire('pointerleave');c.document.activeElement=f.element('zoomIn');assert.equal(f.key('keydown',{code:'Space',key:' '}).defaultPrevented,false);assert.equal(c.spacePanning,false);
+  f.fire('pointerenter');c.document.querySelector=()=>({open:true});assert.equal(f.key('keydown',{code:'Space',key:' '}).defaultPrevented,false,'an open dialog owns its keyboard input');
+  assert.deepEqual(structuredClone(c.project),before);
+});
+
+test('at 282% a product without any LOGO pans in all directions and can bring its upper rim back into view',()=>{
+  const f=fixture(),c=f.context;for(const object of c.project.objects)object.logoData=null;c.trace=null;c.objectSelected=false;f.setCamera(2.82,{x:1000,y:900});
+  const before=structuredClone(c.project),scale=c.scene.scale,upperRimY=240;
+  assert.ok(c.scene.oy+upperRimY*scale<0,'the enlarged upper rim starts above the viewport');
+  for(const [dx,dy]of [[170,0],[-210,0],[0,-90],[0,550]]){
+    const oldCenter={...c.scene.center},start={clientX:550,clientY:350},down=f.fire('pointerdown',start);
+    assert.equal(down.defaultPrevented,true);assert.ok(c.viewPan);assert.equal(c.drag,null);assert.equal(c.editorTool,'select');
+    f.fire('pointermove',{clientX:start.clientX+dx,clientY:start.clientY+dy});f.fire('pointerup',{clientX:start.clientX+dx,clientY:start.clientY+dy});
+    near(c.scene.center.x,oldCenter.x-dx/scale);near(c.scene.center.y,oldCenter.y-dy/scale);near(c.zoom,2.82);assert.equal(c.viewPan,null);
+    assert.deepEqual(structuredClone(c.project),before);assert.equal(c.objectSelected,false);
+  }
+  assert.ok(c.scene.oy+upperRimY*scale>0&&c.scene.oy+upperRimY*scale<viewport.height,'dragging the enlarged product down reveals the upper rim without resizing it');
+  assert.equal(f.calls.some(call=>Array.isArray(call)&&call[0]==='edited'),false);assert.equal(f.calls.includes('save'),false);
+  f.element('fitProductView').onclick();near(c.zoom,1);assert.equal(c.viewCenter,null);assert.ok(c.scene.oy>=0&&c.scene.oy+photo.height*c.scene.scale<=viewport.height);assert.deepEqual(structuredClone(c.project),before);
+});
+
+test('dragging product background in selection mode preserves the selected LOGO and all design data, while a background click deselects',()=>{
+  const f=fixture(),c=f.context;f.setCamera(2.82);const before=structuredClone(c.project),point=f.client(1200,1000),scale=c.scene.scale,oldCenter={...c.scene.center};
+  assert.equal(c.hitArtwork(c.scenePoint(point)),undefined);
+  f.fire('pointerdown',point);assert.ok(c.viewPan);assert.equal(c.drag,null);assert.equal(c.objectSelected,true,'selection remains while the gesture may become a pan');
+  f.fire('pointermove',{clientX:point.clientX-110,clientY:point.clientY-85});assert.equal(c.objectSelected,true);
+  f.fire('pointerup',{clientX:point.clientX-110,clientY:point.clientY-85});assert.equal(c.objectSelected,true);
+  near(c.scene.center.x,oldCenter.x+110/scale);near(c.scene.center.y,oldCenter.y+85/scale);assert.deepEqual(structuredClone(c.project),before);assert.deepEqual(f.selectionCalls,[]);
+  const click=f.client(1200,1000),clickCenter={...c.scene.center};f.fire('pointerdown',click);assert.equal(c.objectSelected,true);
+  f.fire('pointermove',{clientX:click.clientX+2,clientY:click.clientY});assert.deepEqual({...c.scene.center},clickCenter,'sub-threshold pointer jitter must remain a click');f.fire('pointerup',{clientX:click.clientX+2,clientY:click.clientY});
+  assert.equal(c.objectSelected,false);assert.deepEqual(structuredClone(c.project),before);assert.equal(c.objectTransformMode,'scale');
+});
+
+test('background panning belongs to its pointer and release, cancellation, or lost capture allows the next drag',()=>{
+  for(const finish of ['pointerup','pointercancel','lostpointercapture']){
+    const f=fixture(),c=f.context;f.setCamera(2.82);const before=structuredClone(c.project),point=f.client(1200,1000),startCenter={...c.scene.center};
+    if(finish!=='pointerup'){f.fire('pointerdown',{...point,pointerId:6});f.fire(finish,{...point,pointerId:6});assert.equal(c.objectSelected,true,'canceled background clicks must preserve selection');assert.equal(c.viewPan,null);}
+    f.fire('pointerdown',{...point,pointerId:7});assert.equal(c.viewPan.pointerId,7);
+    f.fire('pointermove',{pointerId:8,clientX:point.clientX+200,clientY:point.clientY+200});assert.deepEqual({...c.scene.center},startCenter);
+    f.fire('pointerup',{pointerId:8,...point});assert.equal(c.viewPan.pointerId,7,'unrelated pointer release must not end this pan');
+    f.fire('pointermove',{pointerId:7,clientX:point.clientX+70,clientY:point.clientY-40});const movedCenter={...c.scene.center};assert.notDeepEqual(movedCenter,startCenter);
+    f.fire(finish,{pointerId:7,clientX:point.clientX+70,clientY:point.clientY-40});assert.equal(c.viewPan,null);assert.equal(c.drag,null);assert.equal(c.objectSelected,true);
+    const next=f.client(1200,1000);f.fire('pointerdown',{...next,pointerId:9});f.fire('pointermove',{pointerId:9,clientX:next.clientX-30,clientY:next.clientY+55});f.fire('pointerup',{pointerId:9,clientX:next.clientX-30,clientY:next.clientY+55});
+    assert.notDeepEqual({...c.scene.center},movedCenter);assert.equal(c.viewPan,null);assert.deepEqual(structuredClone(c.project),before);assert.equal(c.objectSelected,true);
   }
 });
 
@@ -149,6 +217,25 @@ test('surface editing renders only its own handles while normal selection keeps 
   f.surfaceTool.active=true;c.renderStage();assert.ok(f.calls.includes('surface-draw'));assert.equal(draws.some(draw=>draw.method==='pick-handles'),false);
   f.surfaceTool.active=false;draws.length=0;c.renderStage();assert.equal(draws.filter(draw=>draw.method==='pick-handles').length,1);
   assert.deepEqual(structuredClone(c.project),before);
+});
+
+test('ending photo pan redraws active surface or arc controls after the gesture is cleared without editing the project',()=>{
+  for(const kind of ['surface','arc'])for(const finish of ['pointerup','pointercancel','lostpointercapture']){
+    const f=fixture(),c=f.context,before=structuredClone(c.project),frames=[];let ordinaryHandles=0;
+    c.context=Object.fromEntries(['setTransform','clearRect','fillRect','save','restore','translate','scale','drawImage'].map(method=>[method,()=>{}]));
+    c.devicePixelRatio=1;c.outlineView=false;c.drawArtwork=()=>{};c.drawPickSelection=()=>ordinaryHandles++;
+    const tool=kind==='surface'?c.surfaceTool:c.arcTool;tool.active=true;
+    tool.draw=()=>frames.push({panActive:!!c.viewPan,dragActive:!!c.drag,handlesVisible:!c.viewPan&&!c.drag});
+    vm.runInContext(appFunction('renderStage'),c);c.renderStage();assert.equal(frames.at(-1).handlesVisible,true);
+    f.fire('pointerdown',{button:1,pointerId:7,clientX:430,clientY:350});
+    f.fire('pointermove',{button:1,pointerId:7,clientX:530,clientY:420});
+    assert.equal(frames.at(-1).panActive,true);assert.equal(frames.at(-1).handlesVisible,false,'editing controls are hidden while the photo is moving');
+    const movingFrameCount=frames.length;f.fire(finish,{button:1,pointerId:7,clientX:530,clientY:420});
+    assert.equal(c.viewPan,null);assert.ok(frames.length>movingFrameCount,`${kind} must repaint on ${finish}`);
+    assert.deepEqual(frames.at(-1),{panActive:false,dragActive:false,handlesVisible:true});
+    assert.equal(tool.active,true);assert.equal(ordinaryHandles,0);assert.deepEqual(structuredClone(c.project),before);
+    assert.equal(f.calls.some(call=>Array.isArray(call)&&call[0]==='edited'),false);assert.equal(f.calls.includes('save'),false);
+  }
 });
 
 test('ordinary selection still supports its existing click-to-rotate behavior outside the surface tool',()=>{

@@ -113,11 +113,11 @@
             <div id="previewPanel" class="panel canvas-panel">
               <div class="canvas-header"><div><span class="section-kicker">效果预览</span><h2 id="preview-heading"><span id="selectedProductName">选择一款产品</span></h2></div><select id="productViewSelect" class="product-view-select" aria-label="切换产品照片或加工面" hidden></select></div>
               <div id="printAreaInfo" class="print-area-info" hidden>实际尺寸与可加工区域以产品模板为准。</div>
-              <div class="editor-tools" role="group" aria-label="对象编辑工具"><button id="toolSelect" class="editor-tool-button" type="button" aria-pressed="true">选择 / 移动</button><button id="toolPlace" class="editor-tool-button" type="button" aria-pressed="false">点放置</button><button id="toolPan" class="editor-tool-button" type="button" aria-pressed="false" title="拖动画面查看；也可按住空格拖动">拖动查看</button><button id="transformMode" class="editor-tool-button" type="button" title="再次点击选中对象切换旋转">缩放模式</button><label class="editor-outline-toggle"><input id="outlineView" type="checkbox">轮廓查看</label><button id="deleteSelectedArtwork" class="editor-tool-button" type="button" disabled title="只删除选中的文字或图案（Delete / Backspace）">删除选中</button><button id="bowlSurfacePreview" class="editor-tool-button" type="button" disabled aria-pressed="false">碗内贴合</button><span class="editor-tool-help">滚轮放大 · 空格拖动查看</span></div>
+              <div class="editor-tools" role="group" aria-label="对象编辑工具"><button id="toolSelect" class="editor-tool-button" type="button" aria-pressed="true">选择 / 移动</button><button id="toolPlace" class="editor-tool-button" type="button" aria-pressed="false">点放置</button><button id="toolPan" class="editor-tool-button" type="button" aria-pressed="false" title="拖动产品或空白处查看；也可按住空格拖动">拖动产品</button><button id="fitProductView" class="editor-tool-button" type="button" title="缩回整张产品图">完整产品</button><button id="transformMode" class="editor-tool-button" type="button" title="再次点击选中对象切换旋转">缩放模式</button><label class="editor-outline-toggle"><input id="outlineView" type="checkbox">轮廓查看</label><button id="deleteSelectedArtwork" class="editor-tool-button" type="button" disabled title="只删除选中的文字或图案（Delete / Backspace）">删除选中</button><button id="bowlSurfacePreview" class="editor-tool-button" type="button" disabled aria-pressed="false">碗内贴合</button><span class="editor-tool-help">拖产品查看 · 拖 LOGO 移动 · 滚轮缩放</span></div>
 
               <div class="stage-viewport">
                 <div class="stage-board stage-shell">
-                  <canvas id="stageCanvas" width="1200" height="900" tabindex="0" aria-label="产品与 LOGO 效果编辑画布"></canvas>
+                  <canvas id="stageCanvas" width="1200" height="900" tabindex="0" aria-label="产品与 LOGO 效果编辑画布，拖动产品查看，拖动 LOGO 移动图案"></canvas>
                   <div id="stageEmpty" class="stage-empty"><span class="stage-empty-icon"><svg class="icon"><use href="#i-image"/></svg></span><h3>从一款产品开始</h3><p>选择产品，放入客户 LOGO，<br>在这里调整大小与位置。</p></div>
                 </div>
               </div>
@@ -126,7 +126,7 @@
                 <div id="productViewStrip" class="product-view-strip"></div>
                 <p id="productPhotoSource" class="product-photo-source"></p>
               </section>
-              <p class="stage-help" title="点选文字或图案可拖动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。">点选文字或图案可拖动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。</p>
+              <p class="stage-help" title="拖产品或空白处查看；拖文字或图案移动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。">拖产品或空白处查看；拖文字或图案移动，按 Delete / Backspace 删除选中项；拖黑色角点等比缩放、拖边中点单独拉伸。再次点击已选对象切换旋转。Shift 从中心变换，Alt 拖角自由拉伸，Ctrl 旋转按15°对齐。</p>
               <div class="canvas-toolbar"><p id="stageCaption">拖动 LOGO 调整位置，使用参数设置实际尺寸。</p><div class="preview-view-tools" role="group" aria-label="放大产品与图案"><button id="zoomProduct" class="preview-view-button" type="button" disabled>放大产品</button><button id="zoomLogo" class="preview-view-button" type="button" disabled title="取消选中或移出视野后也可找回图案">定位 LOGO</button><button id="expandPreview" class="preview-view-button" type="button" aria-expanded="false" aria-controls="previewPanel">大图查看</button><div class="zoom-controls" aria-label="画布缩放"><button id="zoomOut" class="icon-button" type="button" aria-label="缩小预览">−</button><output id="previewZoom" aria-label="预览缩放比例">100%</output><button id="zoomIn" class="icon-button" type="button" aria-label="放大预览">+</button><button id="resetPlacement" class="preview-view-button" type="button" title="恢复产品全图；不改变LOGO尺寸与位置">适合窗口</button></div></div></div>
             </div>
           </section>
@@ -199,6 +199,6 @@
   </div>
 
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=7b5dca2b3f1e"></script>
+  <script type="module" src="./app.js?v=7e0328e45b29"></script>
 </body>
 </html>
