@@ -143,15 +143,37 @@ test('formal products retain confirmation and production exports, and preview la
   c.setProductLabels(c.selectedProduct);assert.ok(f.units.every(unit=>unit.textContent==='mm'));assert.equal(f.$('calibrateTemporaryProduct').hidden,true);
 });
 
-test('the actual handoff controller disables copying uncalibrated production and rejects direct clicks before connecting',async()=>{
-  const f=fixture(),c=f.context;c.selectedProduct=f.temporary();const connections=[],packets=[];
-  c.connectOrderHelper=async options=>{connections.push(structuredClone(options));};c.copyOrderFiles=async packet=>{packets.push(structuredClone(packet));return {fileCount:2,textCopied:true,files:['效果确认.png',packet.pltFilename]};};
+test('the handoff packet retains exact editable order and recipient text independently of the proof image',async()=>{
+  const f=fixture(),c=f.context;
+  Object.assign(c.project,{
+    orderNo:'0005127630122073211840',customerName:'青青陕南菜',note:'LOGO 使用黑色\n确认后生产，整单配套',
+    orderDetails:'收货人：王明裕\n电话：13134204574-5559\n地址：辽宁省 盘锦市 兴隆台区 兴盛街道利港银河\n新城二期商网盘宇街20-103号\n商品编号：ZYJZPP0050-10B\nSKU：10英寸[椭圆子母盘]素白[钢化A8用更]\n数量：2件',
+  });
+  const packet=await c.makeHandoffPacket();
+  assert.equal(packet.orderNo,'0005127630122073211840');assert.equal(typeof packet.orderNo,'string');
+  assert.equal(packet.orderText,[
+    '订单号：0005127630122073211840','客户：青青陕南菜','订单备注：LOGO 使用黑色','确认后生产，整单配套',
+    '收货人：王明裕','电话：13134204574-5559','地址：辽宁省 盘锦市 兴隆台区 兴盛街道利港银河','新城二期商网盘宇街20-103号',
+    '商品编号：ZYJZPP0050-10B','SKU：10英寸[椭圆子母盘]素白[钢化A8用更]','数量：2件',
+  ].join('\n'),'plain order text must carry the full recipient details, rather than relying on the image footer');
+  assert.equal(packet.proof,uri('proof'));assert.equal(packet.pltFilename,'绿色贝壳.plt');assert.match(packet.plt,/^IN;\nSP1;/);
+  assert.doesNotMatch(packet.orderText,/确认经办人|确认时间|附件：|data:image|\.plt/);
+});
+
+test('the actual controller copies pure order text first and blocks uncalibrated attachments before connecting',async()=>{
+  const f=fixture(),c=f.context;c.selectedProduct=f.temporary();const connections=[],packets=[],textCopies=[];
+  c.navigator={clipboard:{writeText:async text=>{textCopies.push(text);}}};
+  c.connectOrderHelper=async options=>{connections.push(structuredClone(options));};c.copyOrderFiles=async packet=>{packets.push(structuredClone(packet));return {fileCount:2,textCopied:false,files:['效果确认.png',packet.pltFilename]};};
   vm.runInContext(orderToolsSource,c);vm.runInContext(orderToolsInit,c);
-  assert.equal(f.$('copyHandoff').disabled,true);await f.$('copyHandoff').onclick();
+  assert.equal(f.$('copyHandoff').disabled,false);assert.equal(f.$('copyHandoffFiles').disabled,true);await f.$('copyHandoffFiles').onclick();
   assert.equal(connections.length,0);assert.equal(packets.length,0);assert.ok(f.calls.some(call=>Array.isArray(call)&&call[0]==='error'&&call[1].includes('未标定')));
-  c.selectedProduct=structuredClone(f.formal);c.orderTools.sync();assert.equal(f.$('copyHandoff').disabled,false);
-  await f.$('copyHandoff').onclick();assert.deepEqual(connections,[{forCopy:true}]);assert.equal(packets.length,1);assert.equal(packets[0].pltFilename,'绿色贝壳.plt');assert.equal(packets[0].orderText,buildOrderText(c.project));
-  assert.match(f.$('handoffState').textContent,/已复制/);assert.match(f.$('handoffState').textContent,/绿色贝壳\.plt/);assert.doesNotMatch(f.$('handoffState').textContent,/\.txt/i);
+  await f.$('copyHandoff').onclick();assert.deepEqual(textCopies,[buildOrderText(c.project)]);
+  assert.equal(connections.length,0);assert.equal(packets.length,0);assert.equal(f.$('copyHandoffFiles').disabled,true);
+  c.selectedProduct=structuredClone(f.formal);c.orderTools.sync();assert.equal(f.$('copyHandoffFiles').disabled,false);
+  await f.$('copyHandoffFiles').onclick();assert.deepEqual(connections,[{forCopy:true}]);assert.equal(packets.length,1);
+  assert.equal(packets[0].pltFilename,'绿色贝壳.plt');assert.equal(packets[0].orderText,'','native clipboard contains files only after the separate text paste');
+  assert.match(packets[0].proof,/^data:image\/png/);assert.match(packets[0].plt,/^IN;/);assert.deepEqual(textCopies,[buildOrderText(c.project)]);
+  assert.match(f.$('handoffState').textContent,/效果图和PLT已复制/);assert.doesNotMatch(f.$('handoffState').textContent,/\.txt/i);
 });
 
 test('handoff packets still reject missing or outdated customer confirmation before generating production files',async()=>{
