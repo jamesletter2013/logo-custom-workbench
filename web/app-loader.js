@@ -1,4 +1,4 @@
-const APP_ENTRY = new URL('./app.js?v=fabdc89e7635', import.meta.url);
+const APP_ENTRY = new URL('./app.js?v=e37caadaee66', import.meta.url);
 let startup;
 
 /** Keep module download failures visible even before app.js can install handlers. */

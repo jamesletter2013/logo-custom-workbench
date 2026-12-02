@@ -14,10 +14,13 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
   const panel = $('customerName').closest('.order-panel');
   const zone = $('orderPasteZone');
   const screenshotDialog = $('orderScreenshotDialog');
-  let pointerActive = true;
-  window.addEventListener('blur', () => { pointerActive = false; });
-  document.addEventListener('pointermove', () => { pointerActive = true; }, {capture: true, passive: true});
-  document.addEventListener('keydown', event => { if (event.key === 'Tab') pointerActive = false; }, true);
+  let pointerActive = true, orderPointerBeforeBlur = false;
+  window.addEventListener('blur', () => {
+    if (pointerActive) orderPointerBeforeBlur = panel.matches(':hover');
+    pointerActive = false;
+  });
+  document.addEventListener('pointermove', () => { pointerActive = true; orderPointerBeforeBlur = false; }, {capture: true, passive: true});
+  document.addEventListener('keydown', event => { if (event.key === 'Tab') { pointerActive = false; orderPointerBeforeBlur = false; } }, true);
   function status(message, error = false) {
     $('orderCaptureStatus').textContent = message;
     $('orderCaptureStatus').classList.toggle('error', error);
@@ -94,7 +97,7 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
     // The current order area must claim its screenshot before global artwork paste.
     if (pointerActive && panel.matches(':hover')) return true;
     if (pointerActive && document.querySelector('.logo-panel:hover, .stage-viewport:hover, .product-search-row:hover')) return false;
-    return panel.contains(event.target) || panel.contains(document.activeElement);
+    return panel.contains(event.target) || panel.contains(document.activeElement) || orderPointerBeforeBlur;
   }
   function pasteOrder(event) {
     if (event.defaultPrevented || $('workspaceView').hidden || document.querySelector('dialog[open]')) return;

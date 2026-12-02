@@ -271,6 +271,18 @@ test('Tab focus on the order entry overrides a stationary old pointer until it m
   assert.equal(f.calls.filter(call=>call[0]==='recognize').length,1);
 });
 
+test('an order pointer chosen before taking an external screenshot survives the old canvas focus',async()=>{
+  const f=fixture();f.$('stageCanvas').focus();f.hover('orderPanel');
+  f.window.dispatch('blur');f.window.dispatch('blur');
+  const event=f.paste({files:[screenshot]},{logoFallback:true});
+  assert.equal(event.defaultPrevented,true);
+  await settle();
+  assert.equal(f.calls.filter(call=>call[0]==='recognize').length,1);
+  assert.equal(f.calls.some(call=>call[0]==='logo-fallback'),false);
+  f.document.dispatch('keydown',{key:'Tab'});f.$('productSearch').focus();
+  assert.equal(f.tools.ownsImagePaste({target:f.$('productSearch')}),false,'explicit keyboard navigation replaces the remembered order target');
+});
+
 test('busy and failed order recognition keep their screenshot paste claimed instead of falling through to LOGO',async()=>{
   for(const mode of ['busy','recognizing','failed']){
     const f=fixture(),gate=deferred();f.hover('orderPanel');f.$('stageCanvas').focus();
