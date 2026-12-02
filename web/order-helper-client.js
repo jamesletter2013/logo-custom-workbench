@@ -52,8 +52,8 @@ export async function connectOrderHelper({forCopy = false, forProductSearch = fa
   wecomFillSupported = Array.isArray(health.capabilities) && health.capabilities.includes('wecom-draft-fill');
   wecomFillReady = wecomFillSupported && health.accessibilityTrusted === true && health.eventPostingTrusted === true;
   if (forWecom && !wecomFillSupported) throw new Error('请更新定制交接助手至 1.5.0 或更新版本：退出旧助手，下载并打开新版，才能一键复制。');
-  if (forWecom && health.accessibilityTrusted !== true) throw new Error('请在 macOS 系统设置 → 隐私与安全性 → 辅助功能中开启“定制交接助手”，再点击一键复制。');
-  if (forWecom && health.eventPostingTrusted !== true) throw new Error('macOS 尚未允许“定制交接助手”粘贴附件，请开启助手的辅助功能权限并重新打开助手。');
+  if (forWecom && health.accessibilityTrusted !== true) throw new Error('请在 macOS 系统设置 → 隐私与安全 → 设备控制和数据访问（或辅助功能）中开启“定制交接助手”，再点击一键复制。');
+  if (forWecom && health.eventPostingTrusted !== true) throw new Error('macOS 尚未允许“定制交接助手”粘贴附件，请开启助手的设备控制和数据访问/辅助功能权限并重新打开助手。');
   if (forCopy && !copySupported) {session = null;throw new Error('请更新定制交接助手至 1.1.0 或更新版本：退出旧助手，下载并打开新版后再复制订单文字和附件。');}
   if (forProductCache && !productCacheSupported) throw new Error('大图库与产品图片缓存需要定制交接助手 1.3.0 或更新版本：请退出旧助手，下载并打开新版后重试。');
   if (forProductSearch && !productSearchSupported) throw new Error('产品图片识别需要定制交接助手 1.2.0 或更新版本：请退出旧助手，下载并打开新版后重试。');
