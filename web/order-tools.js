@@ -1,5 +1,5 @@
 import {parseOrderText, buildOrderText} from './order-core.js?v=84588525f6c4';
-import {connectOrderHelper, recognizeOrderScreenshot, copyOrderFiles} from './order-helper-client.js?v=eb719d33784b';
+import {connectOrderHelper, recognizeOrderScreenshot, copyOrderFiles} from './order-helper-client.js?v=d9a237e494b1';
 
 const $ = id => document.getElementById(id);
 const orderSignature = p => JSON.stringify([p.id, p.orderNo, p.customerName, p.note, p.orderDetails || '']);
@@ -119,7 +119,12 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
   };
   $('connectOrderHelper').onclick = async () => {
     if (recognizing || copying || copyingText || getState().busy) return;
-    try { await connectOrderHelper(); connected(); status('本机助手已连接，可粘贴订单截图'); onNotice('本机助手已连接'); }
+    try {
+      const helper = await connectOrderHelper();
+      connected();
+      status(helper?.platform === 'Windows' ? 'Windows 助手已连接，可一键复制交接内容' : '本机助手已连接，可粘贴订单截图');
+      onNotice('本机助手已连接');
+    }
     catch (error) { failed(error); }
   };
   async function copyText() {
@@ -158,7 +163,7 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
     }
     copying = true; onStateChange(); $('handoffState').textContent = '正在复制订单文字、效果图和PLT到剪贴板…';
     try {
-      await connectOrderHelper({forCopy: true}); connected();
+      const helper = await connectOrderHelper({forCopy: true}); connected();
       assertCurrent('订单或确认版本已变化，请核对后重新复制');
       const packet = await makePacket();
       const currentText = assertCurrent('制作内容已变化，未复制旧版本，请重新确认');
@@ -166,7 +171,13 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
       const result = await copyOrderFiles(packet);
       if (result.fileCount !== 2 || result.textCopied !== !!currentText.trim()) throw new Error('订单文字或附件复制不完整，请重新复制');
       assertCurrent('订单或确认版本已变化，请核对后重新复制');
-      $('handoffState').textContent = currentText ? '已复制订单文字、效果图和PLT，可手动粘贴。' : '已复制效果图和PLT，可手动粘贴。';
+      let message = currentText ? '已复制订单文字、效果图和PLT，可手动粘贴。' : '已复制效果图和PLT，可手动粘贴。';
+      if (currentText && helper?.platform === 'Windows') {
+        message = result.stagedPasteStatus === 'ready'
+          ? '已复制订单文字、效果图和PLT。选中空白输入框，按一次 Ctrl+V 尝试顺序粘贴。'
+          : '已复制订单文字、效果图和PLT。顺序粘贴暂不可用，请查看 Windows 助手窗口。';
+      }
+      $('handoffState').textContent = message;
       onNotice($('handoffState').textContent);
     } catch (error) { $('handoffState').textContent = error.message || String(error); failed(error); }
     finally { copying = false; onStateChange(); }

@@ -66,6 +66,18 @@ test('modern helper receives editable order text and two attachments under the L
   assert.equal(f.calls[1].headers['X-Logo-Studio-Session'],'fixture-session');
 });
 
+test('Windows stages a physical paste without claiming the macOS RTFD representation',async()=>{
+  const p=packet();
+  const windows={platform:'Windows',version:'1.0.0',capabilities:['order-text-and-files','logo-plt-filename','user-staged-paste']};
+  const result={textCopied:true,fileCount:2,files:['效果确认.png',p.pltFilename],stagedPasteStatus:'ready'};
+  const f=fixture({health:windows,copy:result});
+  assert.deepEqual(await f.context.copyOrderFiles(p),result);
+  assert.deepEqual(f.calls[1].body,{...p,stagePaste:true});
+  assert.equal(p.stagePaste,undefined);
+  const missing=fixture({health:windows,copy:{...result,stagedPasteStatus:undefined}});
+  await assert.rejects(missing.context.copyOrderFiles(p),/复制不完整/);
+});
+
 test('copy rejects incomplete text, old three-file results, wrong LOGO filenames, or missing PNG attachments',async()=>{
   const p=packet();
   const patches=[

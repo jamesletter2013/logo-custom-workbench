@@ -2,9 +2,9 @@
 .logo-panel .logo-source-switch { gap: 8px; padding: 0; margin-bottom: 9px; border: 0; border-radius: 0; background: transparent; }
 .logo-panel .logo-source-switch .logo-source-button { min-height: 38px; padding: 8px 10px; border: 1px solid var(--studio-control-border, #ceced3); border-radius: 9px; color: var(--studio-secondary, #515154); background: #fff; box-shadow: none; font-size: 14px; font-weight: 500; }
 .logo-panel .logo-source-switch .logo-source-button:not(:disabled):hover { color: var(--studio-accent-hover, #a94211); border-color: #c59a7e; background: #fff8f2; }
-.logo-panel .logo-export-name-field { margin: 11px 0; }
-.logo-panel .logo-export-name-field input { min-width: 0; width: 100%; }
-.logo-panel .logo-export-name-field input[aria-invalid="true"] { border-color: var(--studio-accent, #b94b15); }
+.output-panel .logo-export-name-field { margin: 11px 0 0; }
+.output-panel .logo-export-name-field input { min-width: 0; width: 100%; }
+.output-panel .logo-export-name-field input[aria-invalid="true"] { border-color: var(--studio-accent, #b94b15); }
 .artwork-starter-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 0 0 11px; }
 #addDumpling { flex: 1 1 108px; min-height: 36px; padding: 7px 8px; border-radius: 9px; color: var(--studio-secondary, #515154); font-size: 14px; font-weight: 500; line-height: 1.4; }
 .artwork-starter-note { flex: 0 1 auto; color: var(--studio-muted, #636368); font-size: 14px; line-height: 1.5; }
