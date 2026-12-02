@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="./artwork-editor.css?v=d50f138a3806">
   <link rel="stylesheet" href="./arc-editor.css?v=2a70f5c752c9">
   <link rel="stylesheet" href="./preview-controls.css?v=a797fdcd4d7f">
-  <link rel="stylesheet" href="./order-handoff.css?v=336efafdc459">
+  <link rel="stylesheet" href="./order-handoff.css?v=587357e92e59">
   <link rel="stylesheet" href="./workspace-layout.css?v=3a55c4417711">
   <link rel="stylesheet" href="./product-finder.css?v=e54afc7aac78">
   <link rel="stylesheet" href="./food-motif-picker.css?v=a114c4d62ff5">
@@ -166,7 +166,7 @@
                   <button id="orderScreenshotPreview" class="order-screenshot-preview" type="button" aria-label="放大查看最近一次订单截图" aria-haspopup="dialog" hidden><img id="orderScreenshotImage" alt="最近一次订单截图"><span>点击放大</span></button>
                 </div>
                 <div class="order-capture-actions"><button id="chooseOrderScreenshot" class="text-button" type="button">选择截图</button><button id="copyOrderText" class="text-button" type="button" disabled>复制订单文字</button><button id="clearOrderData" class="text-button" type="button" title="清空截图、客户、订单编号、备注和收货信息" disabled>一键清空</button><input id="orderScreenshotInput" type="file" accept="image/png,image/jpeg,image/webp" aria-label="选择订单截图" hidden></div>
-                <details class="order-helper-settings"><summary>截图识别与交接助手</summary><p>产品资料从服务器加载。截图识别和文字＋附件交接会按需连接本机助手。</p><button id="connectOrderHelper" class="text-button" type="button">连接识别 / 交接助手</button><a href="./downloads/order-helper-macos.zip" download>下载 macOS 助手</a></details>
+                <details class="order-helper-settings"><summary>截图识别与交接助手</summary><p>产品资料从服务器加载。一键复制需要 1.5.0 助手，并在系统设置中开启助手的辅助功能权限。</p><button id="connectOrderHelper" class="text-button" type="button">连接识别 / 交接助手</button><a href="./downloads/order-helper-macos.zip" download>下载 macOS 助手 1.5.0</a></details>
                 <p id="orderCaptureStatus" class="sr-only" role="status" aria-live="polite"></p>
 
               </div>
@@ -181,8 +181,9 @@
               <div class="proof-confirm-actions"><button id="downloadProof" class="btn btn-secondary full-width" type="button" disabled>下载 PNG 效果图</button>
               <button id="openConfirm" class="btn btn-primary full-width" type="button" disabled><svg class="icon"><use href="#i-check"/></svg>记录客户确认</button></div>
               <div class="production-downloads"><button id="downloadPlt" class="btn btn-dark" type="button" disabled>下载 PLT</button><button id="downloadSvg" class="btn btn-secondary" type="button" disabled>下载 SVG</button></div>
-              <button id="copyHandoff" class="btn btn-primary full-width copy-handoff" type="button" disabled>一键复制订单文字＋效果图＋PLT</button>
-              <p id="handoffState" class="sr-only" role="status" aria-live="polite"></p>
+              <button id="copyHandoff" class="btn btn-primary full-width copy-handoff" type="button" disabled>一键复制</button>
+              <p class="handoff-help">先在企业微信选好聊天，保持输入框为空。一次填入订单文字、效果图和PLT，不自动发送。</p>
+              <p id="handoffState" class="handoff-state" role="status" aria-live="polite"></p>
 
             </section>
           </aside>
@@ -211,6 +212,6 @@
 
   <dialog id="orderScreenshotDialog" class="order-screenshot-dialog" aria-labelledby="orderScreenshotTitle"><div class="dialog-head"><h2 id="orderScreenshotTitle">订单截图</h2><button id="closeOrderScreenshot" class="btn btn-quiet" type="button">关闭</button></div><img id="orderScreenshotLarge" alt="订单截图放大预览"></dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=d26e75778b4a"></script>
+  <script type="module" src="./app.js?v=7142a307db49"></script>
 </body>
 </html>

@@ -5,6 +5,7 @@ import ImageIO
 import Foundation
 import CryptoKit
 import CoreVideo
+import ApplicationServices
 
 let allowedOrigins: Set<String> = [
     "https://logo-custom-studio-1129.jamesletter2013.chatgpt.site",
@@ -12,8 +13,8 @@ let allowedOrigins: Set<String> = [
 ]
 let port: UInt16 = 47831
 let maximumBody = 24 * 1024 * 1024
-let helperVersion = "1.4.0"
-let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search", "product-image-cache"] + { () -> [String] in
+let helperVersion = "1.5.0"
+let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search", "product-image-cache", "wecom-draft-fill"] + { () -> [String] in
     if #available(macOS 14.0, *) { return ["product-image-subject"] }
     return []
 }()
@@ -594,7 +595,16 @@ func safePLTFilename(_ value: String) throws -> String {
     return value
 }
 
-func copyPacket(_ packet: [String: Any], board: NSPasteboard = .general, root: URL? = nil) throws -> [String: Any] {
+struct ValidatedHandoff {
+    let orderNo: String
+    let revision: Int
+    let orderText: String
+    let pltFilename: String
+    let png: Data
+    let plt: Data
+}
+
+func validateHandoffPacket(_ packet: [String: Any]) throws -> ValidatedHandoff {
     guard let orderNo = packet["orderNo"] as? String, orderNo.count <= 200,
           let revision = packet["revision"] as? Int, revision > 0,
           let proof = packet["proof"] as? String,
@@ -616,33 +626,393 @@ func copyPacket(_ packet: [String: Any], board: NSPasteboard = .general, root: U
     let png = try dataFromImageURL(proof)
     let image = try imageFrom(png)
     guard image.width > 0 else { throw HelperError("效果图生成失败") }
+    return ValidatedHandoff(orderNo: orderNo, revision: revision, orderText: orderText, pltFilename: pltFilename, png: png, plt: Data(plt.utf8))
+}
+
+struct PreparedHandoff {
+    let folder: URL
+    let files: [URL]
+}
+
+func prepareHandoffFiles(_ packet: ValidatedHandoff, root: URL? = nil) throws -> PreparedHandoff {
     let base = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("LogoStudioHandoff", isDirectory: true)
-    let folder = base.appendingPathComponent("\(safeName(orderNo))_V\(revision)_\(UUID().uuidString.prefix(8))", isDirectory: true)
+    let folder = base.appendingPathComponent("\(safeName(packet.orderNo))_V\(packet.revision)_\(UUID().uuidString.prefix(8))", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    let files = [folder.appendingPathComponent("效果确认.png"), folder.appendingPathComponent(pltFilename)]
+    let files = [folder.appendingPathComponent("效果确认.png"), folder.appendingPathComponent(packet.pltFilename)]
     do {
-        try png.write(to: files[0], options: .atomic)
-        try Data(plt.utf8).write(to: files[1], options: .atomic)
-        var items: [NSPasteboardItem] = []
-        if !orderText.isEmpty {
-            let item = NSPasteboardItem()
-            item.setString(orderText, forType: .string)
-            items.append(item)
-        }
-        items.append(contentsOf: files.map { url -> NSPasteboardItem in
-            let item = NSPasteboardItem()
-            item.setString(url.absoluteString, forType: .fileURL)
-            return item
-        })
-        board.clearContents()
-        guard board.writeObjects(items) else { throw HelperError("系统剪贴板写入失败，请重试") }
+        try packet.png.write(to: files[0], options: .atomic)
+        try packet.plt.write(to: files[1], options: .atomic)
     } catch {
         try? FileManager.default.removeItem(at: folder)
         throw error
     }
-    latestFolder = folder
-    return ["ok": true, "fileCount": files.count, "files": files.map { $0.lastPathComponent }, "textCopied": !orderText.isEmpty, "folder": folder.path]
+    return PreparedHandoff(folder: folder, files: files)
 }
+
+func handoffFileItems(_ files: [URL]) -> [NSPasteboardItem] {
+    files.map { url in
+        let item = NSPasteboardItem()
+        item.setString(url.absoluteString, forType: .fileURL)
+        return item
+    }
+}
+
+func copyPacket(_ packet: [String: Any], board: NSPasteboard = .general, root: URL? = nil) throws -> [String: Any] {
+    let validated = try validateHandoffPacket(packet)
+    let prepared = try prepareHandoffFiles(validated, root: root)
+    do {
+        var items: [NSPasteboardItem] = []
+        if !validated.orderText.isEmpty {
+            let item = NSPasteboardItem()
+            item.setString(validated.orderText, forType: .string)
+            items.append(item)
+        }
+        items.append(contentsOf: handoffFileItems(prepared.files))
+        board.clearContents()
+        guard board.writeObjects(items) else { throw HelperError("系统剪贴板写入失败，请重试") }
+    } catch {
+        try? FileManager.default.removeItem(at: prepared.folder)
+        throw error
+    }
+    latestFolder = prepared.folder
+    return ["ok": true, "fileCount": prepared.files.count, "files": prepared.files.map { $0.lastPathComponent }, "textCopied": !validated.orderText.isEmpty, "folder": prepared.folder.path]
+}
+
+// Only the explicit WeCom endpoint can use this driver. It never sends a
+// message: the sole keyboard shortcut emitted by the implementation is Cmd+V.
+protocol WecomDraftDriver {
+    func preflight() throws
+    func ensureCurrent() throws
+    func insertText(_ text: String) throws
+    func writeFiles(_ files: [URL]) throws
+    func pasteFiles() throws
+    func verify(text: String, files: [URL]) throws
+}
+
+func executeWecomDraft(_ handoff: ValidatedHandoff, driver: WecomDraftDriver,
+                       prepare: () throws -> PreparedHandoff) throws -> PreparedHandoff {
+    try driver.preflight()
+    let prepared = try prepare()
+    try driver.ensureCurrent()
+    try driver.insertText(handoff.orderText)
+    try driver.ensureCurrent()
+    try driver.writeFiles(prepared.files)
+    try driver.ensureCurrent()
+    try driver.pasteFiles()
+    try driver.verify(text: handoff.orderText, files: prepared.files)
+    return prepared
+}
+
+private func axValue(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+private func axString(_ element: AXUIElement, _ name: String) -> String? { axValue(element, name) as? String }
+private func axElement(_ element: AXUIElement, _ name: String) -> AXUIElement? {
+    guard let value = axValue(element, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    return (value as! AXUIElement)
+}
+private func axChildren(_ element: AXUIElement) -> [AXUIElement] { axValue(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] }
+private func axSettable(_ element: AXUIElement, _ name: String) -> Bool {
+    var result = DarwinBoolean(false)
+    return AXUIElementIsAttributeSettable(element, name as CFString, &result) == .success && result.boolValue
+}
+private func axEqual(_ a: AXUIElement?, _ b: AXUIElement?) -> Bool {
+    guard let a, let b else { return false }
+    return CFEqual(a, b)
+}
+
+// This structural gate is shared with the synthetic layout tests. It accepts
+// only the chat composer layout observed in WeCom 5.0.13; an arbitrary writable
+// text area, note editor, sidebar or embedded modal is never a message target.
+struct WecomLayoutReader<Node: Equatable> {
+    let role: (Node) -> String?
+    let subrole: (Node) -> String?
+    let value: (Node) -> String?
+    let labels: (Node) -> [String]
+    let parent: (Node) -> Node?
+    let children: (Node) -> [Node]
+    let modal: (Node) -> Bool
+    let writableEditor: (Node) -> Bool
+}
+struct WecomComposerLayout<Node> {
+    let group: Node
+    let header: Node
+    let title: String
+}
+func requireWecomComposer<Node: Equatable>(_ candidate: Node, window: Node,
+                                          reader: WecomLayoutReader<Node>) throws -> WecomComposerLayout<Node> {
+    let fail = HelperError("未识别到企业微信当前聊天的普通消息输入框，未填入；请关闭备注、侧栏或弹窗并点击聊天底部输入框")
+    var ancestor: Node? = candidate, reachedWindow = false
+    for _ in 0..<24 {
+        guard let node = ancestor else { break }
+        if reader.modal(node) || [kAXSheetRole, kAXDialogSubrole].contains(reader.role(node) ?? "") || reader.subrole(node) == kAXDialogSubrole { throw fail }
+        if node == window { reachedWindow = true; break }
+        ancestor = reader.parent(node)
+    }
+    guard reachedWindow, reader.role(candidate) == kAXTextAreaRole, reader.writableEditor(candidate),
+          let scroll = reader.parent(candidate), reader.role(scroll) == kAXScrollAreaRole,
+          let group = reader.parent(scroll), reader.role(group) == kAXSplitGroupRole else { throw fail }
+    let scrollChildren = reader.children(scroll)
+    guard scrollChildren.filter({ reader.role($0) == kAXTextAreaRole }) == [candidate],
+          scrollChildren.allSatisfy({ $0 == candidate || reader.role($0) == kAXScrollBarRole }) else { throw fail }
+    let siblings = reader.children(group)
+    guard let index = siblings.firstIndex(of: scroll), index > 0, index + 1 < siblings.count,
+          reader.role(siblings[index - 1]) == kAXSplitterRole,
+          reader.role(siblings[index + 1]) == kAXButtonRole, reader.labels(siblings[index + 1]).contains("表情"),
+          siblings.contains(where: { reader.role($0) == kAXButtonRole && reader.labels($0).contains("查找聊天记录") }),
+          siblings[..<index].contains(where: { reader.role($0) == kAXScrollAreaRole && reader.children($0).contains(where: { reader.role($0) == kAXTableRole }) }),
+          let outer = reader.parent(group), reader.role(outer) == kAXSplitGroupRole else { throw fail }
+    let outerChildren = reader.children(outer)
+    guard let groupIndex = outerChildren.firstIndex(of: group), groupIndex > 0 else { throw fail }
+    // Group-chat headers are the editable name immediately following the
+    // "add members" button. File Transfer Assistant exposes a static header.
+    // Other static text (message previews, group descriptions) is not a header.
+    for headerIndex in (0..<groupIndex).reversed() {
+        let header = outerChildren[headerIndex]
+        guard let title = reader.value(header), !title.isEmpty, title.count <= 200 else { continue }
+        if reader.role(header) == kAXStaticTextRole && title == "文件传输助手" {
+            return WecomComposerLayout(group: group, header: header, title: title)
+        }
+        if reader.role(header) == kAXTextFieldRole, headerIndex > 0,
+           reader.role(outerChildren[headerIndex - 1]) == kAXButtonRole,
+           reader.labels(outerChildren[headerIndex - 1]).contains("添加群成员") {
+            return WecomComposerLayout(group: group, header: header, title: title)
+        }
+    }
+    throw fail
+}
+func wecomRowLabelsMatch(_ labels: [String], title: String) -> Bool {
+    labels.contains { $0 == title || $0.hasPrefix(title + " ") || $0.hasPrefix(title + "\n") }
+}
+private func axLabels(_ element: AXUIElement) -> [String] {
+    [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute].compactMap { axString(element, $0) }.filter { !$0.isEmpty }
+}
+private func nativeWecomLayoutReader() -> WecomLayoutReader<AXUIElement> {
+    WecomLayoutReader(role: { axString($0, kAXRoleAttribute) }, subrole: { axString($0, kAXSubroleAttribute) },
+                      value: { axString($0, kAXValueAttribute) }, labels: axLabels,
+                      parent: { axElement($0, kAXParentAttribute) }, children: axChildren,
+                      modal: { (axValue($0, kAXModalAttribute) as? NSNumber)?.boolValue == true },
+                      writableEditor: { axSettable($0, kAXValueAttribute) && axSettable($0, kAXFocusedAttribute) })
+}
+private struct WecomChatIdentity {
+    let row: AXUIElement
+    let composerGroup: AXUIElement
+    let header: AXUIElement
+    let title: String
+}
+private func wecomChatIdentity(_ window: AXUIElement, layout: WecomComposerLayout<AXUIElement>) throws -> WecomChatIdentity {
+    var selected: [AXUIElement] = [], visited = 0
+    func walk(_ node: AXUIElement) throws {
+        visited += 1
+        guard visited <= 5000 else { throw HelperError("企业微信当前窗口结构过大，未操作输入框；请先关闭侧栏或弹窗") }
+        if axString(node, kAXRoleAttribute) == kAXRowRole,
+           (axValue(node, kAXSelectedAttribute) as? NSNumber)?.boolValue == true { selected.append(node) }
+        for child in axChildren(node) { try walk(child) }
+    }
+    try walk(window)
+    guard selected.count == 1 else { throw HelperError("无法唯一确认企业微信当前聊天，请先选中要交接的聊天并点击空白输入框") }
+    var labels: [String] = []
+    func collect(_ node: AXUIElement, _ depth: Int) {
+        guard depth <= 8 else { return }
+        labels.append(contentsOf: axLabels(node))
+        for child in axChildren(node) { collect(child, depth + 1) }
+    }
+    collect(selected[0], 0)
+    guard wecomRowLabelsMatch(labels, title: layout.title) else {
+        throw HelperError("企业微信选中聊天与消息标题不一致，未操作输入框")
+    }
+    return WecomChatIdentity(row: selected[0], composerGroup: layout.group, header: layout.header, title: layout.title)
+}
+
+func wecomDraftMatches(_ actual: String, numberOfCharacters: Int, insertedText: String) -> Bool {
+    // Qt-backed WeCom versions expose attachment cells as U+FFFC, while the
+    // current accessibility bridge can expose the localized [未知] marker.
+    let suffixes = ["\u{fffc}\u{fffc}", "[未知][未知]"]
+    return suffixes.contains { suffix in
+        actual == insertedText + suffix && [insertedText.utf16.count + 2, actual.utf16.count].contains(numberOfCharacters)
+    }
+}
+
+final class NativeWecomDraftDriver: WecomDraftDriver {
+    private let bundleID = "com.tencent.WeWorkMac"
+    private var application: NSRunningApplication?
+    private var axApplication: AXUIElement?
+    private var window: AXUIElement?
+    private var editor: AXUIElement?
+    private var chat: WecomChatIdentity?
+    private var expectedText = ""
+    private var clipboardCount: Int?
+
+    private func currentEditorValue() throws -> String {
+        guard let editor, let text = axString(editor, kAXValueAttribute),
+              let count = axValue(editor, kAXNumberOfCharactersAttribute) as? NSNumber,
+              count.intValue == text.utf16.count else {
+            throw HelperError("无法可靠读取企业微信输入框内容，未继续填入；请检查当前草稿")
+        }
+        return text
+    }
+    private func selectionAtEnd() -> Bool {
+        guard let editor, let value = axValue(editor, kAXSelectedTextRangeAttribute), CFGetTypeID(value) == AXValueGetTypeID() else { return false }
+        let selection = value as! AXValue
+        guard AXValueGetType(selection) == .cfRange else { return false }
+        var range = CFRange()
+        return AXValueGetValue(selection, .cfRange, &range) && range.location == expectedText.utf16.count && range.length == 0
+    }
+    private func requireOrdinaryEditor(_ candidate: AXUIElement, in window: AXUIElement) throws -> WecomComposerLayout<AXUIElement> {
+        try requireWecomComposer(candidate, window: window, reader: nativeWecomLayoutReader())
+    }
+    func preflight() throws {
+        guard AXIsProcessTrusted() else {
+            throw HelperError("一键填入需要辅助功能权限：请在系统设置 → 隐私与安全性 → 辅助功能中开启“定制交接助手”，重新打开助手后再试")
+        }
+        guard CGPreflightPostEventAccess() else {
+            throw HelperError("一键填入需要键盘控制权限：请在系统设置 → 隐私与安全性 → 辅助功能中开启“定制交接助手”，重新打开助手后再试")
+        }
+        let matches = NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == bundleID && !$0.isTerminated }
+        guard matches.count == 1, let running = matches.first else { throw HelperError("请先打开并登录企业微信，选中要交接的聊天和空白消息输入框") }
+        let axApp = AXUIElementCreateApplication(running.processIdentifier)
+        AXUIElementSetMessagingTimeout(axApp, 1.0)
+        guard let main = axElement(axApp, kAXMainWindowAttribute),
+              axString(main, kAXSubroleAttribute) == kAXStandardWindowSubrole,
+              (axValue(main, "AXSheets") as? [AXUIElement] ?? []).isEmpty,
+              let input = axElement(axApp, kAXFocusedUIElementAttribute) else {
+            throw HelperError("企业微信正在显示弹窗或无法找到当前聊天，请关闭弹窗并点击空白消息输入框")
+        }
+        let layout = try requireOrdinaryEditor(input, in: main)
+        application = running; axApplication = axApp; window = main; editor = input
+        chat = try wecomChatIdentity(main, layout: layout)
+        guard try currentEditorValue().isEmpty, axChildren(input).isEmpty else {
+            throw HelperError("企业微信当前输入框已有草稿或附件，未覆盖；请先处理现有草稿再一键填入")
+        }
+        guard running.activate(options: [.activateIgnoringOtherApps]) else { throw HelperError("企业微信无法切到前台，未填入") }
+        let until = Date().addingTimeInterval(2)
+        while NSWorkspace.shared.frontmostApplication?.processIdentifier != running.processIdentifier && Date() < until { Thread.sleep(forTimeInterval: 0.04) }
+        guard AXUIElementSetAttributeValue(input, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else { throw HelperError("无法聚焦企业微信消息输入框，未填入") }
+        try ensureCurrent()
+    }
+    private func ensureTarget() throws {
+        guard let application, let axApplication, let window, let editor, let chat,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier,
+              axEqual(axElement(axApplication, kAXFocusedWindowAttribute), window),
+              axEqual(axElement(axApplication, kAXMainWindowAttribute), window),
+              axEqual(axElement(axApplication, kAXFocusedUIElementAttribute), editor),
+              (axValue(window, "AXSheets") as? [AXUIElement] ?? []).isEmpty else {
+            throw HelperError("企业微信焦点或窗口已变化，已停止；请检查当前草稿，勿重复填入")
+        }
+        let layout = try requireOrdinaryEditor(editor, in: window)
+        let current = try wecomChatIdentity(window, layout: layout)
+        guard axEqual(current.row, chat.row), axEqual(current.composerGroup, chat.composerGroup),
+              axEqual(current.header, chat.header), current.title == chat.title else {
+            throw HelperError("企业微信当前聊天已变化，已停止；请检查当前草稿，勿重复填入")
+        }
+        if let clipboardCount, NSPasteboard.general.changeCount != clipboardCount {
+            throw HelperError("剪贴板内容已变化，未粘贴旧附件；请检查企业微信草稿")
+        }
+    }
+    func ensureCurrent() throws {
+        try ensureTarget()
+        guard try currentEditorValue() == expectedText, selectionAtEnd() else {
+            throw HelperError("企业微信输入框内容已变化，已停止；请检查当前草稿，勿重复填入")
+        }
+    }
+    func insertText(_ text: String) throws {
+        try ensureCurrent()
+        guard let editor, axChildren(editor).isEmpty else { throw HelperError("企业微信输入框已有附件，未覆盖") }
+        let inserted = text.isEmpty ? "" : text + "\n"
+        if !inserted.isEmpty {
+            guard AXUIElementSetAttributeValue(editor, kAXValueAttribute as CFString, inserted as CFString) == .success else {
+                throw HelperError("订单文字未能填入企业微信，未粘贴附件")
+            }
+        }
+        expectedText = inserted
+        var range = CFRange(location: inserted.utf16.count, length: 0)
+        guard let selection = AXValueCreate(.cfRange, &range),
+              AXUIElementSetAttributeValue(editor, kAXSelectedTextRangeAttribute as CFString, selection) == .success else {
+            throw HelperError("订单文字已填入，但无法定位附件插入位置；请检查企业微信草稿")
+        }
+        try ensureCurrent()
+    }
+    func writeFiles(_ files: [URL]) throws {
+        try ensureCurrent()
+        let board = NSPasteboard.general
+        board.clearContents()
+        guard board.writeObjects(handoffFileItems(files)) else { throw HelperError("附件剪贴板写入失败，请检查企业微信草稿") }
+        clipboardCount = board.changeCount
+        guard board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] == files else {
+            throw HelperError("附件剪贴板校验失败，未继续粘贴")
+        }
+    }
+    func pasteFiles() throws {
+        try ensureCurrent()
+        guard let application,
+              let down = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: false) else { throw HelperError("无法向企业微信粘贴附件") }
+        down.flags = .maskCommand; up.flags = .maskCommand
+        down.postToPid(application.processIdentifier); up.postToPid(application.processIdentifier)
+    }
+    func verify(text: String, files: [URL]) throws {
+        // WeCom 5.0.13 exposes each pasted file as [未知] in AXValue, without
+        // AXChildren or a filename. We establish provenance before Cmd+V from
+        // the exact two generated file URLs, then require exactly two new file
+        // placeholders and the complete unchanged editable order text.
+        guard files.count == 2, let editor else { throw HelperError("交接附件数量无效，已停止") }
+        let until = Date().addingTimeInterval(4)
+        repeat {
+            try ensureTarget()
+            if let actual = axString(editor, kAXValueAttribute),
+               let count = axValue(editor, kAXNumberOfCharactersAttribute) as? NSNumber,
+               wecomDraftMatches(actual, numberOfCharacters: count.intValue, insertedText: expectedText) {
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.08)
+        } while Date() < until
+        throw HelperError("已尝试填入，但未核对到完整订单文字和两个附件；请检查企业微信当前草稿，勿重复点击或发送未核对内容")
+    }
+}
+
+final class WecomFillRequests {
+    private enum State { case pending, completed([String: Any]), failed(String) }
+    private struct Entry { let fingerprint: String; var state: State }
+    private var entries: [String: Entry] = [:]
+    private var active = false
+    func fill(_ packet: [String: Any], driver: WecomDraftDriver = NativeWecomDraftDriver(),
+              prepare: ((ValidatedHandoff) throws -> PreparedHandoff)? = nil) throws -> [String: Any] {
+        guard let requestID = packet["requestId"] as? String, requestID.count == 36, UUID(uuidString: requestID) != nil else {
+            throw HelperError("一键填入请求编号无效，请刷新工作台")
+        }
+        let key = requestID.lowercased()
+        let encoded = try JSONSerialization.data(withJSONObject: packet, options: [.sortedKeys])
+        let fingerprint = SHA256.hash(data: encoded).map { String(format: "%02x", $0) }.joined()
+        if let old = entries[key] {
+            guard old.fingerprint == fingerprint else { throw HelperError("相同填入请求对应不同内容，未操作企业微信") }
+            switch old.state {
+            case .pending: throw HelperError("此订单正在填入企业微信，请勿重复点击")
+            case .completed(let result): return result
+            case .failed(let message): throw HelperError(message)
+            }
+        }
+        guard !active else { throw HelperError("另一个订单正在填入企业微信，请勿重复点击") }
+        guard entries.count < 512 else { throw HelperError("本次助手会话的填入请求已达上限，请重新打开助手") }
+        let handoff = try validateHandoffPacket(packet)
+        guard packet["orderText"] is String, packet["pltFilename"] is String else { throw HelperError("请用新版工作台准备订单文字和附件") }
+        entries[key] = Entry(fingerprint: fingerprint, state: .pending); active = true
+        defer { active = false }
+        do {
+            let prepared = try executeWecomDraft(handoff, driver: driver, prepare: { try prepare?(handoff) ?? prepareHandoffFiles(handoff) })
+            latestFolder = prepared.folder
+            let result: [String: Any] = ["ok": true, "requestId": requestID, "draftFilled": true, "textInserted": !handoff.orderText.isEmpty,
+                                         "fileCount": 2, "files": prepared.files.map { $0.lastPathComponent }, "target": "com.tencent.WeWorkMac", "sent": false]
+            entries[key]?.state = .completed(result)
+            return result
+        } catch {
+            let message = error.localizedDescription
+            entries[key]?.state = .failed(message)
+            throw error
+        }
+    }
+}
+let wecomFillRequests = WecomFillRequests()
 
 final class HTTPPeer {
     let connection: NWConnection
@@ -692,13 +1062,13 @@ final class HTTPPeer {
             respond(403, ["error": "只允许定制工作台连接此助手"], origin: nil); return true
         }
         let method = String(request[0]), path = String(request[1])
-        guard ["/v1/health", "/v1/recognize", "/v1/copy", "/v1/products/index", "/v1/products/match", "/v1/products/available", "/v1/products/subject"].contains(path) else { respond(404, ["error": "接口不存在"], origin: origin); return true }
+        guard ["/v1/health", "/v1/recognize", "/v1/copy", "/v1/fill-wecom", "/v1/products/index", "/v1/products/match", "/v1/products/available", "/v1/products/subject"].contains(path) else { respond(404, ["error": "接口不存在"], origin: origin); return true }
         guard headers["transfer-encoding"] == nil, let length = Int(headers["content-length"] ?? "0"), length >= 0, length <= maximumBody else {
             respond(400, ["error": "请求长度无效"], origin: origin); return true
         }
         if method == "OPTIONS" { respond(200, ["ok": true], origin: origin); return true }
         if method == "GET" && path == "/v1/health" {
-            respond(200, ["name": "logo-studio-order-helper", "protocol": 1, "version": helperVersion, "capabilities": helperCapabilities, "platform": "macOS", "session": session], origin: origin); return true
+            respond(200, ["name": "logo-studio-order-helper", "protocol": 1, "version": helperVersion, "capabilities": helperCapabilities, "platform": "macOS", "session": session, "accessibilityTrusted": AXIsProcessTrusted(), "eventPostingTrusted": CGPreflightPostEventAccess()], origin: origin); return true
         }
         guard method == "POST", headers["content-type"]?.lowercased().hasPrefix("application/json") == true, headers["x-logo-studio-session"] == session else {
             respond(403, ["error": "请从工作台重新连接本机助手"], origin: origin); return true
@@ -717,6 +1087,11 @@ final class HTTPPeer {
                 } else if path == "/v1/copy" {
                     DispatchQueue.main.async { [self] in
                         do { send(200, try copyPacket(json), origin: origin) }
+                        catch { send(422, ["error": error.localizedDescription], origin: origin) }
+                    }
+                } else if path == "/v1/fill-wecom" {
+                    DispatchQueue.main.async { [self] in
+                        do { send(200, try wecomFillRequests.fill(json), origin: origin) }
                         catch { send(422, ["error": error.localizedDescription], origin: origin) }
                     }
                 } else if path == "/v1/products/subject" {
@@ -788,6 +1163,141 @@ func printJSON(_ value: [String: Any]) throws {
     FileHandle.standardOutput.write(data + Data("\n".utf8))
 }
 
+func selfTestWecomDraft() throws -> [String: Any] {
+    final class Driver: WecomDraftDriver {
+        var actions: [String] = [], failAt: Int? = nil, onPreflight: (() throws -> Void)?
+        func action(_ value: String) throws { actions.append(value); if actions.count == failAt { throw HelperError("模拟停止") } }
+        func preflight() throws { try action("preflight"); try onPreflight?() }
+        func ensureCurrent() throws { try action("guard") }
+        func insertText(_ text: String) throws { try action("text") }
+        func writeFiles(_ files: [URL]) throws { try action("files") }
+        func pasteFiles() throws { try action("paste-v") }
+        func verify(text: String, files: [URL]) throws { try action("verify") }
+    }
+    func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
+        guard condition() else { throw HelperError("企微填入自检失败：" + message) }
+    }
+    struct LayoutNode {
+        var role: String
+        var subrole: String? = nil
+        var value: String? = nil
+        var labels: [String] = []
+        var parent: Int? = nil
+        var children: [Int] = []
+        var modal = false
+        var writable = false
+    }
+    var layoutNodes: [Int: LayoutNode] = [
+        1: LayoutNode(role: kAXWindowRole, subrole: kAXStandardWindowSubrole, children: [2]),
+        2: LayoutNode(role: kAXSplitGroupRole, parent: 1, children: [3, 4]),
+        3: LayoutNode(role: kAXStaticTextRole, value: "文件传输助手", parent: 2),
+        4: LayoutNode(role: kAXSplitGroupRole, parent: 2, children: [5, 7, 8, 10, 11]),
+        5: LayoutNode(role: kAXScrollAreaRole, parent: 4, children: [6]),
+        6: LayoutNode(role: kAXTableRole, parent: 5),
+        7: LayoutNode(role: kAXSplitterRole, parent: 4),
+        8: LayoutNode(role: kAXScrollAreaRole, parent: 4, children: [9, 12]),
+        9: LayoutNode(role: kAXTextAreaRole, value: "", parent: 8, writable: true),
+        10: LayoutNode(role: kAXButtonRole, labels: ["表情"], parent: 4),
+        11: LayoutNode(role: kAXButtonRole, labels: ["查找聊天记录"], parent: 4),
+        12: LayoutNode(role: kAXScrollBarRole, parent: 8),
+    ]
+    let layoutReader = WecomLayoutReader<Int>(role: { layoutNodes[$0]?.role }, subrole: { layoutNodes[$0]?.subrole },
+                                             value: { layoutNodes[$0]?.value }, labels: { layoutNodes[$0]?.labels ?? [] },
+                                             parent: { layoutNodes[$0]?.parent }, children: { layoutNodes[$0]?.children ?? [] },
+                                             modal: { layoutNodes[$0]?.modal ?? false }, writableEditor: { layoutNodes[$0]?.writable ?? false })
+    let validFileTransfer = try requireWecomComposer(9, window: 1, reader: layoutReader)
+    try require(validFileTransfer.group == 4 && validFileTransfer.header == 3 && validFileTransfer.title == "文件传输助手", "实测文件传输助手布局")
+    let originalLayout = layoutNodes
+    func mustRejectLayout(_ candidate: Int, _ message: String) throws {
+        var rejected = false
+        do { _ = try requireWecomComposer(candidate, window: 1, reader: layoutReader) } catch { rejected = true }
+        try require(rejected, message)
+    }
+    layoutNodes[20] = LayoutNode(role: kAXScrollAreaRole, parent: 4, children: [21])
+    layoutNodes[21] = LayoutNode(role: kAXTextAreaRole, value: "", parent: 20, writable: true)
+    layoutNodes[4]?.children.append(20)
+    try mustRejectLayout(21, "同窗口可写侧栏或备注编辑器不能成为发送目标")
+    layoutNodes = originalLayout; layoutNodes[4]?.modal = true
+    try mustRejectLayout(9, "嵌入modal祖先被拒绝")
+    layoutNodes = originalLayout; layoutNodes[4]?.subrole = kAXDialogSubrole
+    try mustRejectLayout(9, "嵌入dialog祖先被拒绝")
+    layoutNodes = originalLayout; layoutNodes[4]?.role = kAXSheetRole
+    try mustRejectLayout(9, "嵌入sheet祖先被拒绝")
+    layoutNodes = originalLayout; layoutNodes[10]?.labels = ["备注"]
+    try mustRejectLayout(9, "没有紧邻表情按钮的可写编辑器被拒绝")
+    layoutNodes = originalLayout; layoutNodes[6]?.role = kAXGroupRole
+    try mustRejectLayout(9, "没有先前聊天历史表格的面板被拒绝")
+    layoutNodes = originalLayout; layoutNodes[3]?.value = "随意侧栏标题"
+    try mustRejectLayout(9, "未知静态标题不能当会话头")
+    layoutNodes = originalLayout
+    layoutNodes[3]?.role = kAXTextFieldRole; layoutNodes[3]?.value = "测试交接群"
+    layoutNodes[14] = LayoutNode(role: kAXButtonRole, labels: ["添加群成员"], parent: 2)
+    layoutNodes[2]?.children = [14, 3, 4]
+    let validGroup = try requireWecomComposer(9, window: 1, reader: layoutReader)
+    try require(validGroup.title == "测试交接群", "实测群聊标题布局")
+    try require(wecomRowLabelsMatch(["测试交接群 甲: 旧消息", "10:00"], title: validGroup.title) &&
+                wecomRowLabelsMatch(["测试交接群 [草稿] 订单信息", "刚刚"], title: validGroup.title), "新消息、时间和本次草稿不会改变会话身份")
+    try require(!wecomRowLabelsMatch(["别的群 甲: 测试交接群"], title: validGroup.title), "预览内容提及会话名不等于选中同一会话")
+    layoutNodes[3]?.value = "已切换群聊"
+    let changedGroup = try requireWecomComposer(9, window: 1, reader: layoutReader)
+    try require(changedGroup.title != validGroup.title, "会话标题变化必须可检测")
+    let before = NSPasteboard.general.changeCount
+    let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    let png = bitmap.representation(using: .png, properties: [:])!
+    let packet: [String: Any] = ["requestId": UUID().uuidString, "orderNo": "TEST-7010", "revision": 3, "orderText": "订单号：TEST-7010\n客户：自检门店", "pltFilename": "测试门店.plt", "proof": "data:image/png;base64," + png.base64EncodedString(), "plt": "IN;SP1;PU0,0;PD40,40;PU;"]
+    let folder = URL(fileURLWithPath: "/not-created-wecom-self-test", isDirectory: true)
+    let files = [folder.appendingPathComponent("效果确认.png"), folder.appendingPathComponent("测试门店.plt")]
+    let prepare: (ValidatedHandoff) throws -> PreparedHandoff = { _ in PreparedHandoff(folder: folder, files: files) }
+    let store = WecomFillRequests(), driver = Driver()
+    let first = try store.fill(packet, driver: driver, prepare: prepare)
+    try require(first["draftFilled"] as? Bool == true && first["sent"] as? Bool == false, "只填草稿且不发送")
+    try require(first["requestId"] as? String == packet["requestId"] as? String, "请求编号")
+    try require(first["textInserted"] as? Bool == true, "完整可编辑订单文字")
+    try require(first["files"] as? [String] == ["效果确认.png", "测试门店.plt"], "两附件原名")
+    let expected = ["preflight", "guard", "text", "guard", "files", "guard", "paste-v", "verify"]
+    try require(driver.actions == expected, "动作顺序只含文字、文件粘贴及核对")
+    _ = try store.fill(packet, driver: driver, prepare: prepare)
+    try require(driver.actions == expected, "重复成功请求不再填入")
+    var changed = packet; changed["orderText"] = "不可替换请求内容"
+    var changedRejected = false
+    do { _ = try store.fill(changed, driver: driver, prepare: prepare) } catch { changedRejected = true }
+    try require(changedRejected && driver.actions == expected, "篡改请求无副作用")
+    for stage in 1...expected.count {
+        let mock = Driver(), requests = WecomFillRequests(); mock.failAt = stage
+        var rejected = false, preparations = 0
+        let make: (ValidatedHandoff) throws -> PreparedHandoff = { _ in preparations += 1; return PreparedHandoff(folder: folder, files: files) }
+        do { _ = try requests.fill(packet, driver: mock, prepare: make) } catch { rejected = true }
+        try require(rejected && mock.actions == Array(expected.prefix(stage)), "每阶段失败立即停止")
+        if stage == 1 { try require(preparations == 0, "无权限或非空草稿时不生成文件") }
+        do { _ = try requests.fill(packet, driver: mock, prepare: make) } catch { }
+        try require(mock.actions.count == stage, "失败请求不自动重试")
+    }
+    let outer = Driver(), concurrent = WecomFillRequests(); var competing = packet; competing["requestId"] = UUID().uuidString
+    var competingRejected = false
+    outer.onPreflight = {
+        do { _ = try concurrent.fill(competing, driver: Driver(), prepare: prepare) } catch { competingRejected = true }
+    }
+    _ = try concurrent.fill(packet, driver: outer, prepare: prepare)
+    try require(competingRejected, "并发请求不触发第二次填入")
+    var empty = packet; empty["requestId"] = UUID().uuidString; empty["orderText"] = ""
+    let emptyResult = try store.fill(empty, driver: Driver(), prepare: prepare)
+    try require(emptyResult["textInserted"] as? Bool == false, "空订单不伪造文字")
+    let privateBoard = NSPasteboard.withUniqueName()
+    defer { privateBoard.releaseGlobally() }
+    privateBoard.clearContents()
+    try require(privateBoard.writeObjects(handoffFileItems(files)), "独立文件剪贴板写入")
+    try require(privateBoard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] == files, "本次两个文件URL可精确读回")
+    try require(privateBoard.string(forType: .string) == nil, "附件粘贴不混入文字")
+    let inserted = "订单：含[未知]的原文\n"
+    try require(wecomDraftMatches(inserted + "[未知][未知]", numberOfCharacters: inserted.utf16.count + 2, insertedText: inserted), "两个本地化附件标记")
+    try require(wecomDraftMatches(inserted + "\u{fffc}\u{fffc}", numberOfCharacters: inserted.utf16.count + 2, insertedText: inserted), "两个原生附件标记")
+    for bad in [inserted, inserted + "[未知]", inserted + "[未知][未知][未知]", "被改订单\n[未知][未知]", inserted + "[未知][未知]多余内容"] {
+        try require(!wecomDraftMatches(bad, numberOfCharacters: bad.utf16.count, insertedText: inserted), "不完整或被修改的草稿不能声称成功")
+    }
+    try require(NSPasteboard.general.changeCount == before, "不触碰系统剪贴板")
+    return ["ok": true, "noSendAction": true, "onlyPasteShortcut": true, "duplicateRequests": true, "concurrentRequests": true, "allFailureStagesStop": expected.count, "attachmentEvidence": true, "systemClipboardUnchanged": true, "nativeUIUntouched": true, "strictComposerLayout": true, "noteAndModalEditorsRejected": true, "stableConversationIdentity": true]
+}
+
 if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--product-search" {
     do {
         let input = FileHandle.standardInput.readData(ofLength: maximumBody + 1)
@@ -810,6 +1320,9 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--product-se
     } catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
 } else if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--recognize" {
     do { try printJSON(recognize(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))) }
+    catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
+} else if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--self-test-wecom" {
+    do { try printJSON(selfTestWecomDraft()) }
     catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
 } else if CommandLine.arguments.contains("--self-test") {
     do {
