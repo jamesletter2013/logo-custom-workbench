@@ -54,9 +54,9 @@ export async function connectOrderHelper({forCopy = false, forProductSearch = fa
   copySupported = richCopyRequired
     ? COPY_CAPABILITIES.every(capability => capabilities.includes(capability))
     : stagedCopySupported;
-  productSearchSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-search');
-  productCacheSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-cache');
-  productSubjectSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-subject');
+  productSearchSupported = capabilities.includes('product-image-search');
+  productCacheSupported = capabilities.includes('product-image-cache');
+  productSubjectSupported = capabilities.includes('product-image-subject');
   if (forCopy && !copySupported) {session = null;throw new Error('请更新定制交接助手至 1.5.3 或更新版本：退出旧助手，下载并打开新版后再复制订单文字和附件。');}
   if ((forProductCache || forProductSearch) && health.platform === 'Windows') throw new Error('Windows 助手当前提供订单复制，请按产品名称或货号搜索。');
   if (forProductCache && !productCacheSupported) throw new Error('大图库与产品图片缓存需要定制交接助手 1.3.0 或更新版本：请退出旧助手，下载并打开新版后重试。');

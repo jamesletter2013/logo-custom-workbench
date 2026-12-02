@@ -46,7 +46,7 @@ function fixture({ ids = ['a', 'b', 'c'], active = ids[1] || ids[0] } = {}) {
     $: element, document: { querySelector: () => dialogOpen ? {} : null }, canvas,
     loading: false, confirmationPending: false, logoPending: false, tracePending: false, productViewPending: false,
     objectSelected: true, selectedArtworkIds: new Set(), objectTransformMode: 'rotate', editorTool: 'select',
-    logoUploadGeneration: 5, traceGeneration: 12, logoImage: {}, traceTimer: 88, saveTimer: null,
+    logoUploadGeneration: 5, traceGeneration: 12, traceTimer: 88, saveTimer: null,
     storageErrorShown: false, trace: rawTrace,
     drag: { moved: true, mode: 'move', wasSelected: true },
     artworkTraces: new Map(objects.map(object => [object.id, { data: object.logoData, options: JSON.stringify(object.traceOptions), trace: rawTrace }])),
@@ -124,7 +124,6 @@ test('Backspace from an artwork row deletes the last object and leaves a reusabl
   assert.equal(c.project.logoData, null);
   assert.equal(c.project.logoName, '');
   assert.equal(c.trace, null);
-  assert.equal(c.logoImage, null);
   assert.equal(c.objectSelected, false);
   assert.equal(c.canRemoveArtwork(), false);
   assert.equal(f.element('logoPreview').hidden, true);

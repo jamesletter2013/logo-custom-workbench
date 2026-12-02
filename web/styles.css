@@ -82,14 +82,8 @@ h1, h2, h3, p { margin: 0; }
 .text-button:hover { color: var(--primary-hover); }
 .text-button.subtle { color: #929baa; font-weight: 400; }
 .view { padding: 22px 26px 0; }
-.project-strip { display: flex; align-items: center; justify-content: space-between; margin: 0 0 17px; min-height: 30px; gap: 12px; }
-.project-strip-title { display: flex; align-items: center; gap: 9px; font-size: .875rem; font-weight: 600; }
 .section-dot { width: 5px; height: 14px; border-radius: 2px; background: var(--primary); margin-right: 2px; }
 .revision-tag { font-size: .75rem; font-weight: 600; color: #8a95a6; background: #e9edf4; padding: 2px 6px; border-radius: 4px; }
-.project-strip-actions { display: flex; gap: 18px; align-items: center; }
-.status-badge { display: inline-flex; align-items: center; border: 1px solid #e2e6ee; border-radius: 5px; padding: 3px 8px; background: #fff; color: #8892a3; font-size: .75rem; }
-.status-badge.status-confirmed, .status-badge.confirmed, .status-confirmed { background: #eaf6f0; color: #34815f; border-color: #d8ece1; }
-.status-badge.status-stale, .status-badge.stale { background: #fff6e8; color: #a87a31; border-color: #f1e1c4; }
 .editor-grid { display: grid; grid-template-columns: 218px minmax(330px, 1fr) 292px; align-items: start; gap: 18px; }
 .catalog-column, .settings-column, .canvas-column { min-width: 0; display: grid; gap: 16px; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); min-width: 0; }
@@ -318,10 +312,6 @@ select { appearance: none; -webkit-appearance: none; background: #fff url("data:
   .topbar-actions .btn { min-height: 32px; padding: 6px 8px; font-size: .875rem; }
   .topbar-actions .btn .icon { width: 13px; height: 13px; }
   .view { padding: 17px 14px 0; }
-  .project-strip { margin-bottom: 14px; }
-  .project-strip-title { font-size: .875rem; gap: 6px; }
-  .project-strip-actions { gap: 10px; }
-  .project-strip-actions .text-button { font-size: .875rem; }
   .editor-grid { display: flex; flex-direction: column; gap: 15px; }
   .catalog-column, .canvas-column, .settings-column { width: 100%; }
   .catalog-column { display: grid; grid-template-columns: 1fr; gap: 15px; }

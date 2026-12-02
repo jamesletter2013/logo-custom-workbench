@@ -48,12 +48,12 @@ function backgroundSample(data, perimeter, tolerance) {
   for(const index of perimeter){
     const at=index*4;if(data[at+3]<128)continue;
     const color=[data[at],data[at+1],data[at+2]],key=(color[0]>>4)*256+(color[1]>>4)*16+(color[2]>>4);
-    samples.push({color,key});
+    samples.push({color});
     if(!bins.has(key))bins.set(key,{count:0,sum:[0,0,0]});
     const bin=bins.get(key);bin.count++;for(let c=0;c<3;c++)bin.sum[c]+=color[c];
   }
   if(!samples.length)return {color:null,agreement:0};
-  const clusters=[...bins.entries()].map(([key,bin])=>({key,count:bin.count,color:bin.sum.map(value=>value/bin.count)}));
+  const clusters=[...bins.values()].map(bin=>({count:bin.count,color:bin.sum.map(value=>value/bin.count)}));
   const radiusSquared=Math.max(24,tolerance)**2;
   let winner=null,score=-1;
   for(const candidate of clusters){

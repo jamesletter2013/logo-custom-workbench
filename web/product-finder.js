@@ -1,5 +1,5 @@
-import {catalogueReferences,rankProductMatches,normalizeProductCrop} from './product-match-core.js?v=8c024d287246';
-import {connectOrderHelper,indexProductImages,availableProductImages,matchProductImage,recognizeProductScreenshot,locateProductSubject} from './order-helper-client.js?v=bc7d4f132dfc';
+import {catalogueReferences,normalizeProductCrop} from './product-match-core.js?v=8c024d287246';
+import {connectOrderHelper,indexProductImages,availableProductImages,matchProductImage,recognizeProductScreenshot,locateProductSubject} from './order-helper-client.js?v=64b78044fe7b';
 import {decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary,skuMatchLabel,skuSearchStatus} from './sku-search-core.js?v=d810149aa9da';
 import {detectSkuFrame,detectSkuSubject,refineSkuSubject,subjectDescriptor} from './subject-search-core.js?v=aa34aaf7555b';
 import {detailFeatures,decodeDetailIndex,findDetailMatches} from './detail-search-core.js?v=5756c7715c32';

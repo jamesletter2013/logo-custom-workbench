@@ -107,7 +107,8 @@ async function main() {
   const gatewaySource = await readFile(path.join(project, 'worker/asset-gateway.js'), 'utf8');
   if (/^\s*import\s/m.test(gatewaySource)) throw new Error('The asset gateway must remain dependency-free.');
   const worker = `${gatewaySource.replace(/^export function createAssetGateway/m, 'function createAssetGateway')}\n// Generated from the unchanged web resources; no credentials are embedded.\nexport default createAssetGateway(${JSON.stringify({ version: 1, uploadEnabled, assets, blobs })});\n`;
-  if (Buffer.byteLength(worker) > 64 * 1024 * 1024) throw new Error('Generated Worker exceeds the 64MiB Worker bundle limit.');
+  const workerBytes = Buffer.byteLength(worker);
+  if (workerBytes > 64 * 1024 * 1024) throw new Error('Generated Worker exceeds the 64MiB Worker bundle limit.');
   // The output intentionally contains no original images, font files, or web tree.
   await rm(output, { recursive: true, force: true });
   await mkdir(path.join(output, 'server'), { recursive: true });
@@ -115,7 +116,7 @@ async function main() {
   await writeFile(path.join(output, 'server/index.js'), worker);
   await writeFile(path.join(output, '.openai/hosting.json'), `${JSON.stringify(hosting, null, 2)}\n`);
   await writeFile(path.join(project, 'scripts/generated-assets.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log(JSON.stringify({ workerBytes: Buffer.byteLength(worker), uploadEnabled, embedded: embedded.length, remote: remote.length, remoteBlobs: Object.keys(blobs).length, packedResources, embeddedGzipBytes: embedded.reduce((sum, row) => sum + row.compressedBytes, 0), remoteBytes: remote.reduce((sum, row) => sum + row.bytes, 0), defaultEmbeddedImage: starterImage, uploadManifest: 'scripts/generated-assets.json', sourceSha256: manifest.sourceSha256 }));
+  console.log(JSON.stringify({ workerBytes, uploadEnabled, embedded: embedded.length, remote: remote.length, remoteBlobs: Object.keys(blobs).length, packedResources, embeddedGzipBytes: embedded.reduce((sum, row) => sum + row.compressedBytes, 0), remoteBytes: remote.reduce((sum, row) => sum + row.bytes, 0), defaultEmbeddedImage: starterImage, uploadManifest: 'scripts/generated-assets.json', sourceSha256: manifest.sourceSha256 }));
 }
 
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -351,7 +351,6 @@ function splitToneHistogram(histogram, first, last) {
     if (score > bestScore) { bestScore = score; best = { split: value, lowMean, highMean, separation }; }
   }
   if (best) {
-    best.lowMax = best.split;
     best.highMin = best.split + 1;
     while (!histogram[best.highMin]) best.highMin++;
   }
@@ -401,7 +400,7 @@ export function suggestLogoAutoSettings(imageData, options = {}) {
   // Smooth mode doubles this base width. Account for the half-level threshold
   // rounding and the nearest background bin as well, so the wider band cannot
   // give the faintest background noise fractional foreground coverage.
-  const backgroundDistance = mode === 'dark' ? selected.highMin - threshold : threshold - selected.lowMax;
+  const backgroundDistance = mode === 'dark' ? selected.highMin - threshold : threshold - selected.split;
   const toneEdgeWidth = Math.max(.125, Math.min(8, selected.separation / 4,
     (threshold - selected.lowMean) / 2, (selected.highMean - threshold) / 2,
     backgroundDistance > 0 ? backgroundDistance / 2 : 8));

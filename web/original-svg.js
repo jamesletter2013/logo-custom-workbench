@@ -51,7 +51,7 @@ function mm(value, fallback, label) {
  */
 export function toEditableSVG(trace, options = {}) {
   if (!options || typeof options !== 'object' || Array.isArray(options)) fail('原图SVG导出设置无效。', 'INVALID_OPTIONS');
-  const {widthMm = 50, heightMm, rotation = 0, mirror = false, fill = '#000000'} = options;
+  const {widthMm, heightMm, rotation = 0, mirror = false, fill = '#000000'} = options;
   const {bounds: b, areas} = checkedRings(trace);
   const width = mm(widthMm, 50, '宽度'), height = mm(heightMm, width * b.height / b.width, '高度');
   if (!['number','string'].includes(typeof rotation) || !Number.isFinite(Number(rotation)) || typeof mirror !== 'boolean') fail('原图旋转或镜像设置无效。', 'INVALID_PLACEMENT');

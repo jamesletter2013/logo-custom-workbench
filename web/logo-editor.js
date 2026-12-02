@@ -1,4 +1,4 @@
-import {extractLogoPixels,suggestLogoColor,suggestLogoToneThreshold,suggestLogoAutoSettings,colorizeLogoMask} from './cutout-core.js?v=5c98206df216';
+import {extractLogoPixels,suggestLogoColor,suggestLogoToneThreshold,suggestLogoAutoSettings,colorizeLogoMask} from './cutout-core.js?v=a28b97bc6400';
 import {renderCutoutPreview} from './cutout-preview.js';
 
 export function createLogoEditor({loadImage,onApply,onError,renderPreview=renderCutoutPreview}){

@@ -1,4 +1,4 @@
-import {foodMotifTrace} from './food-motifs.js?v=b8cd51560230';
+import {foodMotifTrace} from './food-motifs.js?v=90c8f392fc5d';
 
 const MAX_RINGS=512,MAX_POINTS=30000,MAX_COORDINATE=4096;
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
@@ -7,7 +7,7 @@ const invalid=message=>{throw new Error(`餐饮图案数据无效：${message}`)
 
 /** Store authored production contours with the project, independently of later catalog edits. */
 export function createFoodMotifAsset(id){
-  return validateFoodMotifAsset({id,version:1,trace:structuredClone(foodMotifTrace(id))});
+  return validateFoodMotifAsset({id,version:1,trace:foodMotifTrace(id)});
 }
 
 /** Check imported snapshots before they can reach rendering, composition or PLT export. */

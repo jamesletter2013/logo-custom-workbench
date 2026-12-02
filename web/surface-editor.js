@@ -111,7 +111,7 @@ export function createSurfaceEditor({ canvas, getState, onChange, onFinish, onEr
     try {
       const point = pointer(event, state), hit = nearest(state, point);
       if (!hit || hit.distance > 10 / state.scene.scale) return;
-      gesture = { pointerId: event.pointerId, id: hit.id, objectId: state.object.id, projectId: state.projectId,
+      gesture = { pointerId: event.pointerId, id: hit.id,
         geometry: clone(state.geometry), settings: clone(settings(state)), last: clone(settings(state)),
         scene: { scale: state.scene.scale, ox: state.scene.ox, oy: state.scene.oy },
         offset: hit.offset, grab: { x: point.x - hit.x, y: point.y - hit.y }, changed: false };

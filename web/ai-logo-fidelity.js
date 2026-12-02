@@ -111,8 +111,9 @@ export function compareAILogoFidelity(input) {
     const tile = tiles[Math.min(7, Math.floor((y - region.top) * 8 / (region.bottom - region.top))) * 8 + Math.min(7, Math.floor((x - region.left) * 8 / (region.right - region.left)))];
     counts[av]++; other[bv]++; tile.counts[av]++; tile.other[bv]++;
     if (av === bv) intersection[av]++;
-    retained[av] += bn[av][p]; precision[bv] += an[bv][p];
-    tile.retained[av] += bn[av][p]; tile.precision[bv] += an[bv][p];
+    const sourceMatch = bn[av][p], candidateMatch = an[bv][p];
+    retained[av] += sourceMatch; precision[bv] += candidateMatch;
+    tile.retained[av] += sourceMatch; tile.precision[bv] += candidateMatch;
   }
   if (!counts[1] || !other[1]) return {accepted: false, message: INVALID, metrics: {valid: false}};
   const ratio = (n, d) => d ? n / d : 1, iou = value => ratio(intersection[value], counts[value] + other[value] - intersection[value]);

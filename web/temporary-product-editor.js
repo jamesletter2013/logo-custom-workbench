@@ -1,4 +1,4 @@
-import {prepareTemporaryProductPixels} from './temporary-product-core.js?v=d16c54b1b2f1';
+import {prepareTemporaryProductPixels} from './temporary-product-core.js?v=979039768c6f';
 
 /** A browser-local, disposable photo editor for one temporary product view. */
 export function createTemporaryProductEditor({loadImage,onUse,onError}) {

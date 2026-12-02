@@ -15,7 +15,7 @@ export const FOOD_MOTIF_CATEGORIES = Object.freeze([
   ['seafood','海鲜鱼馆'],['breakfast','早餐粥铺'],['homestyle','家常菜'],['drinks','茶饮咖啡'],
 ].map(([id,name])=>Object.freeze({id,name})));
 
-const {round,close,polygon,path,ellipse,ellipseOutline,ribbon,line,solid,transform,bowl,steam,chopsticks,noodleStrands,leaf,chili,dumpling,bun,skewer,frontPot,ringBadge}=foodMotifGeometry;
+const {close,polygon,ellipse,ellipseOutline,line,solid,bowl,steam,chopsticks,noodleStrands,leaf,chili,dumpling,bun,skewer,frontPot,ringBadge}=foodMotifGeometry;
 const definitions=[
   {id:'noodle-lift',name:'筷挑长面',category:'noodles',keywords:['拉面','牛肉面','挑面'],draw:()=>[...bowl(128,148,176,55),...chopsticks(121,52,-.2,95),...noodleStrands(112,64,4,72),line([[69,139],[88,124,104,124,124,138]],5)]},
   {id:'noodle-wave',name:'热汤面碗',category:'noodles',keywords:['面条','汤面','手擀面'],draw:()=>[...bowl(128,140,182,64),...noodleStrands(83,100,8,29,13),steam(103,81,40),steam(150,81,40),...chopsticks(141,84,-.34,83)]},
@@ -54,8 +54,9 @@ function buildTrace(id){
   const polygons=polygonClipping.union(...definition.draw());const rings=[],ringInfo=[];let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,points=0;
   for(const polygon of polygons)polygon.forEach((input,index)=>{
     let ring=close(input);const isHole=index>0;if((signedArea(ring)>0)===isHole)ring=ring.reverse();
-    if(Math.abs(signedArea(ring))<.01)return;
-    rings.push(ring);ringInfo.push({isHole,areaPixels:Math.abs(signedArea(ring))});for(const [x,y] of ring){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);points++;}
+    const areaPixels=Math.abs(signedArea(ring));
+    if(areaPixels<.01)return;
+    rings.push(ring);ringInfo.push({isHole,areaPixels});for(const [x,y] of ring){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);points++;}
   });
   return {rings,ringInfo,bounds:{minX,minY,maxX,maxY,width:maxX-minX,height:maxY-minY},stats:{paths:rings.length,points,holes:ringInfo.filter(r=>r.isHole).length,foregroundComponents:polygons.length,sourceWidth:256,sourceHeight:256,vector:true,motifId:id,motifVersion:1}};
 }

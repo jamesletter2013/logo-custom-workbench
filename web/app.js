@@ -3,31 +3,31 @@ import {AI_LOGO_TRACE_OPTIONS,fetchAILogoStatus,requestAILogoCleanup,prepareAILo
 import {compareAILogoFidelity} from './ai-logo-fidelity.js';
 import {compareLogoColors} from './logo-color-fidelity.js';
 import {toEditableSVG} from './original-svg.js';
-import {getFoodMotif,foodMotifSvg} from './food-motifs.js?v=b8cd51560230';
-import {createFoodMotifAsset,getFoodMotifAssetTrace} from './food-motif-artwork.js?v=03038c9d6d8a';
-import {createFoodMotifPicker} from './food-motif-picker.js?v=6f0d717cd415';
-import {extractLogoPixels,colorizeLogoMask} from './cutout-core.js?v=5c98206df216';
-import {createLogoEditor} from './logo-editor.js?v=61ba93841b6e';
+import {getFoodMotif,foodMotifSvg} from './food-motifs.js?v=90c8f392fc5d';
+import {createFoodMotifAsset,getFoodMotifAssetTrace} from './food-motif-artwork.js?v=83c40e4e1517';
+import {createFoodMotifPicker} from './food-motif-picker.js?v=f5865852daf1';
+import {extractLogoPixels,colorizeLogoMask} from './cutout-core.js?v=a28b97bc6400';
+import {createLogoEditor} from './logo-editor.js?v=71348580ebf7';
 import {createTextLogoEditor,validateTextRecipe,buildTextArcLayout} from './text-logo.js?v=37250670767d';
 import {resizePickBox} from './transform-core.js?v=51550f37bd35';
-import {pickHandles,drawPickSelection} from './pick-handles.js?v=700357ec09b1';
+import {pickHandles,drawPickSelection} from './pick-handles.js?v=07bd5f283f2d';
 import {createArtwork,activeArtwork,hydrateProject} from './project-artwork.js?v=08544295caad';
 import {composeArtwork} from './artwork-core.js?v=bb06fad87ee3';
 import {getColorArtworkImage} from './color-artwork.js?v=f38131566019';
-import {cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing} from './preview-core.js?v=bad0e80b6a48';
-import {createTemporaryProductEditor} from './temporary-product-editor.js?v=62d21914cd90';
-import {createSurfaceEditor} from './surface-editor.js?v=95cb8f92bb48';
-import {createOrderTools} from './order-tools.js?v=1fa1cbe9c510';
-import {createProductFinder} from './product-finder.js?v=73b2cb800a9b';
+import {cameraScene,zoomCamera,focusCamera,panCamera,validateSurfacePreview,surfaceBounds,warpSurfaceRing} from './preview-core.js?v=bad0e80b6a48';
+import {createTemporaryProductEditor} from './temporary-product-editor.js?v=95c6dd4e40ec';
+import {createSurfaceEditor} from './surface-editor.js?v=d60577866dd4';
+import {createOrderTools} from './order-tools.js?v=e0ca38a2a507';
+import {createProductFinder} from './product-finder.js?v=615bab958b87';
 import {buildCustomerRecord,exportCustomerWorkbook} from './customer-records-core.js?v=25305e9071a2';
 import {createCustomerRecordStore} from './customer-records-store.js?v=336a0a6809b3';
 import {createCustomerRecordsView} from './customer-records.js?v=7a54315ea8a1';
 import {orderFieldsFromRecognition,buildOrderText,logoPltFilename,isGeneratedLogoName,suggestedLogoName,recognizedLogoName,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=8ba3bd23826b';
 
 import {curveTrace,validateArc,validateArcGlyphs,maxArcAngle} from './arc-core.js?v=61419bb55483';
-import {createArcEditor} from './arc-editor.js?v=56422a23aa67';
+import {createArcEditor} from './arc-editor.js?v=3e7bf24bb8c4';
 import {recognizeLogoName} from './logo-name-ocr.js?v=b8e9fea94c05';
-import {recognizeConnectedMacLogo} from './order-helper-client.js?v=bc7d4f132dfc';
+import {recognizeConnectedMacLogo} from './order-helper-client.js?v=64b78044fe7b';
 
 const $ = id => document.getElementById(id);
 const clone = value => structuredClone(value);
@@ -40,7 +40,7 @@ const now = () => new Date().toISOString();
 const readableDate = s => new Date(s).toLocaleString('zh-CN',{hour12:false});
 const moneylessOrder = () => 'DZ-'+new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).replaceAll('-','')+'-'+Math.random().toString(36).slice(2,6).toUpperCase();
 const blankProject = () => ({schema:'logo-workbench/1',id:uid(),orderNo:moneylessOrder(),customerName:'',note:'',orderDetails:'',logoExportName:'',productId:null,logoData:null,logoName:'',traceOptions:{threshold:200,invert:false,speckle:0,maxSize:2400},placement:{widthMm:40,heightMm:10,x:0,y:0,rotation:0,color:'#7b7b7b',opacity:.8,lockRatio:true,freePosition:true},revision:1,confirmed:null,createdAt:now(),updatedAt:now()});
-let project=hydrateProject(blankProject()), products=[], customProducts=[], selectedProduct=null, productImage=null, logoImage=null, trace=null, catalogVersion='', productViewPending=false;
+let project=hydrateProject(blankProject()), products=[], customProducts=[], selectedProduct=null, productImage=null, trace=null, catalogVersion='', productViewPending=false;
 let zoom=1, scene=null, drag=null, traceGeneration=0, logoUploadGeneration=0, productGeneration=0, saveTimer=null, traceTimer=null, loading=false, logoPending=false, tracePending=false, storageErrorShown=false;
 let restoreGeneration=0,draftOpening=false,confirmationPending=false,customerRecordsMigrated=false;
 let aiLogoStatus=null,aiLogoStatusLoading=false,aiLogoStatusError='',aiLogoJob=null,aiLogoNotice=null,aiLogoCandidate=null;
@@ -150,7 +150,7 @@ function appendArtwork(){
   selectedArtworkIds.clear();
   const current=activeArtwork(project);if(!current.logoData)return current;
   if(project.objects.length>=24)throw new Error('单个项目最多添加24个文字或图案对象');
-  const next=createArtwork();project.objects.push(next);project.activeObjectId=next.id;trace=null;logoImage=null;objectSelected=true;return next;
+  const next=createArtwork();project.objects.push(next);project.activeObjectId=next.id;trace=null;objectSelected=true;return next;
 }
 function canRemoveArtwork(){
   return !loading&&!logoPending&&!tracePending&&!productViewPending&&objectSelected&&project.objects.some(object=>object.id===project.activeObjectId&&object.logoData);
@@ -158,7 +158,7 @@ function canRemoveArtwork(){
 async function removeArtwork(){
   if(!canRemoveArtwork())return;endDrag();arcTool?.deactivate();clearTimeout(traceTimer);logoEditor.close();textLogoEditor.close();logoUploadGeneration++;traceGeneration++;
   const ids=new Set(selectedArtworks().map(object=>object.id));project.objects=project.objects.filter(o=>!ids.has(o.id));for(const id of ids)artworkTraces.delete(id);selectedArtworkIds.clear();if(!project.objects.length)project.objects.push(createArtwork());if(!project.objects.some(o=>o.logoData))project.logoExportName='';
-  project.activeObjectId=project.objects.at(-1).id;trace=tracedArtwork(activeArtwork(project));logoImage=null;$('logoInput').value='';objectSelected=!!project.logoData;objectTransformMode='scale';
+  project.activeObjectId=project.objects.at(-1).id;trace=tracedArtwork(activeArtwork(project));$('logoInput').value='';objectSelected=!!project.logoData;objectTransformMode='scale';
   edited('已删除选中的对象');syncArtworkPreview();syncInputs();syncStatus();renderStage();if(project.logoData&&!project.logoNeedsCleanup&&!trace)await runTrace({preserveSize:true});
 }
 function deleteArtworkOnKey(event){
@@ -171,7 +171,7 @@ function clearAllArtwork(){
   if(loading||logoPending||tracePending||!project.objects.some(object=>object.logoData))return;
   endDrag();clearTimeout(traceTimer);logoEditor?.close();textLogoEditor?.close();logoUploadGeneration++;traceGeneration++;
   for(const object of project.objects){imageCache.delete(object.logoData);imageCache.delete(object.logoOriginalData);}
-  const empty=createArtwork();project.objects=[empty];project.activeObjectId=empty.id;project.logoExportName='';artworkTraces.clear();selectedArtworkIds.clear();trace=null;logoImage=null;objectSelected=false;objectTransformMode='scale';
+  const empty=createArtwork();project.objects=[empty];project.activeObjectId=empty.id;project.logoExportName='';artworkTraces.clear();selectedArtworkIds.clear();trace=null;objectSelected=false;objectTransformMode='scale';
   $('logoInput').value='';$('logoPreview').removeAttribute('src');edited('全部文字和图案已清空');syncArtworkPreview();syncInputs();syncStatus();renderStage();
   toast('已清空全部文字和图案');
 }
@@ -284,7 +284,7 @@ async function adoptAILogoCandidate(){
     toEditableSVG(curved,{widthMm:object.placement.widthMm,heightMm:object.placement.heightMm,rotation:-object.placement.rotation});
     if(!aiLogoCandidateCurrent(candidate)){dismissAILogoCandidate({quiet:true});return;}
     Object.assign(object,{logoData:candidate.dataUrl,logoOriginalData:candidate.colorDataUrl||candidate.dataUrl,logoEdit:null,logoColorData:candidate.colorDataUrl||null,logoSource:'image',textLogo:null,foodMotif:null,appearanceMode:candidate.appearanceMode,logoNeedsCleanup:false,traceOptions:clone(AI_LOGO_TRACE_OPTIONS),aiCleanup:{version:1,model:candidate.model,at:now(),original:candidate.original}});
-    artworkTraces.set(object.id,{data:candidate.dataUrl,options:JSON.stringify(object.traceOptions),trace:candidate.trace});trace=curved;logoImage=candidate.maskImage;objectSelected=true;
+    artworkTraces.set(object.id,{data:candidate.dataUrl,options:JSON.stringify(object.traceOptions),trace:candidate.trace});trace=curved;objectSelected=true;
     aiLogoCandidate=null;if($('aiLogoCompareDialog').open)$('aiLogoCompareDialog').close();
     for(const id of ['aiLogoOriginalCompare','aiLogoCandidateCompare'])$(id)?.removeAttribute?.('src');
     aiLogoNotice={projectId:project.id,objectId:object.id,message:'已采用你确认的整理结果，可恢复AI前原图；SVG矢量可供CorelDRAW导入。'};
@@ -323,13 +323,13 @@ async function cleanArtworkWithAI(){
     const curved=curveTrace(prepared.trace,object.placement.arc,object.textLogo?.arcGlyphs);
     toEditableSVG(curved,{widthMm:object.placement.widthMm,heightMm:object.placement.heightMm,rotation:-object.placement.rotation});
     const mask=ctx.createImageData(prepared.imageData.width,prepared.imageData.height);mask.data.set(prepared.imageData.data);c.width=mask.width;c.height=mask.height;ctx.putImageData(mask,0,0);
-    const dataUrl=c.toDataURL('image/png'),maskImage=await loadImage(dataUrl);if(!current())return;
+    const dataUrl=c.toDataURL('image/png');await loadImage(dataUrl);if(!current())return;
     let colorDataUrl=null,previewData;
     if(appearanceMode==='mono'){const white=ctx.createImageData(width,height);for(let i=0;i<white.data.length;i+=4){white.data[i]=white.data[i+1]=white.data[i+2]=255-mask.data[i+3];white.data[i+3]=255;}ctx.putImageData(white,0,0);previewData=c.toDataURL('image/png');}
     if(prepared.colorImageData){const color=ctx.createImageData(width,height);color.data.set(prepared.colorImageData.data);ctx.putImageData(color,0,0);colorDataUrl=c.toDataURL('image/png');await loadArtworkColor(colorDataUrl);if(!current())return;}
     const fidelity=compareAILogoFidelity({sourceTrace:sourceTracedArtwork(object),candidateTrace:prepared.trace});
     if(appearanceMode==='color'){const colors=compareLogoColors(sourceColorPixels,prepared.colorImageData);if(!colors.accepted){fidelity.accepted=false;fidelity.message=colors.message;}}
-    candidate={project:target,projectId,object,objectId,revision,generation,sourceData,colorSourceData,appearanceMode,sourceColorPixels,colorPixels:prepared.colorImageData,sourcePreviewData:inputData,previewData:appearanceMode==='mono'?previewData:colorDataUrl,colorDataUrl,placementKey,traceOptionsKey,logoEditKey,productToken,original,model:result.model,dataUrl,maskImage,trace:prepared.trace,fidelity};
+    candidate={project:target,projectId,object,objectId,revision,generation,sourceData,colorSourceData,appearanceMode,sourceColorPixels,colorPixels:prepared.colorImageData,sourcePreviewData:inputData,previewData:appearanceMode==='mono'?previewData:colorDataUrl,colorDataUrl,placementKey,traceOptionsKey,logoEditKey,productToken,original,model:result.model,dataUrl,trace:prepared.trace,fidelity};
   }catch(error){
     if(aiLogoJob!==job||project!==target||project.revision!==revision||project.activeObjectId!==object.id)return;
     if(controller.signal.aborted||error?.code==='AI_CANCELLED'){aiLogoNotice={projectId:target.id,objectId:object.id,message:'已取消等待，原图未改变。'};return;}
@@ -345,7 +345,7 @@ async function restoreAIOriginal(){
   if(loading||logoPending||tracePending||productViewPending||confirmationPending||aiLogoJob||aiLogoCandidate||!objectSelected)return;
   const object=activeArtwork(project);if(!object?.aiCleanup)return;validateAILogoMetadata(object.aiCleanup);
   const target=project,generation=++logoUploadGeneration,backup=clone(object.aiCleanup.original);clearTimeout(traceTimer);endDrag();logoEditor?.close();textLogoEditor?.close();arcTool?.deactivate();surfaceTool?.deactivate();logoPending=true;
-  Object.assign(object,backup);delete object.aiCleanup;artworkTraces.delete(object.id);trace=null;logoImage=null;aiLogoNotice={projectId:project.id,objectId:object.id,message:'已恢复AI前原图，当前尺寸与排版保持不变。'};
+  Object.assign(object,backup);delete object.aiCleanup;artworkTraces.delete(object.id);trace=null;aiLogoNotice={projectId:project.id,objectId:object.id,message:'已恢复AI前原图，当前尺寸与排版保持不变。'};
   edited('已恢复AI前原图');syncArtworkPreview();syncInputs();renderStage();
   try{if(object.appearanceMode==='color')await loadArtworkColor(object.logoColorData);if(project!==target||logoUploadGeneration!==generation||activeArtwork(project)!==object)return;await runTrace({preserveSize:true});}
   finally{if(project===target&&logoUploadGeneration===generation){logoPending=false;syncArtworkPreview();syncInputs();syncStatus();renderStage();}}
@@ -439,7 +439,7 @@ async function runTrace({preserveSize=false}={}){
   tracePending=true;syncStatus();
   setText('traceStatus','正在整理轮廓…');
   try {
-    const im=await loadImage(sourceData);if(gen!==traceGeneration)return;logoImage=im;
+    const im=await loadImage(sourceData);if(gen!==traceGeneration)return;
     let result;
     if(object.foodMotif)result=getFoodMotifAssetTrace(object);
     else{
@@ -638,10 +638,6 @@ function fitLogo(mark=true){
   if(!mark){project.placement.rotation=0;moveLogoTo({x:productImage.naturalWidth/2,y:productImage.naturalHeight/2});}
   if(mark)edited('已重置字样大小');syncInputs();syncStatus();renderStage();
 }
-function dimensions(){
-  const p=project.placement,r=p.rotation*Math.PI/180;
-  return {width:Math.abs(p.widthMm*Math.cos(r))+Math.abs(p.heightMm*Math.sin(r)),height:Math.abs(p.widthMm*Math.sin(r))+Math.abs(p.heightMm*Math.cos(r))};
-}
 function productionIssue(){
   if(selectedProduct?.temporary&&!selectedProduct.calibrated)return '临时产品尚未标定尺寸；可下载PNG预览，请先标定后再确认并导出生产轮廓。';
   if(logoNameRecognitionPending())return '正在从图片识别LOGO名称';
@@ -716,7 +712,7 @@ function syncInputs(){
 function syncStatus(){
   const issue=placementIssue(),production=productionIssue(),confirmed=project.confirmed?.revision===project.revision;
   const busy=loading||logoPending||tracePending||confirmationPending;
-  const multiple=selectedArtworks().length>1;
+  const selectedCount=selectedArtworks().length,multiple=selectedCount>1;
   if($('selectAllArtwork'))$('selectAllArtwork').disabled=busy||productViewPending||!project.objects.some(object=>object.logoData);
   const missingLogoName=production==='请填写LOGO名称后再确认和导出PLT';
   if($('logoExportName')){$('logoExportName').disabled=busy||productViewPending;$('logoExportName').required=missingLogoName;$('logoExportName').setAttribute('aria-invalid',String(missingLogoName));}
@@ -724,8 +720,9 @@ function syncStatus(){
   $('downloadPlt').disabled=!confirmed||!!issue||!!production;$('downloadSvg').disabled=!confirmed||!!issue||!!production;
   $('openConfirm').disabled=confirmationPending||confirmed||!!issue||!!production||!!orderTools?.recognizing;setText('openConfirm',confirmationPending?'正在记录…':confirmed?`已记录确认 · V${project.revision}`:'记录客户确认');$('downloadProof').disabled=confirmationPending||!!issue;
   $('logoDropZone').setAttribute('aria-busy',String(logoPending));
-  $('clearLogo').disabled=!canRemoveArtwork();
-  $('deleteSelectedArtwork').disabled=!canRemoveArtwork();
+  const removeDisabled=!canRemoveArtwork();
+  $('clearLogo').disabled=removeDisabled;
+  $('deleteSelectedArtwork').disabled=removeDisabled;
   if($('clearAllArtwork'))$('clearAllArtwork').disabled=busy||!project.objects.some(object=>object.logoData);
   $('editLogo').disabled=!project.logoData||busy||multiple;
   for(const id of ['addTextLogo','addImageLogo','addDumpling','addFoodMotif','openTemporaryProduct','calibrateTemporaryProduct'])if($(id))$(id).disabled=busy||(['addFoodMotif','openTemporaryProduct','calibrateTemporaryProduct'].includes(id)&&productViewPending);
@@ -735,7 +732,7 @@ function syncStatus(){
   $('logoColor').disabled=busy||multiple||colored;
   for(const id of ['logoWidth','logoHeight','posX','posY','logoRotation','logoOpacity','lockRatio','centerLogo','fitLogo','traceThreshold','traceInvert','traceSpeckle'])$(id).disabled=busy||multiple;
   setText('logoAppearanceHint',isText?'文字可用“效果颜色”设为红色、金色等。':colored?'彩标保留原图颜色；PNG效果图同步保留。':'单色标可指定效果颜色；彩标保留图片原色。');
-  if($('transformMode')){$('transformMode').textContent=multiple?`已选 ${selectedArtworks().length} 个 · 一起移动`:objectTransformMode==='rotate'?'旋转模式':'缩放模式';$('transformMode').disabled=busy||multiple;$('transformMode').setAttribute('aria-pressed',String(!multiple&&objectTransformMode==='rotate'));}
+  if($('transformMode')){$('transformMode').textContent=multiple?`已选 ${selectedCount} 个 · 一起移动`:objectTransformMode==='rotate'?'旋转模式':'缩放模式';$('transformMode').disabled=busy||multiple;$('transformMode').setAttribute('aria-pressed',String(!multiple&&objectTransformMode==='rotate'));}
   renderArtworkList();arcTool?.sync();surfaceTool?.sync();
   $('bowlSurfacePreview').setAttribute('aria-pressed',String(!!surfaceTool?.active));$('bowlSurfacePreview').disabled=busy||multiple||!trace||!objectSelected;for(const id of ['surfaceEnabled','surfaceCurve','surfaceCompression','surfacePerspective'])$(id).disabled=busy||multiple||!trace||!objectSelected;
   $('zoomLogo').disabled=busy||!productImage||!artworkEntries().some(entry=>entry.trace);$('zoomProduct').disabled=!productImage;
@@ -1053,7 +1050,7 @@ async function restoreProject(value){
   const restored=hydrateProject(value);validateProject(restored);arcTool?.deactivate();
   const generation=++restoreGeneration,isCurrent=()=>generation===restoreGeneration&&project===restored;
   clearTimeout(traceTimer);logoEditor?.close();textLogoEditor?.close();foodMotifPicker?.close();
-  drag=null;selectedArtworkIds.clear();objectSelected=true;objectTransformMode='scale';loading=true;logoPending=false;tracePending=false;productViewPending=false;traceGeneration++;logoUploadGeneration++;productGeneration++;trace=null;artworkTraces.clear();project=restored;restored.placement.freePosition=true;selectedProduct=null;productImage=null;logoImage=null;
+  drag=null;selectedArtworkIds.clear();objectSelected=true;objectTransformMode='scale';loading=true;logoPending=false;tracePending=false;productViewPending=false;traceGeneration++;logoUploadGeneration++;productGeneration++;trace=null;artworkTraces.clear();project=restored;restored.placement.freePosition=true;selectedProduct=null;productImage=null;
   try {
     const snapshot=restored.templateSnapshot?.id===restored.productId?restored.templateSnapshot:null;
     if(snapshot)validateTemplate(snapshot);

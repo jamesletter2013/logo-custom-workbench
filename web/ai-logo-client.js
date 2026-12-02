@@ -22,7 +22,6 @@ function checkedSize(widthMm, heightMm) {
   if (![widthMm, heightMm].every(value => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1000)) {
     throw new AILogoError('图案宽高必须是大于0且不超过1000的毫米数。', 'INVALID_AI_SIZE');
   }
-  return {widthMm, heightMm};
 }
 
 function checkedImageUrl(value, pngOnly = false) {
@@ -50,7 +49,6 @@ function checkedImageUrl(value, pngOnly = false) {
   } else if (match[1] === 'jpeg') valid = byte(0) === 255 && byte(1) === 216 && byte(2) === 255;
   else valid = prefix.slice(0,4) === 'RIFF' && prefix.slice(8,12) === 'WEBP';
   if (!valid) throw new AILogoError('AI图案图片内容与文件格式不一致，请重新选择图片。', 'INVALID_AI_IMAGE');
-  return value;
 }
 
 function serverError(status, payload) {

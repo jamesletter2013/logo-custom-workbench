@@ -91,15 +91,10 @@ textarea { min-height: 78px; }
 .topbar-actions .header-logo-upload { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 9px 13px; border: 1px solid var(--studio-accent); border-radius: 9px; color: #fff; background: var(--studio-accent); font-size: 14px; font-weight: 500; line-height: 1.4; cursor: pointer; white-space: nowrap; }
 .topbar-actions .header-logo-upload:hover { color: #fff; background: var(--studio-accent-hover); border-color: var(--studio-accent-hover); }
 .view { padding: 22px 22px 0; }
-.project-strip { min-height: 40px; gap: 12px; margin-bottom: 18px; align-items: center; }
-.project-strip-title { gap: 9px; color: var(--studio-ink); font-size: 16px; font-weight: 550; white-space: normal; }
 .section-dot { width: 5px; height: 17px; background: var(--studio-accent); }
 .revision-tag { padding: 3px 8px; color: #5d5753; background: #eae6e3; border-radius: 6px; font-size: 14px; font-weight: 500; }
-.project-strip-actions { gap: 12px; flex-wrap: wrap; }
 #draftSaveStatus { color: var(--studio-muted); font-size: 14px; }
-.status-badge { min-height: 30px; padding: 4px 10px; border: 1px solid #d9d5d2; border-radius: 7px; color: #5b5551; background: #fff; font-size: 14px; font-weight: 500; }
-#confirmationStatus.confirmed, .status-badge.status-confirmed { color: #20603b; background: #edf6ef; border-color: #b9d6c3; }
-.status-badge.status-stale, .status-badge.stale { color: #80541e; background: #fff4e4; border-color: #dfc6a3; }
+#confirmationStatus.confirmed { color: #20603b; background: #edf6ef; border-color: #b9d6c3; }
 
 /* Three practical columns. The canvas gets the available width and height. */
 .editor-grid { display: grid; grid-template-columns: 250px minmax(0, 1fr) 288px; align-items: start; gap: 18px; }
@@ -183,7 +178,6 @@ textarea { min-height: 78px; }
 .stage-empty-icon { width: 58px; height: 58px; margin-bottom: 16px; border-radius: 16px; color: #8c6954; background: #eee5de; }
 .stage-empty h3 { color: var(--studio-secondary); font-size: 18px; font-weight: 500; }
 .stage-empty p { color: var(--studio-muted); font-size: 16px; line-height: 1.7; }
-.stage-help { padding: 12px 20px; border-top: 1px solid var(--studio-border); background: #faf8f6; color: var(--studio-secondary); font-size: 14px; line-height: 1.7; }
 .canvas-toolbar { min-height: 66px; padding: 13px 20px; gap: 15px; border-color: var(--studio-border); align-items: center; }
 .canvas-toolbar p { max-width: none; color: var(--studio-secondary); font-size: 14px; line-height: 1.6; }
 .zoom-controls { border-color: #d9d5d2; border-radius: 9px; flex: 0 0 auto; }
@@ -378,11 +372,7 @@ textarea { min-height: 78px; }
   .topbar-actions .btn { min-height: 42px; padding: 9px 12px; font-size: 14px; }
   .topbar-actions .btn .icon { width: 16px; height: 16px; }
   .view { padding: 18px 14px 0; }
-  .project-strip { gap: 12px; margin-bottom: 16px; }
-  .project-strip-title { font-size: 16px; }
-  .project-strip-actions { width: 100%; margin-left: 0; justify-content: space-between; gap: 10px; }
   #draftSaveStatus { display: inline; font-size: 14px; }
-  .status-badge, .project-strip-actions .text-button { font-size: 14px; }
   .editor-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .catalog-column { display: grid; grid-template-columns: minmax(0, 1fr); grid-column: auto; width: 100%; gap: 16px; }
   .canvas-column, .settings-column { width: 100%; grid-column: auto; }
@@ -401,7 +391,6 @@ textarea { min-height: 78px; }
   .canvas-toolbar { padding: 13px 15px; gap: 12px; flex-wrap: wrap; }
   .canvas-toolbar p { flex: 1 1 180px; }
   .zoom-controls { margin-left: auto; }
-  .stage-help { padding: 12px 15px; }
   #productViews { padding: 11px 15px 9px; }
   .product-view-button { width: 84px; flex-basis: 84px; }
   .product-view-image { width: 70px; height: 44px; }

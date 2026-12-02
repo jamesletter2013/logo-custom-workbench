@@ -69,9 +69,9 @@ function curvedArrow(ctx, handle, scale, angle) {
   ctx.beginPath(); ctx.arc(handle.x,handle.y,radius,start,end);
   ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5 / scale; ctx.stroke();
   ctx.strokeStyle = '#000000'; ctx.lineWidth = 1.5 / scale; ctx.stroke();
-  const tipX = handle.x+radius*Math.cos(end), tipY = handle.y+radius*Math.sin(end);
-  const tangentX = -Math.sin(end), tangentY = Math.cos(end);
   const radialX = Math.cos(end), radialY = Math.sin(end);
+  const tipX = handle.x+radius*radialX, tipY = handle.y+radius*radialY;
+  const tangentX = -radialY, tangentY = radialX;
   const length = 3.5/scale, halfWidth = 2.2/scale;
   const baseX = tipX-tangentX*length, baseY = tipY-tangentY*length;
   ctx.beginPath(); ctx.moveTo(tipX,tipY);

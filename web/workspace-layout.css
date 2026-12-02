@@ -108,7 +108,6 @@
   .product-view-heading { flex-wrap: nowrap; }
   .product-view-heading > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .product-view-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .stage-help { padding: 6px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .canvas-toolbar { min-height: 42px; padding: 4px 8px; }
   .preview-view-tools { gap: 4px; }
   .preview-view-button { min-height: 30px; padding: 4px 7px; }

@@ -40,7 +40,7 @@ function aiPrepareMultipart(image, mime, model, widthMm, heightMm, appearanceMod
   return form;
 }
 
-function aiReply(status, code, error, extra = {}) {
+function aiReply(status, code, error, extra) {
   return jsonReply(status, { configured: false, authorized: false, requiresSignIn: false, available: false, code, error, ...extra });
 }
 
@@ -67,9 +67,14 @@ async function aiLimitedBytes(body, maximum) {
   return bytes;
 }
 
+function base64DecodedSize(base64) {
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+  return base64.length / 4 * 3 - padding;
+}
+
 function aiImageBytes(base64, mime) {
   if (typeof base64 !== 'string' || !base64.length || base64.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) return null;
-  const estimated = base64.length / 4 * 3 - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0);
+  const estimated = base64DecodedSize(base64);
   if (estimated > AI_LOGO_IMAGE_LIMIT) return null;
   let binary;
   try { binary = atob(base64); } catch { return null; }
@@ -98,7 +103,7 @@ function aiConfiguration(env) {
   return { owner, model };
 }
 
-function aiAuthorization(request, configuration, reply = aiReply) {
+function aiAuthorization(request, configuration, reply) {
   // Sites injects this header after authentication. The public asset surface
   // remains public; only these cost-incurring routes require the owner identity.
   const identity = (request.headers.get('oai-authenticated-user-email') || '').trim().toLowerCase();
@@ -113,7 +118,7 @@ function aiAuthorization(request, configuration, reply = aiReply) {
   return null;
 }
 
-function aiLogoPrompt(widthMm, heightMm, appearanceMode = 'mono') {
+function aiLogoPrompt(widthMm, heightMm, appearanceMode) {
   // Server-owned production brief. The client cannot supply a prompt, text,
   // style or model override. Fidelity is also checked after generation; this
   // instruction is not a guarantee that a generative image model obeys it.
@@ -315,7 +320,7 @@ export function createAssetGateway(config, options = {}) {
     if (!['mono', 'color'].includes(appearanceMode)) return reply(400, 'AI_INVALID_MODE', 'AI整理模式只支持单色或彩色。');
     if (![input.widthMm, input.heightMm].every(value => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1000)) return reply(400, 'AI_INVALID_SIZE', '图案宽高必须是大于0且不超过1000的毫米数值。');
     let match = typeof input.imageDataUrl === 'string' ? /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(input.imageDataUrl) : null;
-    if (match && match[2].length / 4 * 3 - (match[2].endsWith('==') ? 2 : match[2].endsWith('=') ? 1 : 0) > AI_LOGO_IMAGE_LIMIT) return reply(413, 'AI_INPUT_TOO_LARGE', '图片请求过大，请使用8MiB以内的图片。');
+    if (match && base64DecodedSize(match[2]) > AI_LOGO_IMAGE_LIMIT) return reply(413, 'AI_INPUT_TOO_LARGE', '图片请求过大，请使用8MiB以内的图片。');
     const image = match ? aiImageBytes(match[2], match[1]) : null;
     if (!image) return reply(400, 'AI_INVALID_IMAGE', '请使用8MiB以内、内容有效的PNG、JPG或WebP图片。');
     const mime = match[1], widthMm = input.widthMm, heightMm = input.heightMm;
@@ -342,7 +347,7 @@ export function createAssetGateway(config, options = {}) {
       }
       context.phase = 'validate_png';
       const base64 = output?.data?.length === 1 ? output.data[0]?.b64_json : null;
-      if (typeof base64 === 'string' && base64.length / 4 * 3 - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0) > AI_LOGO_IMAGE_LIMIT) return reply(502, 'AI_OUTPUT_TOO_LARGE', 'AI返回的图片超出大小限制。');
+      if (typeof base64 === 'string' && base64DecodedSize(base64) > AI_LOGO_IMAGE_LIMIT) return reply(502, 'AI_OUTPUT_TOO_LARGE', 'AI返回的图片超出大小限制。');
       if (!aiImageBytes(base64, 'image/png')) return reply(502, 'AI_OUTPUT_FORMAT', 'AI返回的PNG图片格式或尺寸无效。');
       const requestId = response.headers.get('x-request-id');
       return jsonReply(200, { imageDataUrl: `data:image/png;base64,${base64}`, model: configuration.model, appearanceMode, ...(/^[A-Za-z0-9_-]{1,128}$/.test(requestId || '') ? { requestId } : {}) });

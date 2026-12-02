@@ -69,7 +69,7 @@ export function createArcEditor({canvas,getState,onChange,onFinish,onBusy,prepar
   function consume(event){event.preventDefault();event.stopImmediatePropagation();}
   canvas.addEventListener('pointerdown',event=>{
     const s=state();if(!active||s.busy||!s.scene||!s.geometry)return;const p=pointer(event,s),hit=nearest(p,s);if(!hit||hit.d>12/s.scene.scale)return;
-    gesture={id:hit.id,point:p,g:clone(s.geometry),trace:s.trace,source:s.sourceTrace,placement:clone(s.object.placement),objectId:s.object.id,frame:photoArcFrame(s,s.trace.bounds),moved:false,grab:{x:p.x-hit.x,y:p.y-hit.y},opposite:handles(s).find(h=>h.id===(hit.id==='start'?'end':'start'))};canvas.focus({preventScroll:true});canvas.setPointerCapture(event.pointerId);consume(event);
+    gesture={id:hit.id,point:p,g:clone(s.geometry),trace:s.trace,placement:clone(s.object.placement),objectId:s.object.id,frame:photoArcFrame(s,s.trace.bounds),moved:false,grab:{x:p.x-hit.x,y:p.y-hit.y},opposite:handles(s).find(h=>h.id===(hit.id==='start'?'end':'start'))};canvas.focus({preventScroll:true});canvas.setPointerCapture(event.pointerId);consume(event);
   },true);
   canvas.addEventListener('pointermove',event=>{
     const s=state();if(!active||!s.scene)return;
