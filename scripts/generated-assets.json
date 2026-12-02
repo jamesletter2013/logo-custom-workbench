@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "9c0bbd6c50643a8c34b2127613fdabedc5b2a4ed44fb759c570441273c402915",
+  "sourceSha256": "f288dd35c20045a7c7258e85bbcc4c8093b774f34192279efb2822cce75097c0",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "3c052b9d9d2a292600cdb467dd3a60358bf20d9ff3b979bb1af0a3aa8f328154",
+      "sha256": "33ba0e8eb2cc1f67c1ffee88c2795daeed20ddddb740de1ab315da8aaebf2190",
       "bytes": 100535,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 29315
+      "compressedBytes": 29313
     },
     {
       "logicalPath": "arc-core.js",
@@ -1552,42 +1552,74 @@
     {
       "logicalPath": "food-motif-artwork.js",
       "source": "food-motif-artwork.js",
-      "sha256": "3d31c54658fe01f47449eeaf680014da3ca8f38545a0cd34aae7a672c5b631ea",
+      "sha256": "79ef49ed1df077ebbfdde729cd8515eafc45ca61ae3aad46a403e045b8d5618c",
       "bytes": 2972,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 1519
+      "compressedBytes": 1520
+    },
+    {
+      "logicalPath": "food-motif-geometry.js",
+      "source": "food-motif-geometry.js",
+      "sha256": "44074e59b033396b52ca09c7d20d2b9b17d27e4c82e5490b78684a85782b8b6a",
+      "bytes": 5666,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 2340
     },
     {
       "logicalPath": "food-motif-picker.css",
       "source": "food-motif-picker.css",
-      "sha256": "6aadd11a9d5a14dca5275ae102f70605296a7f0b350a2148ffe0fbff656408a6",
-      "bytes": 5032,
+      "sha256": "a114c4d62ff5271c1b1c176f1b1b242bcb1a41d443cede7b74f58708c56aadc6",
+      "bytes": 5370,
       "contentType": "text/css; charset=utf-8",
-      "compressedBytes": 1498
+      "compressedBytes": 1591
     },
     {
       "logicalPath": "food-motif-picker.js",
       "source": "food-motif-picker.js",
-      "sha256": "dd0f587e53adb239bca9ff6c2686365ab2fe4e90e10e8fe937438a291e1ff92e",
-      "bytes": 5161,
+      "sha256": "70e0b50d22c138564061cd57c6cfa680012c35f21e45bee1846f4efc6fca0509",
+      "bytes": 5419,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 1996
+      "compressedBytes": 2086
+    },
+    {
+      "logicalPath": "food-motifs-savory.js",
+      "source": "food-motifs-savory.js",
+      "sha256": "bcb6f0d9beb90a2ab68005767c081556746f5ac24c0634de707c1e899dc10aaa",
+      "bytes": 12958,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 4799
+    },
+    {
+      "logicalPath": "food-motifs-specialties.js",
+      "source": "food-motifs-specialties.js",
+      "sha256": "9298b477f90f0a9dece7d57179eaa897037d3cc0ff38f1fb9fa7f13b0c0b2821",
+      "bytes": 13564,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 4869
+    },
+    {
+      "logicalPath": "food-motifs-staples.js",
+      "source": "food-motifs-staples.js",
+      "sha256": "9e689c4342f4f205767198c0fbfad1f94b52faeb0a02f7f2985ec590e80762c8",
+      "bytes": 14216,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 5227
     },
     {
       "logicalPath": "food-motifs.js",
       "source": "food-motifs.js",
-      "sha256": "c6181eaa3543c4faa8760f7f26271a12354be580a1c6382e1350c2507f9cb64f",
-      "bytes": 14292,
+      "sha256": "2c321c39f9d75cc96d52c364afda21147b502359734304a4914701dadd9e8db3",
+      "bytes": 9678,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 5764
+      "compressedBytes": 4034
     },
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "26d2cff37bf15de7256f77d3b724781f57c2d4cd7586f5148b62047da67b972c",
-      "bytes": 23886,
+      "sha256": "72d589d00558bd9e2e95b0497f6acb64b996513bb7eba957ad081d80160d0805",
+      "bytes": 23896,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 6790
+      "compressedBytes": 6801
     },
     {
       "logicalPath": "logo-editor.css",
