@@ -14,7 +14,7 @@ import {cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSu
 import {createTemporaryProductEditor} from './temporary-product-editor.js?v=62d21914cd90';
 import {createSurfaceEditor} from './surface-editor.js?v=95cb8f92bb48';
 import {createOrderTools} from './order-tools.js?v=71d489bd7629';
-import {createProductFinder} from './product-finder.js?v=8fcc31c1ae9c';
+import {createProductFinder} from './product-finder.js?v=f4f2b6a84ea3';
 import {buildCustomerRecord,exportCustomerWorkbook} from './customer-records-core.js?v=470baaf6adb6';
 import {createCustomerRecordStore} from './customer-records-store.js?v=e78de209af08';
 import {createCustomerRecordsView} from './customer-records.js?v=7a54315ea8a1';

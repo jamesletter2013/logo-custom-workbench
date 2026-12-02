@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "e976f94e7b87aaa5a5d6b346bc7ecbc3042a0a86ad9491d14ce73d40f546b79c",
+  "sourceSha256": "498e0f87d42542612fa778bde96b4ae73170f561c643e872e4735ffdf1bdf277",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "4c5820fa252091cf20b221c0e24e8bff6ee0f216d2474e65fa878f4abe99babe",
+      "sha256": "adefde81941480961806e0c05e62c1f0709603715bb1db29d05fba7feaf66c27",
       "bytes": 103892,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 30243
+      "compressedBytes": 30242
     },
     {
       "logicalPath": "arc-core.js",
@@ -1656,10 +1656,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "31cc4896e97ab1d75df3bed69e7e913ee7ae51b48d35cba863de40a9c59c33b1",
+      "sha256": "5210c45a1f23025ed5398b1b84214557fd489c9577c7bcd9ce978fbe2cde6302",
       "bytes": 25445,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 7271
+      "compressedBytes": 7270
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1736,18 +1736,18 @@
     {
       "logicalPath": "product-finder.css",
       "source": "product-finder.css",
-      "sha256": "9d965a98c60abeb3dcbd8ac2e31121050704385cf0639dc161c3fe8b4245cb77",
-      "bytes": 5538,
+      "sha256": "52e4f19528e9ca981632ad177b4b946ead39f57493763b08458effc65c11ca59",
+      "bytes": 7042,
       "contentType": "text/css; charset=utf-8",
-      "compressedBytes": 1716
+      "compressedBytes": 1987
     },
     {
       "logicalPath": "product-finder.js",
       "source": "product-finder.js",
-      "sha256": "8fcc31c1ae9c208fb03665a814487e6ab6fddf0dc9cd45b193b44dc2f9995e01",
-      "bytes": 33157,
+      "sha256": "f4f2b6a84ea3a36d1a727a7f63f85d556e54c64f487f187ecd69f68b89ec77a6",
+      "bytes": 44950,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 10503
+      "compressedBytes": 13519
     },
     {
       "logicalPath": "product-match-core.js",
@@ -1756,6 +1756,14 @@
       "bytes": 6785,
       "contentType": "text/javascript; charset=utf-8",
       "compressedBytes": 2605
+    },
+    {
+      "logicalPath": "product-query-regions.js",
+      "source": "product-query-regions.js",
+      "sha256": "90f4267373c580ca5a006455aa056ff7d34ea58536cd62b3e230cbb6a3b26edc",
+      "bytes": 3326,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 1299
     },
     {
       "logicalPath": "products.json",
