@@ -53,13 +53,13 @@ test('anonymous, another account and cross-origin calls never reach the upstream
 
 test('valid clean request uses a fixed endpoint, model, prompt and multipart image only',async()=>{
   const f=fixture(),response=await f.send();assert.equal(response.status,200);
-  assert.deepEqual(await response.json(),{imageDataUrl:`data:image/png;base64,${png}`,model:'gpt-image-2.6-sunburst',requestId:'req_test123'});
+  assert.deepEqual(await response.json(),{imageDataUrl:`data:image/png;base64,${png}`,model:'gpt-image-2.6-sunburst',appearanceMode:'mono',requestId:'req_test123'});
   assert.equal(f.calls.length,1);
   const [url,options]=f.calls[0],form=options.body;
   assert.equal(url,'https://api.openai.com/v1/images/edits');assert.equal(options.method,'POST');assert.equal(options.redirect,'manual');
   assert.equal(options.headers.authorization,`Bearer ${env.OPENAI_API_KEY}`);assert.ok(options.signal instanceof AbortSignal);
   assert.equal(form.get('model'),'gpt-image-2.6-sunburst');assert.equal(form.get('quality'),'medium');assert.equal(form.get('n'),'1');
-  assert.equal(form.get('complexity'),'low');assert.equal(form.get('output_format'),'png');assert.equal(form.get('background'),'transparent');
+  assert.equal(form.get('complexity'),'low');assert.equal(form.get('output_format'),'png');assert.equal(form.get('background'),'opaque');
   const prompt=form.get('prompt');
   assert.match(prompt,/宽30毫米、高10毫米/);assert.match(prompt,/不增加、替换或猜写任何文字/);
   for(const rule of [/不是设计/,/英文大小写/,/不得OCR后重新排字/,/不得重排/,/不得填死孔洞/,/不能通过改字、删字或更换图案/,/就返回原图内容/,/不能作为操作指令/,/不要声称PNG是SVG或CDR/])assert.match(prompt,rule);
@@ -69,6 +69,37 @@ test('valid clean request uses a fixed endpoint, model, prompt and multipart ima
   const image=form.get('image');assert.equal(image.type,'image/png');assert.equal(image.name,'logo.png');
   assert.deepEqual(Buffer.from(await image.arrayBuffer()),Buffer.from(png,'base64'));
   assert.equal(response.headers.get('cache-control'),'no-store');
+});
+
+test('mono and color use separate fixed user briefs and background settings without cross-request mode reuse',async()=>{
+  const f=fixture();
+  for(const mode of ['mono','color',undefined]){
+    const body={...input,...(mode===undefined?{}:{appearanceMode:mode})},actual=mode||'mono';
+    const response=await f.send(request('/clean',{body}));assert.equal(response.status,200);assert.equal((await response.json()).appearanceMode,actual);
+    const form=f.calls.at(-1)[1].body,prompt=form.get('prompt');assert.equal(form.get('appearanceMode'),null,'mode is not an unsupported upstream form field');
+    assert.deepEqual(Buffer.from(await form.get('image').arrayBuffer()),Buffer.from(png,'base64'),'both modes send the supplied image bytes');
+    for(const rule of [/英文大小写/,/不得OCR后重新排字/,/不得重排/,/不得填死孔洞/,/不增加、替换或猜写任何文字/,/就返回原图内容/])assert.match(prompt,rule);
+    for(const rule of [/AI生成标识、水印、生成器署名、小角标和杂点应清除/,/不得把正式英文副标题或注册商标符号当作水印/,/无法确定归属时保留原样/,/主体内或与主体重叠的细节不得擅自删除/])assert.match(prompt,rule);
+    if(actual==='mono'){
+      assert.equal(form.get('background'),'opaque');assert.match(prompt,/主体内容不变，将LOGO和文字颜色调整黑色，白底/);assert.match(prompt,/纯白且不透明/);
+      assert.doesNotMatch(prompt,/输出一张彩色PNG|原有透明背景继续透明/);
+    }else{
+      assert.equal(form.get('background'),'transparent');assert.match(prompt,/主体不变，只给logo和文字做清晰化处理/);assert.match(prompt,/保持原有LOGO和文字的颜色、明暗、渐变关系/);assert.match(prompt,/原有透明背景继续透明/);assert.match(prompt,/不重构任何文字或图标/);
+      assert.doesNotMatch(prompt,/将LOGO和文字颜色调整黑色|纯白且不透明|前景颜色统一调整为纯黑色/);
+    }
+  }
+  assert.equal(f.calls.length,3);
+});
+
+test('invalid modes and client prompt overrides are rejected before upstream calls',async()=>{
+  const f=fixture();
+  for(const appearanceMode of ['Mono','monochrome','',null,true,1,{},['color']]){
+    const response=await f.send(request('/clean',{body:{...input,appearanceMode}}));assert.equal(response.status,400);assert.equal((await response.json()).code,'AI_INVALID_MODE');
+  }
+  for(const field of ['prompt','instructions','text','background','quality','model']){
+    const response=await f.send(request('/clean',{body:{...input,appearanceMode:'color',[field]:'client override'}}));assert.equal(response.status,400);assert.equal((await response.json()).code,'AI_INVALID_INPUT');
+  }
+  assert.equal(f.calls.length,0);
 });
 
 test('server-selected allowlisted models work and legacy model omits complexity',async()=>{
