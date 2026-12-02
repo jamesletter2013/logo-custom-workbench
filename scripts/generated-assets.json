@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "48056bf4eb0da2cae2ba9cacd8edb56d111acc5c689d09d1f791cd95c15924c8",
+  "sourceSha256": "e03169ad69f69028d01969ef9a21fdfe8fdddf65fa480f5475a9ee17a2cd26c2",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -1536,10 +1536,10 @@
     {
       "logicalPath": "downloads/order-helper-macos.zip",
       "source": "downloads/order-helper-macos.zip",
-      "sha256": "4c27aa33cdc4e3f8a2c3e96b570f218800a2fbe4f31ea4515d85db610ec31b0e",
-      "bytes": 398498,
+      "sha256": "de075794f8e58fd94ecccdaafadafa1dd72ef974ee9f793ef52d5627511661e4",
+      "bytes": 459905,
       "contentType": "application/octet-stream",
-      "compressedBytes": 394959
+      "compressedBytes": 456044
     },
     {
       "logicalPath": "font-catalog.js",
@@ -1640,7 +1640,7 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "d68cad8faee0f52a9283688c6c7ccf8e55f591080974a16e49647de3d0ff37a6",
+      "sha256": "e198137ed6cd9f1fab7fb1b1d2d823c1faead083d623b9947dc25c20c4d22581",
       "bytes": 25515,
       "contentType": "text/html; charset=utf-8",
       "compressedBytes": 7333

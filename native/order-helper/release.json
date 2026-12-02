@@ -1,5 +1,5 @@
 {
-  "version": "1.5.0",
+  "version": "1.5.1",
   "capabilities": [
     "order-text-and-files",
     "logo-plt-filename",
@@ -12,5 +12,5 @@
     "macOS 13+ arm64",
     "macOS 13+ x86_64"
   ],
-  "sha256": "4c27aa33cdc4e3f8a2c3e96b570f218800a2fbe4f31ea4515d85db610ec31b0e"
+  "sha256": "de075794f8e58fd94ecccdaafadafa1dd72ef974ee9f793ef52d5627511661e4"
 }

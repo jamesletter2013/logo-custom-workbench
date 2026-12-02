@@ -13,7 +13,7 @@ let allowedOrigins: Set<String> = [
 ]
 let port: UInt16 = 47831
 let maximumBody = 24 * 1024 * 1024
-let helperVersion = "1.5.0"
+let helperVersion = "1.5.1"
 let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search", "product-image-cache", "wecom-draft-fill"] + { () -> [String] in
     if #available(macOS 14.0, *) { return ["product-image-subject"] }
     return []
@@ -737,56 +737,116 @@ struct WecomLayoutReader<Node: Equatable> {
 }
 struct WecomComposerLayout<Node> {
     let group: Node
+    let headerContainer: Node
+    let headerBranch: Node
     let header: Node
     let title: String
 }
-func requireWecomComposer<Node: Equatable>(_ candidate: Node, window: Node,
-                                          reader: WecomLayoutReader<Node>) throws -> WecomComposerLayout<Node> {
-    let fail = HelperError("未识别到企业微信当前聊天的普通消息输入框，未填入；请关闭备注、侧栏或弹窗并点击聊天底部输入框")
-    var ancestor: Node? = candidate, reachedWindow = false
+struct WecomLayoutInspection<Node> {
+    let layout: WecomComposerLayout<Node>?
+    let failures: [String]
+    let metadata: [String: Any]
+}
+func inspectWecomComposer<Node: Equatable>(_ candidate: Node, window: Node,
+                                          reader: WecomLayoutReader<Node>) -> WecomLayoutInspection<Node> {
+    var gates: [String: Bool] = [:], failures: [String] = []
+    func gate(_ name: String, _ passed: Bool) { gates[name] = passed; if !passed { failures.append(name) } }
+    // Metadata deliberately contains role constants, indexes, counts and
+    // booleans only. No AXValue, title, description, chat or draft is emitted.
+    func safeRole(_ node: Node?) -> String {
+        guard let node, let role = reader.role(node), role.hasPrefix("AX"), role.count < 80 else { return "unavailable" }
+        return role
+    }
+    var ancestor: Node? = candidate, reachedWindow = false, ancestorsSafe = true, ancestorRoles: [String] = []
     for _ in 0..<24 {
         guard let node = ancestor else { break }
-        if reader.modal(node) || [kAXSheetRole, kAXDialogSubrole].contains(reader.role(node) ?? "") || reader.subrole(node) == kAXDialogSubrole { throw fail }
+        ancestorRoles.append(safeRole(node))
+        if reader.modal(node) || [kAXSheetRole, kAXDialogSubrole].contains(reader.role(node) ?? "") || reader.subrole(node) == kAXDialogSubrole { ancestorsSafe = false }
         if node == window { reachedWindow = true; break }
         ancestor = reader.parent(node)
     }
-    guard reachedWindow, reader.role(candidate) == kAXTextAreaRole, reader.writableEditor(candidate),
-          let scroll = reader.parent(candidate), reader.role(scroll) == kAXScrollAreaRole,
-          let group = reader.parent(scroll), reader.role(group) == kAXSplitGroupRole else { throw fail }
-    let scrollChildren = reader.children(scroll)
-    guard scrollChildren.filter({ reader.role($0) == kAXTextAreaRole }) == [candidate],
-          scrollChildren.allSatisfy({ $0 == candidate || reader.role($0) == kAXScrollBarRole }) else { throw fail }
-    let siblings = reader.children(group)
-    guard let index = siblings.firstIndex(of: scroll), index > 0, index + 1 < siblings.count,
-          reader.role(siblings[index - 1]) == kAXSplitterRole,
-          reader.role(siblings[index + 1]) == kAXButtonRole, reader.labels(siblings[index + 1]).contains("表情"),
-          siblings.contains(where: { reader.role($0) == kAXButtonRole && reader.labels($0).contains("查找聊天记录") }),
-          siblings[..<index].contains(where: { reader.role($0) == kAXScrollAreaRole && reader.children($0).contains(where: { reader.role($0) == kAXTableRole }) }),
-          let outer = reader.parent(group), reader.role(outer) == kAXSplitGroupRole else { throw fail }
-    let outerChildren = reader.children(outer)
-    guard let groupIndex = outerChildren.firstIndex(of: group), groupIndex > 0 else { throw fail }
-    // Group-chat headers are the editable name immediately following the
-    // "add members" button. File Transfer Assistant exposes a static header.
-    // Other static text (message previews, group descriptions) is not a header.
-    for headerIndex in (0..<groupIndex).reversed() {
-        let header = outerChildren[headerIndex]
-        guard let title = reader.value(header), !title.isEmpty, title.count <= 200 else { continue }
-        if reader.role(header) == kAXStaticTextRole && title == "文件传输助手" {
-            return WecomComposerLayout(group: group, header: header, title: title)
-        }
-        if reader.role(header) == kAXTextFieldRole, headerIndex > 0,
-           reader.role(outerChildren[headerIndex - 1]) == kAXButtonRole,
-           reader.labels(outerChildren[headerIndex - 1]).contains("添加群成员") {
-            return WecomComposerLayout(group: group, header: header, title: title)
+    gate("ancestors_safe", ancestorsSafe); gate("reached_window", reachedWindow)
+    gate("text_area", reader.role(candidate) == kAXTextAreaRole)
+    gate("writable_editor", reader.writableEditor(candidate))
+    let scroll = reader.parent(candidate), group = scroll.flatMap(reader.parent), outer = group.flatMap(reader.parent)
+    gate("parent_scroll", scroll.map { reader.role($0) == kAXScrollAreaRole } ?? false)
+    gate("composer_split_group", group.map { reader.role($0) == kAXSplitGroupRole } ?? false)
+    let scrollChildren = scroll.map(reader.children) ?? []
+    gate("scroll_children", scrollChildren.filter({ reader.role($0) == kAXTextAreaRole }) == [candidate] &&
+         scrollChildren.allSatisfy({ $0 == candidate || reader.role($0) == kAXScrollBarRole }))
+    let siblings = group.map(reader.children) ?? [], index = scroll.flatMap { siblings.firstIndex(of: $0) }
+    gate("composer_index", index.map { $0 > 0 && $0 + 1 < siblings.count } ?? false)
+    let previous: Node? = index.flatMap { $0 > 0 ? siblings[$0 - 1] : nil }
+    let next: Node? = index.flatMap { $0 + 1 < siblings.count ? siblings[$0 + 1] : nil }
+    gate("preceding_separator", previous.map { reader.role($0) == kAXSplitterRole } ?? false)
+    gate("following_emoji", next.map { reader.role($0) == kAXButtonRole && reader.labels($0).contains("表情") } ?? false)
+    gate("history_table", index.map { cursor in
+        siblings[..<cursor].contains { reader.role($0) == kAXScrollAreaRole && reader.children($0).contains { reader.role($0) == kAXTableRole } }
+    } ?? false)
+    gate("history_search", siblings.contains { reader.role($0) == kAXButtonRole && reader.labels($0).contains("查找聊天记录") })
+    gate("outer_split_group", outer.map { reader.role($0) == kAXSplitGroupRole } ?? false)
+    let outerChildren = outer.map(reader.children) ?? [], immediateGroupIndex = group.flatMap { outerChildren.firstIndex(of: $0) }
+    var headerContainer = outer, headerBranch = group, crossedWrapper = false, wrapperShapeKnown = true
+    if immediateGroupIndex == 0, let outer, let group {
+        crossedWrapper = true
+        let roles = outerChildren.map { reader.role($0) ?? "" }
+        // Raw AX exposes a wrapper that CUA flattens. Only these two layouts
+        // have been observed: File Transfer Assistant's sole composer child,
+        // and group chat's composer / splitter / member-sidebar triplet.
+        wrapperShapeKnown = outerChildren.first == group &&
+            (roles == [kAXSplitGroupRole] || roles == [kAXSplitGroupRole, kAXSplitterRole, kAXScrollAreaRole])
+        headerContainer = wrapperShapeKnown ? reader.parent(outer) : nil
+        headerBranch = wrapperShapeKnown ? outer : nil
+    }
+    gate("transparent_wrapper_shape", wrapperShapeKnown)
+    gate("header_container_split_group", headerContainer.map { reader.role($0) == kAXSplitGroupRole } ?? false)
+    let headerChildren = headerContainer.map(reader.children) ?? []
+    let groupIndex = headerBranch.flatMap { headerChildren.firstIndex(of: $0) }
+    gate("group_index", groupIndex.map { $0 > 0 } ?? false)
+    var layout: WecomComposerLayout<Node>?, headerCandidates: [[String: Any]] = []
+    if let groupIndex, groupIndex > 0, let group, let headerContainer, let headerBranch {
+        for headerIndex in (0..<groupIndex).reversed() {
+            let header = headerChildren[headerIndex], role = reader.role(header)
+            let value = reader.value(header)
+            let staticTransfer = role == kAXStaticTextRole && (value == "文件传输助手" || reader.labels(header).contains("文件传输助手"))
+            let addMembersBefore = headerIndex > 0 && reader.role(headerChildren[headerIndex - 1]) == kAXButtonRole && reader.labels(headerChildren[headerIndex - 1]).contains("添加群成员")
+            if [kAXStaticTextRole, kAXTextFieldRole].contains(role ?? "") {
+                headerCandidates.append(["index": headerIndex, "role": safeRole(header), "hasValue": value != nil,
+                                         "nonemptyValue": value?.isEmpty == false, "staticTransfer": staticTransfer, "addMembersBefore": addMembersBefore])
+            }
+            if layout == nil && staticTransfer {
+                layout = WecomComposerLayout(group: group, headerContainer: headerContainer, headerBranch: headerBranch, header: header, title: "文件传输助手")
+            } else if layout == nil && role == kAXTextFieldRole && addMembersBefore,
+                      let title = value, !title.isEmpty, title.count <= 200 {
+                layout = WecomComposerLayout(group: group, headerContainer: headerContainer, headerBranch: headerBranch, header: header, title: title)
+            }
         }
     }
-    throw fail
+    gate("stable_header", layout != nil)
+    let metadata: [String: Any] = ["gates": gates, "failedStages": failures, "ancestorRoles": ancestorRoles,
+                                  "candidateRole": safeRole(candidate), "parentRole": safeRole(scroll), "groupRole": safeRole(group),
+                                  "outerRole": safeRole(outer), "scrollChildRoles": scrollChildren.map { safeRole($0) },
+                                  "groupChildRoles": siblings.map { safeRole($0) }, "composerIndex": index ?? -1,
+                                  "previousRole": safeRole(previous), "nextRole": safeRole(next), "groupIndex": groupIndex ?? -1,
+                                  "immediateGroupIndex": immediateGroupIndex ?? -1, "crossedWrapper": crossedWrapper,
+                                  "headerContainerRole": safeRole(headerContainer), "headerContainerChildRoles": headerChildren.map { safeRole($0) },
+                                  "headerCandidates": headerCandidates]
+    return WecomLayoutInspection(layout: layout, failures: failures, metadata: metadata)
 }
+func requireWecomComposer<Node: Equatable>(_ candidate: Node, window: Node,
+                                          reader: WecomLayoutReader<Node>) throws -> WecomComposerLayout<Node> {
+    let inspected = inspectWecomComposer(candidate, window: window, reader: reader)
+    guard inspected.failures.isEmpty, let layout = inspected.layout else {
+        throw HelperError("未识别到企业微信当前聊天的普通消息输入框（WLAYOUT_\(inspected.failures.first ?? "unknown")），未填入；请关闭备注、侧栏或弹窗并点击聊天底部输入框")
+    }
+    return layout
+}
+
 func wecomRowLabelsMatch(_ labels: [String], title: String) -> Bool {
     labels.contains { $0 == title || $0.hasPrefix(title + " ") || $0.hasPrefix(title + "\n") }
 }
 private func axLabels(_ element: AXUIElement) -> [String] {
-    [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute].compactMap { axString(element, $0) }.filter { !$0.isEmpty }
+    [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXIdentifierAttribute].compactMap { axString(element, $0) }.filter { !$0.isEmpty }
 }
 private func nativeWecomLayoutReader() -> WecomLayoutReader<AXUIElement> {
     WecomLayoutReader(role: { axString($0, kAXRoleAttribute) }, subrole: { axString($0, kAXSubroleAttribute) },
@@ -795,9 +855,108 @@ private func nativeWecomLayoutReader() -> WecomLayoutReader<AXUIElement> {
                       modal: { (axValue($0, kAXModalAttribute) as? NSNumber)?.boolValue == true },
                       writableEditor: { axSettable($0, kAXValueAttribute) && axSettable($0, kAXFocusedAttribute) })
 }
+private func wecomSemanticMetadata(_ element: AXUIElement) -> [String: Any] {
+    var result: [String: Any] = [:]
+    let attributes = [("title", kAXTitleAttribute), ("value", kAXValueAttribute), ("description", kAXDescriptionAttribute), ("help", kAXHelpAttribute), ("identifier", kAXIdentifierAttribute)]
+    for (name, attribute) in attributes {
+        let value = axString(element, attribute)
+        result[name] = ["present": value != nil,
+                        "emojiEquals": value == "表情", "emojiContains": value?.contains("表情") == true,
+                        "historyEquals": value == "查找聊天记录", "historyContains": value?.contains("查找聊天记录") == true,
+                        "membersEquals": value == "添加群成员", "membersContains": value?.contains("添加群成员") == true,
+                        "transferEquals": value == "文件传输助手", "transferContains": value?.contains("文件传输助手") == true]
+    }
+    return result
+}
+private func wecomAXStructureMetadata(_ editor: AXUIElement, window: AXUIElement) -> [String: Any] {
+    func role(_ node: AXUIElement) -> String { axString(node, kAXRoleAttribute) ?? "unavailable" }
+    func subrole(_ node: AXUIElement) -> String { axString(node, kAXSubroleAttribute) ?? "unavailable" }
+    var ancestors: [[String: Any]] = [], level: AXUIElement? = editor
+    for depth in 0..<24 {
+        guard let node = level else { break }
+        let rawModal = axValue(node, kAXModalAttribute)
+        var entry: [String: Any] = ["depth": depth, "role": role(node), "subrole": subrole(node), "isMainWindow": axEqual(node, window), "modalPresent": rawModal != nil]
+        if let rawModal {
+            let type = CFGetTypeID(rawModal)
+            entry["modalType"] = type == CFBooleanGetTypeID() ? "boolean" : type == CFNumberGetTypeID() ? "number" : type == CFStringGetTypeID() ? "string" : "other"
+            if let number = rawModal as? NSNumber { entry["modalNumber"] = number.doubleValue; entry["modalBoolean"] = number.boolValue }
+        }
+        ancestors.append(entry)
+        if axEqual(node, window) { break }
+        level = axElement(node, kAXParentAttribute)
+    }
+    var composerButtons: [[String: Any]] = []
+    if let scroll = axElement(editor, kAXParentAttribute), let group = axElement(scroll, kAXParentAttribute) {
+        for (index, child) in axChildren(group).enumerated() where role(child) == kAXButtonRole {
+            composerButtons.append(["index": index, "role": role(child), "attributes": wecomSemanticMetadata(child)])
+        }
+    }
+    var outerLayers: [[String: Any]] = []
+    if let scroll = axElement(editor, kAXParentAttribute), let group = axElement(scroll, kAXParentAttribute) {
+        var current = group
+        for depth in 0..<8 {
+            guard let parent = axElement(current, kAXParentAttribute) else { break }
+            let children = axChildren(parent)
+            var candidates: [[String: Any]] = []
+            for (index, child) in children.enumerated() where [kAXStaticTextRole, kAXTextFieldRole, kAXButtonRole].contains(role(child)) {
+                candidates.append(["index": index, "role": role(child), "hasValue": axString(child, kAXValueAttribute) != nil,
+                                   "nonemptyValue": axString(child, kAXValueAttribute)?.isEmpty == false,
+                                   "attributes": wecomSemanticMetadata(child)])
+            }
+            outerLayers.append(["depth": depth, "parentRole": role(parent), "parentSubrole": subrole(parent),
+                                "childRoles": children.map(role), "currentIndex": children.firstIndex(where: { axEqual($0, current) }) ?? -1,
+                                "headerCandidates": candidates])
+            if axEqual(parent, window) { break }
+            current = parent
+        }
+    }
+    return ["ancestors": ancestors, "composerButtons": composerButtons, "outerLayers": outerLayers]
+}
+
+func wecomLayoutCheck() -> [String: Any] {
+    var result: [String: Any] = ["readOnly": true, "accessibilityTrusted": AXIsProcessTrusted(), "eventPostingTrusted": CGPreflightPostEventAccess()]
+    guard AXIsProcessTrusted() else { result["stage"] = "permission"; return result }
+    let matches = NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == "com.tencent.WeWorkMac" && !$0.isTerminated }
+    result["matchingApplicationCount"] = matches.count
+    guard matches.count == 1, let app = matches.first else { result["stage"] = "application"; return result }
+    let axApp = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(axApp, 1)
+    guard let window = axElement(axApp, kAXMainWindowAttribute), let editor = axElement(axApp, kAXFocusedUIElementAttribute) else {
+        result["stage"] = "main_window_or_focused_element"; return result
+    }
+    let inspection = inspectWecomComposer(editor, window: window, reader: nativeWecomLayoutReader())
+    result["layout"] = inspection.metadata; result["stage"] = inspection.failures.first ?? "layout_ok"
+    result["rawStructure"] = wecomAXStructureMetadata(editor, window: window)
+    result["windowStandard"] = axString(window, kAXSubroleAttribute) == kAXStandardWindowSubrole
+    result["focusedWindowIsMain"] = axEqual(axElement(axApp, kAXFocusedWindowAttribute), window)
+    result["valueReadable"] = axString(editor, kAXValueAttribute) != nil
+    result["valueEmpty"] = axString(editor, kAXValueAttribute)?.isEmpty == true
+    result["numberOfCharactersReadable"] = axValue(editor, kAXNumberOfCharactersAttribute) is NSNumber
+    if let count = axValue(editor, kAXNumberOfCharactersAttribute) as? NSNumber { result["numberOfCharacters"] = count.intValue }
+    result["editorChildCount"] = axChildren(editor).count
+    result["selectedRangeReadable"] = axValue(editor, kAXSelectedTextRangeAttribute) != nil
+    result["valueSettable"] = axSettable(editor, kAXValueAttribute)
+    result["focusSettable"] = axSettable(editor, kAXFocusedAttribute)
+    if let value = axString(editor, kAXValueAttribute) { result["valueUTF16Count"] = value.utf16.count }
+    var rowCount = 0, visited = 0
+    func countRows(_ node: AXUIElement) {
+        visited += 1; guard visited <= 5000 else { return }
+        if axString(node, kAXRoleAttribute) == kAXRowRole, (axValue(node, kAXSelectedAttribute) as? NSNumber)?.boolValue == true { rowCount += 1 }
+        for child in axChildren(node) { countRows(child) }
+    }
+    countRows(window)
+    result["selectedRowCount"] = rowCount; result["treeWithinLimit"] = visited <= 5000
+    if inspection.failures.isEmpty, let layout = inspection.layout {
+        result["selectedChatHeaderMatches"] = (try? wecomChatIdentity(window, layout: layout)) != nil
+    }
+    return result
+}
+
 private struct WecomChatIdentity {
     let row: AXUIElement
     let composerGroup: AXUIElement
+    let headerContainer: AXUIElement
+    let headerBranch: AXUIElement
     let header: AXUIElement
     let title: String
 }
@@ -822,7 +981,8 @@ private func wecomChatIdentity(_ window: AXUIElement, layout: WecomComposerLayou
     guard wecomRowLabelsMatch(labels, title: layout.title) else {
         throw HelperError("企业微信选中聊天与消息标题不一致，未操作输入框")
     }
-    return WecomChatIdentity(row: selected[0], composerGroup: layout.group, header: layout.header, title: layout.title)
+    return WecomChatIdentity(row: selected[0], composerGroup: layout.group, headerContainer: layout.headerContainer,
+                             headerBranch: layout.headerBranch, header: layout.header, title: layout.title)
 }
 
 func wecomDraftMatches(_ actual: String, numberOfCharacters: Int, insertedText: String) -> Bool {
@@ -903,6 +1063,7 @@ final class NativeWecomDraftDriver: WecomDraftDriver {
         let layout = try requireOrdinaryEditor(editor, in: window)
         let current = try wecomChatIdentity(window, layout: layout)
         guard axEqual(current.row, chat.row), axEqual(current.composerGroup, chat.composerGroup),
+              axEqual(current.headerContainer, chat.headerContainer), axEqual(current.headerBranch, chat.headerBranch),
               axEqual(current.header, chat.header), current.title == chat.title else {
             throw HelperError("企业微信当前聊天已变化，已停止；请检查当前草稿，勿重复填入")
         }
@@ -1207,7 +1368,21 @@ func selfTestWecomDraft() throws -> [String: Any] {
                                              modal: { layoutNodes[$0]?.modal ?? false }, writableEditor: { layoutNodes[$0]?.writable ?? false })
     let validFileTransfer = try requireWecomComposer(9, window: 1, reader: layoutReader)
     try require(validFileTransfer.group == 4 && validFileTransfer.header == 3 && validFileTransfer.title == "文件传输助手", "实测文件传输助手布局")
+    layoutNodes[3]?.value = nil; layoutNodes[3]?.labels = ["文件传输助手"]
+    let labeledTransfer = try requireWecomComposer(9, window: 1, reader: layoutReader)
+    try require(labeledTransfer.title == "文件传输助手", "文件传输助手静态header只有title或description时仍可识别")
+    layoutNodes[3]?.value = "文件传输助手"; layoutNodes[3]?.labels = []
+    let diagnostic = inspectWecomComposer(9, window: 1, reader: layoutReader)
+    let diagnosticData = try JSONSerialization.data(withJSONObject: diagnostic.metadata)
+    let diagnosticString = String(data: diagnosticData, encoding: .utf8) ?? ""
+    try require(!diagnosticString.contains("文件传输助手"), "诊断不包含聊天名或任何用户文字")
     let originalLayout = layoutNodes
+    // The raw File Transfer Assistant has a transparent single-child wrapper.
+    layoutNodes[15] = LayoutNode(role: kAXSplitGroupRole, parent: 2, children: [4])
+    layoutNodes[4]?.parent = 15; layoutNodes[2]?.children = [3, 15]
+    let wrappedTransfer = try requireWecomComposer(9, window: 1, reader: layoutReader)
+    try require(wrappedTransfer.headerContainer == 2 && wrappedTransfer.headerBranch == 15 && wrappedTransfer.header == 3, "实测文件传输助手透明wrapper及身份")
+    layoutNodes = originalLayout
     func mustRejectLayout(_ candidate: Int, _ message: String) throws {
         var rejected = false
         do { _ = try requireWecomComposer(candidate, window: 1, reader: layoutReader) } catch { rejected = true }
@@ -1233,8 +1408,23 @@ func selfTestWecomDraft() throws -> [String: Any] {
     layoutNodes[3]?.role = kAXTextFieldRole; layoutNodes[3]?.value = "测试交接群"
     layoutNodes[14] = LayoutNode(role: kAXButtonRole, labels: ["添加群成员"], parent: 2)
     layoutNodes[2]?.children = [14, 3, 4]
+    let groupWithoutWrapper = layoutNodes
+    layoutNodes[15] = LayoutNode(role: kAXSplitGroupRole, parent: 2, children: [4, 16, 17])
+    layoutNodes[16] = LayoutNode(role: kAXSplitterRole, parent: 15)
+    layoutNodes[17] = LayoutNode(role: kAXScrollAreaRole, parent: 15)
+    layoutNodes[4]?.parent = 15; layoutNodes[2]?.children = [14, 3, 15]
     let validGroup = try requireWecomComposer(9, window: 1, reader: layoutReader)
-    try require(validGroup.title == "测试交接群", "实测群聊标题布局")
+    try require(validGroup.title == "测试交接群" && validGroup.headerContainer == 2 && validGroup.headerBranch == 15, "实测群聊带成员侧栏wrapper及稳定header")
+    let validWrappedGroup = layoutNodes
+    layoutNodes[15]?.children = [4, 17, 16]
+    try mustRejectLayout(9, "未知wrapper子项顺序被拒绝")
+    layoutNodes = validWrappedGroup; layoutNodes[15]?.children.append(14)
+    try mustRejectLayout(9, "wrapper额外按钮被拒绝")
+    layoutNodes = validWrappedGroup
+    layoutNodes[18] = LayoutNode(role: kAXSplitGroupRole, parent: 2, children: [15])
+    layoutNodes[15]?.parent = 18; layoutNodes[2]?.children = [14, 3, 18]
+    try mustRejectLayout(9, "只跨一层wrapper，不穿透未知多层布局")
+    layoutNodes = validWrappedGroup
     try require(wecomRowLabelsMatch(["测试交接群 甲: 旧消息", "10:00"], title: validGroup.title) &&
                 wecomRowLabelsMatch(["测试交接群 [草稿] 订单信息", "刚刚"], title: validGroup.title), "新消息、时间和本次草稿不会改变会话身份")
     try require(!wecomRowLabelsMatch(["别的群 甲: 测试交接群"], title: validGroup.title), "预览内容提及会话名不等于选中同一会话")
@@ -1321,6 +1511,9 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--product-se
 } else if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--recognize" {
     do { try printJSON(recognize(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))) }
     catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
+} else if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--wecom-layout-check" {
+    do { try printJSON(wecomLayoutCheck()) }
+    catch { try? printJSON(["error": "layout_metadata_failed"]); exit(1) }
 } else if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--self-test-wecom" {
     do { try printJSON(selfTestWecomDraft()) }
     catch { try? printJSON(["error": error.localizedDescription]); exit(1) }

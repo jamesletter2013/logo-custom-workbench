@@ -6,7 +6,7 @@ import {release} from 'node:os';
 import {fileURLToPath} from 'node:url';
 
 const run = promisify(execFile);
-const version = '1.5.0';
+const version = '1.5.1';
 const capabilities = ['order-text-and-files', 'logo-plt-filename', 'product-image-search', 'product-image-cache', 'product-image-subject', 'wecom-draft-fill'];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, '.native-build');
@@ -22,7 +22,7 @@ await writeFile(path.join(bundle, 'Contents/Info.plist'), `<?xml version="1.0" e
 <key>CFBundleExecutable</key><string>OrderHelper</string>
 <key>CFBundleIdentifier</key><string>local.logo-studio.order-helper</string>
 <key>CFBundleName</key><string>定制交接助手</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
