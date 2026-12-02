@@ -7,12 +7,13 @@ const versionSignature = p => JSON.stringify([p.id, p.revision, p.confirmed?.rev
 const handoffSignature = p => JSON.stringify([versionSignature(p), orderSignature(p)]);
 const supportedImage = file => file && ['image/png', 'image/jpeg', 'image/webp'].includes(file.type);
 
-export function createOrderTools({getState, readImage, applyOrder, makePacket, onStateChange, onError, onNotice = () => {}}) {
+export function createOrderTools({getState, readImage, applyOrder, setScreenshot, clearOrder, makePacket, onStateChange, onError, onNotice = () => {}}) {
   let recognizing = false, copying = false, copyingText = false;
   let seenProject = getState().project.id, seenVersion = versionSignature(getState().project), seenOrder = orderSignature(getState().project);
-  let sourceEpoch = 0;
+  let sourceEpoch = 0, captureEpoch = 0;
   const panel = $('customerName').closest('.order-panel');
   const zone = $('orderPasteZone');
+  const screenshotDialog = $('orderScreenshotDialog');
   function status(message, error = false) {
     $('orderCaptureStatus').textContent = message;
     $('orderCaptureStatus').classList.toggle('error', error);
@@ -22,7 +23,11 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
   function failed(error) { const links = $('orderHelperLinks'); if (links) links.hidden = false; status(error.message || String(error), true); }
   function sync() {
     const {project, issue, busy} = getState();
-    if (seenProject !== project.id) { seenProject = project.id; status('点上方后粘贴订单截图，或粘贴平台复制的订单信息。'); }
+    if (seenProject !== project.id) {
+      seenProject = project.id; captureEpoch++; recognizing = false; $('orderScreenshotInput').value = '';
+      if (screenshotDialog.open) screenshotDialog.close();
+      status('点上方后粘贴订单截图，或粘贴平台复制的订单信息。');
+    }
     const currentVersion = versionSignature(project), currentOrder = orderSignature(project);
     if (seenVersion !== currentVersion || seenOrder !== currentOrder) {
       seenVersion = currentVersion; seenOrder = currentOrder; sourceEpoch++;
@@ -38,25 +43,42 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
     $('chooseOrderScreenshot').disabled = blocked;
     $('orderScreenshotInput').disabled = blocked;
     $('connectOrderHelper').disabled = blocked;
+    const screenshot = project.orderScreenshot;
+    $('orderScreenshotPreview').hidden = !screenshot?.data;
+    for (const id of ['orderScreenshotImage', 'orderScreenshotLarge']) {
+      if (screenshot?.data) { if ($(id).getAttribute('src') !== screenshot.data) $(id).src = screenshot.data; }
+      else $(id).removeAttribute('src');
+    }
+    $('orderScreenshotPreview').title = screenshot?.name || '订单截图';
+    if (!screenshot?.data && screenshotDialog.open) screenshotDialog.close();
+    $('clearOrderData').disabled = copying || copyingText || busy || !(text || screenshot?.data || recognizing);
   }
   async function recognizeFile(file) {
     if (recognizing || copying || copyingText || getState().busy) return;
     if (!supportedImage(file)) return status('请选择 PNG、JPG 或 WebP 订单截图', true);
-    const signature = orderSignature(getState().project);
+    const signature = orderSignature(getState().project), epoch = sourceEpoch, request = ++captureEpoch;
+    const current = () => request === captureEpoch;
     recognizing = true; onStateChange();
     status('正在本机识别订单、客户信息和备注…');
     try {
+      const preview = await readImage(file, 1600);
+      if (!current()) return;
+      if (signature !== orderSignature(getState().project) || epoch !== sourceEpoch) throw new Error('订单已切换或信息已修改，未应用上次截图，请重新粘贴');
+      setScreenshot({data: preview, name: String(file.name || '订单截图').slice(0, 200)});
+      onStateChange();
       const data = await readImage(file, 3600);
+      if (!current()) return;
       const result = await recognizeOrderScreenshot(data);
+      if (!current()) return;
       connected();
-      if (signature !== orderSignature(getState().project)) throw new Error('订单已切换或信息已修改，未应用上次截图，请重新粘贴');
+      if (signature !== orderSignature(getState().project) || epoch !== sourceEpoch) throw new Error('订单已切换或信息已修改，未应用上次截图，请重新粘贴');
       const fields = parseOrderText(result.text, {remarkText: result.remarkText});
       applyOrder(fields);
       const found = [fields.orderNo && '订单号', fields.customerName && '客户', fields.note && '备注', fields.details && '收货 / 商品信息'].filter(Boolean);
       status(`已填入${found.join('、')}，请核对。${fields.noteTruncated ? '截图备注有省略，请展开后截图或粘贴完整备注。' : ''}${/\*/.test(fields.receiver + fields.phone + fields.address) ? '打码内容按原样保留。' : ''}`);
       onNotice($('orderCaptureStatus').textContent);
-    } catch (error) { failed(error); }
-    finally { recognizing = false; $('orderScreenshotInput').value = ''; onStateChange(); }
+    } catch (error) { if (current()) failed(error); }
+    finally { if (current()) { recognizing = false; $('orderScreenshotInput').value = ''; onStateChange(); } }
   }
   panel.addEventListener('paste', event => {
     if (event.defaultPrevented || $('workspaceView').hidden || document.querySelector('dialog[open]')) return;
@@ -67,6 +89,7 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
       const text = event.clipboardData?.getData('text/plain');
       if (!text?.trim()) return;
       event.preventDefault(); event.stopPropagation();
+      if (recognizing || copying || copyingText || getState().busy) return;
       try { applyOrder(parseOrderText(text)); status('已填写复制的订单信息，请核对。'); onNotice('已填写复制的订单信息，请核对。'); }
       catch (error) { status(error.message, true); }
     }
@@ -76,7 +99,20 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
   zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
   zone.addEventListener('drop', event => { event.preventDefault(); event.stopPropagation(); zone.classList.remove('drag-over'); const file = Array.from(event.dataTransfer?.files || []).find(supportedImage); if (file) recognizeFile(file); });
   $('chooseOrderScreenshot').onclick = () => $('orderScreenshotInput').click();
-  $('orderScreenshotInput').onchange = event => { const file = event.target.files[0]; if (file) recognizeFile(file); };
+  $('orderScreenshotInput').onchange = event => { const file = event.target.files[0]; if (file) return recognizeFile(file); };
+  $('orderScreenshotPreview').onclick = () => {
+    if (getState().project.orderScreenshot?.data && !screenshotDialog.open) screenshotDialog.showModal();
+  };
+  $('closeOrderScreenshot').onclick = () => screenshotDialog.close();
+  $('clearOrderData').onclick = () => {
+    if (copying || copyingText || getState().busy) return;
+    captureEpoch++; recognizing = false; $('orderScreenshotInput').value = '';
+    clearOrder();
+    if (screenshotDialog.open) screenshotDialog.close();
+    $('handoffState').textContent = '订单已清空，请填写新订单后重新确认。';
+    status('已清空订单截图、客户、订单编号、备注和收货 / 商品信息。');
+    onStateChange(); onNotice('订单信息已清空');
+  };
   $('connectOrderHelper').onclick = async () => {
     if (recognizing || copying || copyingText || getState().busy) return;
     try { await connectOrderHelper(); connected(); status('本机助手已连接，可粘贴订单截图'); onNotice('本机助手已连接'); }

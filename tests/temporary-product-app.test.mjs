@@ -26,7 +26,7 @@ const trace={rings:[[[0,0],[4,0],[4,2],[0,2],[0,0]]],bounds:{minX:0,minY:0,maxX:
 function fixture(){
   const elements=new Map(),units=Array.from({length:4},()=>({textContent:'mm'})),calls=[],writes=[],downloads=[],mimeCalls=[],texts=[],images=new Map(),imageGates=new Map();let sequence=0,dbFailure=null;const hooks={commit:async()=>{}};
   const element=(id='')=>({id,value:'',checked:false,disabled:false,hidden:false,textContent:'',innerHTML:'',dataset:{},style:{},children:[],open:false,
-    classList:{toggle(){},add(){},remove(){}},addEventListener(){},closest:()=> $('orderPanel'),setAttribute(name,value){this[name]=value;},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},showModal(){this.open=true;},close(){this.open=false;}});
+    classList:{toggle(){},add(){},remove(){}},addEventListener(){},closest:()=> $('orderPanel'),setAttribute(name,value){this[name]=value;},getAttribute(name){return this[name]??null;},removeAttribute(name){delete this[name];},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},showModal(){this.open=true;},close(){this.open=false;}});
   const $=id=>{if(!elements.has(id))elements.set(id,element(id));return elements.get(id);};
   const image=(data,name='product')=>({name,src:data,naturalWidth:600,naturalHeight:400,alpha:[0,128,255]});
   const formal={id:'catalog-formal',name:'正式产品',sku:'FORMAL-001',category:'碗',image:uri('formal','image/jpeg'),catalogVersion:'current',calibrated:true,area:{x:.15,y:.15,width:.7,height:.7,rotationDeg:0},maxWidthMm:120,maxHeightMm:80,defaultWidthMm:30};
@@ -48,7 +48,7 @@ function fixture(){
     artworkColorImages:new Map(),arcTool:{sync(){}},surfaceTool:{active:false,dragging:false,sync(){},deactivate(){}},orderTools:null,
     buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation,buildCustomerRecord,
     customerRecordStore:{commit:async(snapshot,record,options)=>{if(!options.isCurrent())throw new Error('订单已变化');if(dbFailure)throw dbFailure;calls.push(['confirmation-start',structuredClone(record)]);await hooks.commit(snapshot,record,options);writes.push({action:'confirmation',snapshot:structuredClone(snapshot),record:structuredClone(record),plt:structuredClone(options.plt)});}},
-    createOrderTools:config=>config,imageDataUrl:async()=>'',applyRecognizedOrder(){},blobDataURL:async()=>uri('proof'),
+    createOrderTools:config=>config,imageDataUrl:async()=>'',applyRecognizedOrder(){},setOrderScreenshot(){},clearOrderData(){},blobDataURL:async()=>uri('proof'),
     artworkEntries:()=>context.project.objects.filter(object=>object.logoData).map(object=>({object,trace})),
     productionArtwork:()=>composeArtwork(context.project.objects.filter(object=>object.logoData).map(object=>({trace,placement:object.placement}))),
     placementIssue:()=>'',canRemoveArtwork:()=>true,

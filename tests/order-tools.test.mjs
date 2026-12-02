@@ -2,26 +2,36 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
-import {buildOrderText,parseOrderText} from '../web/order-core.js';
+import {buildOrderText,parseOrderText,orderFieldsFromRecognition} from '../web/order-core.js';
 
 const source=(await readFile(new URL('../web/order-tools.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replace('export function createOrderTools','function createOrderTools');
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+const screenshot={type:'image/png',name:'订单截图.png',size:1024};
+const previewData='data:image/png;base64,cHJldmlldw==';
+const ocrData='data:image/png;base64,b3JkZXI=';
 
 function fixture(){
   const elements=new Map(),calls=[],errors=[],clipboard=[],notices=[];
-  const $=id=>{if(!elements.has(id))elements.set(id,{id,disabled:false,hidden:false,textContent:'',value:'',listeners:new Map(),
+  const $=id=>{if(!elements.has(id))elements.set(id,{id,disabled:false,hidden:false,open:false,textContent:'',value:'',listeners:new Map(),
     classList:{add(){},remove(){},toggle(){}},closest:()=> $('orderPanel'),setAttribute(name,value){this[name]=value;},
-    addEventListener(type,handler){this.listeners.set(type,handler);},focus(){},click(){this.onclick?.();}});return elements.get(id);};
+    getAttribute(name){return this[name]??null;},removeAttribute(name){delete this[name];},
+    addEventListener(type,handler){this.listeners.set(type,handler);},focus(){},click(){return this.onclick?.();},
+    showModal(){this.open=true;},close(){this.open=false;this.listeners.get('close')?.();}});return elements.get(id);};
   const state={project:{id:'project-1',orderNo:'6931234567890123456',customerName:'测试客户',note:'最新备注\n白盘不发货',orderDetails:'数量：6件\n地址：测试地址',revision:4,confirmed:{revision:4,at:'2026-12-01T00:00:00Z'}},issue:'',busy:false};
   const packet={orderNo:state.project.orderNo,revision:4,orderText:buildOrderText(state.project),pltFilename:'绿色贝壳.plt',proof:'data:image/png;base64,cHJvb2Y=',plt:'IN;PA0,0;'};
-  const hooks={connect:async()=>({protocol:1,version:'1.1.0'}),makePacket:async()=>packet,copy:async p=>({fileCount:2,textCopied:!!p.orderText.trim(),files:['效果确认.png',p.pltFilename]}),writeText:async()=>{}};
-  const context=vm.createContext({document:{getElementById:$,querySelector:()=>null},navigator:{clipboard:{writeText:async text=>{clipboard.push(text);return hooks.writeText(text);}}},buildOrderText,parseOrderText,
+  const hooks={connect:async()=>({protocol:1,version:'1.1.0'}),makePacket:async()=>packet,copy:async p=>({fileCount:2,textCopied:!!p.orderText.trim(),files:['效果确认.png',p.pltFilename]}),writeText:async()=>{},
+    readImage:async(file,maxEdge)=>maxEdge===1600?previewData:ocrData,recognize:async()=>({text:'订单编号：6931234567890123456\n客户名称：截图客户\n订单备注：截图完整备注'})};
+  const context=vm.createContext({document:{getElementById:$,querySelector:()=>[...elements.values()].find(element=>element.open)||null},navigator:{clipboard:{writeText:async text=>{clipboard.push(text);return hooks.writeText(text);}}},buildOrderText,parseOrderText,
     connectOrderHelper:async options=>{calls.push(['connect',structuredClone(options)]);return hooks.connect(options);},
-    recognizeOrderScreenshot:async image=>{calls.push(['recognize',image]);return {text:'订单编号：6931234567890123456'};},
+    recognizeOrderScreenshot:async image=>{calls.push(['recognize',image]);return hooks.recognize(image);},
     copyOrderFiles:async p=>{calls.push(['copy',structuredClone(p)]);return hooks.copy(p);},
   });
   vm.runInContext(source,context,{filename:'actual-order-tools.js'});
-  let tools;tools=context.createOrderTools({getState:()=>state,readImage:async()=>'',applyOrder:fields=>calls.push(['apply',fields]),
+  let tools;tools=context.createOrderTools({getState:()=>state,readImage:async(file,maxEdge)=>{calls.push(['readImage',file,maxEdge]);return hooks.readImage(file,maxEdge);},
+    applyOrder:fields=>{calls.push(['apply',structuredClone(fields)]);Object.assign(state.project,orderFieldsFromRecognition(state.project,fields));state.project.revision++;state.project.confirmed=null;tools?.sync();},
+    setScreenshot:value=>{calls.push(['screenshot',structuredClone(value)]);state.project.orderScreenshot=value;tools?.sync();},
+    clearOrder:()=>{calls.push(['clear']);Object.assign(state.project,{orderNo:'',customerName:'',note:'',orderDetails:'',orderScreenshot:null,confirmed:null});delete state.project.confirmationDraft;state.project.revision++;tools?.sync();},
     makePacket:async()=>{calls.push(['packet']);return hooks.makePacket();},onStateChange:()=>tools?.sync(),onError:error=>errors.push(error.message),onNotice:message=>notices.push(message)});
   return {$,state,packet,hooks,calls,errors,clipboard,notices,context,tools};
 }
@@ -137,4 +147,86 @@ test('orders with no editable text still copy exactly the confirmed attachments 
   assert.equal(f.$('copyOrderText').disabled,true);assert.equal(f.$('copyHandoff').disabled,false);await f.$('copyHandoff').onclick();
   assert.deepEqual(f.calls.map(call=>call[0]),['connect','packet','copy']);assert.equal(f.calls[2][1].orderText,'');assert.equal(f.clipboard.length,0);assert.equal(f.$('handoffState').textContent,'已复制效果图和PLT');assert.equal(f.errors.length,0);
   const invalid=fixture();Object.assign(invalid.state.project,{orderNo:'',customerName:'',note:'',orderDetails:''});invalid.packet.orderText='';invalid.hooks.copy=async()=>({fileCount:2,textCopied:true});await invalid.$('copyHandoff').onclick();assert.match(invalid.errors[0],/复制不完整/);
+});
+
+test('file selection, image paste, and image drop show the screenshot before OCR and use the larger image for recognition',async()=>{
+  for(const entry of ['file','paste','drop']){
+    const f=fixture(),gate=deferred(),entered=deferred();f.hooks.recognize=image=>{entered.resolve(image);return gate.promise;};
+    const event={target:f.$('orderPasteZone'),preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.propagationStopped=true;}};
+    if(entry==='file')f.$('orderScreenshotInput').onchange({target:{files:[screenshot]}});
+    if(entry==='paste')f.$('orderPanel').listeners.get('paste')({...event,clipboardData:{items:[{kind:'file',getAsFile:()=>screenshot}]}});
+    if(entry==='drop')f.$('orderPasteZone').listeners.get('drop')({...event,dataTransfer:{files:[screenshot]}});
+    assert.equal(await entered.promise,ocrData);
+    assert.deepEqual(structuredClone(f.state.project.orderScreenshot),{data:previewData,name:screenshot.name});
+    assert.equal(f.$('orderScreenshotPreview').hidden,false);
+    assert.equal(f.$('orderScreenshotImage').src,previewData);
+    assert.equal(f.tools.recognizing,true);
+    assert.equal(f.calls.findIndex(call=>call[0]==='screenshot')<f.calls.findIndex(call=>call[0]==='recognize'),true);
+    assert.deepEqual(f.calls.filter(call=>call[0]==='readImage').map(call=>call[2]),[1600,3600]);
+    gate.resolve({text:'订单编号：6931234567890123456\n客户名称：截图客户\n订单备注：截图完整备注'});await settle();
+    assert.equal(f.state.project.customerName,'截图客户');assert.equal(f.tools.recognizing,false);assert.equal(f.errors.length,0);
+  }
+});
+
+test('failed OCR retains a visible screenshot for manual checking without overwriting order fields',async()=>{
+  const f=fixture(),before=buildOrderText(f.state.project);f.hooks.recognize=async()=>{throw new Error('本机助手暂未打开');};
+  f.$('orderScreenshotInput').onchange({target:{files:[screenshot]}});await settle();
+  assert.equal(f.$('orderScreenshotPreview').hidden,false);assert.equal(f.$('orderScreenshotImage').src,previewData);
+  assert.equal(f.state.project.orderScreenshot.data,previewData);assert.equal(buildOrderText(f.state.project),before);
+  assert.deepEqual(f.errors,['本机助手暂未打开']);assert.equal(f.tools.recognizing,false);assert.equal(f.$('clearOrderData').disabled,false);
+});
+
+test('saved screenshot restores its thumbnail, opens for inspection, and disappears with the cleared order',async()=>{
+  const f=fixture();assert.equal(f.$('orderScreenshotPreview').hidden,true);
+  f.state.project.orderScreenshot={data:previewData,name:'历史截图.png'};f.tools.sync();
+  assert.equal(f.$('orderScreenshotPreview').hidden,false);assert.equal(f.$('orderScreenshotImage').src,previewData);
+  f.$('orderScreenshotPreview').onclick();assert.equal(f.$('orderScreenshotDialog').open,true);assert.equal(f.$('orderScreenshotLarge').src,previewData);
+  f.$('closeOrderScreenshot').onclick();assert.equal(f.$('orderScreenshotDialog').open,false);
+  f.$('orderScreenshotPreview').onclick();f.$('clearOrderData').onclick();
+  assert.equal(f.$('orderScreenshotDialog').open,false);assert.equal(f.$('orderScreenshotPreview').hidden,true);
+  assert.equal(f.$('orderScreenshotImage').getAttribute('src'),null);assert.equal(f.$('orderScreenshotLarge').getAttribute('src'),null);
+  assert.equal(buildOrderText(f.state.project),'');assert.equal(f.state.project.orderScreenshot,null);assert.equal(f.state.project.confirmed,null);
+  assert.equal(f.$('clearOrderData').disabled,true);assert.equal(f.calls.filter(call=>call[0]==='clear').length,1);
+});
+
+test('clearing during OCR cancels the pending result and a later screenshot can still be recognized',async()=>{
+  const f=fixture(),gate=deferred(),entered=deferred();f.hooks.recognize=()=>{entered.resolve();return gate.promise;};
+  f.$('orderScreenshotInput').onchange({target:{files:[screenshot]}});await entered.promise;
+  assert.equal(f.$('clearOrderData').disabled,false);f.$('clearOrderData').onclick();assert.equal(f.tools.recognizing,false);
+  gate.resolve({text:'订单编号：6931234567890123456\n客户名称：旧截图客户'});await settle();
+  assert.equal(buildOrderText(f.state.project),'');assert.equal(f.state.project.orderScreenshot,null);assert.equal(f.calls.some(call=>call[0]==='apply'),false);assert.equal(f.errors.length,0);
+  f.hooks.recognize=async()=>({text:'订单编号：8931234567890123456\n客户名称：新客户'});
+  f.$('orderScreenshotInput').onchange({target:{files:[{...screenshot,name:'新截图.png'}]}});await settle();
+  assert.equal(f.state.project.customerName,'新客户');assert.equal(f.state.project.orderScreenshot.name,'新截图.png');assert.equal(f.tools.recognizing,false);
+});
+
+test('clearing while the preview image is still loading prevents both preview storage and OCR',async()=>{
+  const f=fixture(),gate=deferred(),entered=deferred();f.hooks.readImage=()=>{entered.resolve();return gate.promise;};
+  f.$('orderScreenshotInput').onchange({target:{files:[screenshot]}});await entered.promise;
+  f.$('clearOrderData').onclick();gate.resolve(previewData);await settle();
+  assert.equal(buildOrderText(f.state.project),'');assert.equal(f.state.project.orderScreenshot,null);
+  assert.equal(f.calls.some(call=>['screenshot','recognize','apply'].includes(call[0])),false);assert.equal(f.tools.recognizing,false);
+});
+
+test('switching projects closes the previous preview and ignores late OCR success or failure',async()=>{
+  for(const failed of [false,true]){
+    const f=fixture(),gate=deferred(),entered=deferred();f.hooks.recognize=()=>{entered.resolve();return gate.promise;};
+    f.$('orderScreenshotInput').onchange({target:{files:[screenshot]}});await entered.promise;f.$('orderScreenshotPreview').onclick();
+    f.state.project={...f.state.project,id:'project-2',orderNo:'new-order',customerName:'新订单客户',orderScreenshot:null};f.tools.sync();
+    assert.equal(f.$('orderScreenshotDialog').open,false);assert.equal(f.$('orderScreenshotPreview').hidden,true);assert.equal(f.tools.recognizing,false);
+    if(failed)gate.reject(new Error('旧请求失败'));else gate.resolve({text:'订单编号：6931234567890123456\n客户名称：旧客户'});await settle();
+    assert.equal(f.state.project.customerName,'新订单客户');assert.equal(f.state.project.orderScreenshot,null);assert.equal(f.calls.some(call=>call[0]==='apply'),false);assert.equal(f.errors.length,0);
+  }
+});
+
+test('busy processing and both copy operations block order clearing until completion',async()=>{
+  for(const stage of ['busy','writeText','copy']){
+    const f=fixture(),gate=deferred(),entered=deferred(),before=buildOrderText(f.state.project);let pending;
+    if(stage==='busy'){f.state.busy=true;f.tools.sync();}
+    else{f.hooks[stage]=()=>{entered.resolve();return gate.promise;};pending=f.$(stage==='copy'?'copyHandoff':'copyOrderText').onclick();await entered.promise;}
+    assert.equal(f.$('clearOrderData').disabled,true);f.$('clearOrderData').onclick();
+    assert.equal(buildOrderText(f.state.project),before);assert.equal(f.calls.some(call=>call[0]==='clear'),false);
+    if(pending){gate.resolve(stage==='copy'?{fileCount:2,textCopied:true}:undefined);await pending;}else f.state.busy=false;
+    f.tools.sync();assert.equal(f.$('clearOrderData').disabled,false);
+  }
 });

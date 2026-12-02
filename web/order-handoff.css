@@ -1,10 +1,26 @@
 .order-capture { grid-column: 1 / -1; display: grid; gap: 4px; margin-bottom: 0; }
+.order-paste-row { display: flex; gap: 8px; min-width: 0; align-items: stretch; }
+.order-paste-row .order-paste-zone { flex: 1; min-width: 0; }
+.order-screenshot-preview { flex: 0 0 72px; width: 72px; padding: 3px; border: 1px solid #ceced3; border-radius: 8px; background: #fff; color: #515154; cursor: zoom-in; }
+.order-screenshot-preview img { display: block; width: 100%; height: 54px; object-fit: contain; }
+.order-screenshot-preview span { display: block; font-size: 12px; line-height: 1.5; }
+.order-screenshot-preview:focus-visible { outline: 2px solid #b94b15; outline-offset: 2px; }
+.order-screenshot-dialog { width: min(960px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 16px; border: 1px solid #ceced3; border-radius: 14px; overflow: auto; }
+.order-screenshot-dialog::backdrop { background: #17171999; }
+.order-screenshot-dialog .dialog-head { position: sticky; top: -16px; z-index: 1; background: #fff; padding: 8px 0; }
+.order-screenshot-dialog h2 { margin: 0; font-size: 18px; }
+.order-screenshot-dialog > img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .order-paste-zone { width: 100%; min-height: 54px; padding: 6px 10px; border: 1px dashed #bc9a84; border-radius: 9px; background: #fff8f1; text-align: left; color: #6f3e23; font-size: 14px; line-height: 1.5; }
 .order-paste-zone strong, .order-paste-zone span { display: block; }
 .order-paste-zone span { color: #636368; font-weight: 400; }
 .order-paste-zone:focus-visible, .order-paste-zone.drag-over { outline: 2px solid #b94b15; outline-offset: 2px; background: #fff0e2; }
 .order-capture-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; }
 .order-capture-actions .text-button, .order-helper-links .text-button { min-height: 28px; font-size: 14px; }
+.order-helper-settings { color: #636368; font-size: 13px; }
+.order-helper-settings summary { cursor: pointer; }
+.order-helper-settings p { margin: 4px 0; line-height: 1.5; }
+.order-helper-settings .text-button, .order-helper-settings a { font-size: 14px; }
+.order-helper-settings a { margin-left: 10px; color: #934019; }
 .order-helper-links { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; }
 .order-helper-links a { font-size: 14px; color: #934019; }
 .order-capture-status { margin: 0; color: #636368; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }

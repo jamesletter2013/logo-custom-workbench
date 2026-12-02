@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "5f9dd7e6af4d8d8f5c6e77ebfc12ec2a3ab762d85414a7224d11f76c6efef28a",
+  "sourceSha256": "12e92b09bf52d02c3a4947fe81e3ce8f13dbb9aa7eab91f3b70f08355908bc87",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "a64272328bdc2b3d10fcfcd4f21a8998eebe418a40f11b0d90037579e7f7dd44",
-      "bytes": 100535,
+      "sha256": "63ca83eee695fdb78e703151c740b424884890ee2542f82b2fbe9d804e0d647f",
+      "bytes": 101422,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 29314
+      "compressedBytes": 29571
     },
     {
       "logicalPath": "arc-core.js",
@@ -1640,10 +1640,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "e7363959cd9f7f4b19dfa9b4557d17b5a7c909e5a5cff799ec500b34ebe68f11",
-      "bytes": 23896,
+      "sha256": "fbeb7f356c43e447168441167a8bfbfb6f92db2834bcad87b46876c76c0b907a",
+      "bytes": 25053,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 6803
+      "compressedBytes": 7117
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1672,10 +1672,10 @@
     {
       "logicalPath": "order-handoff.css",
       "source": "order-handoff.css",
-      "sha256": "d7abdfc8d4d45d25c6672b92288dcf6f6440dfb73735e64b591cad80f534f438",
-      "bytes": 2635,
+      "sha256": "336efafdc459eaa4d1d40da350c4efca57d4aaabe8ad78f8e108dc8e60f60ded",
+      "bytes": 4066,
       "contentType": "text/css; charset=utf-8",
-      "compressedBytes": 903
+      "compressedBytes": 1216
     },
     {
       "logicalPath": "order-helper-client.js",
@@ -1688,10 +1688,10 @@
     {
       "logicalPath": "order-tools.js",
       "source": "order-tools.js",
-      "sha256": "603f7fcea3d6a5d346bafb352d183d7c3ba6c75a26b7557e76e5bf89ebc7358e",
-      "bytes": 9521,
+      "sha256": "8bd8a5302bad5d9ee862824dda3ac23e08371aacfc1377e92994e9461c98bb6c",
+      "bytes": 11793,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 3112
+      "compressedBytes": 3575
     },
     {
       "logicalPath": "pick-handles.js",

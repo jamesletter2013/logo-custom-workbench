@@ -13,7 +13,7 @@ import {getColorArtworkImage} from './color-artwork.js?v=f38131566019';
 import {cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing} from './preview-core.js?v=bad0e80b6a48';
 import {createTemporaryProductEditor} from './temporary-product-editor.js?v=62d21914cd90';
 import {createSurfaceEditor} from './surface-editor.js?v=95cb8f92bb48';
-import {createOrderTools} from './order-tools.js?v=603f7fcea3d6';
+import {createOrderTools} from './order-tools.js?v=8bd8a5302bad';
 import {createProductFinder} from './product-finder.js?v=24dd0c9e0756';
 import {buildCustomerRecord,exportCustomerWorkbook} from './customer-records-core.js?v=7277bf77f773';
 import {createCustomerRecordStore} from './customer-records-store.js?v=940640c5a294';
@@ -645,7 +645,18 @@ async function makeHandoffPacket(){
 }
 function applyRecognizedOrder(parsed){
   const patch=orderFieldsFromRecognition(project,parsed);
+  if(parsed.orderNo&&parsed.orderNo!==project.orderNo&&!orderTools?.recognizing)project.orderScreenshot=null;
   if(Object.entries(patch).some(([key,value])=>(project[key]||'')!==value)){Object.assign(project,patch);edited('订单截图信息已更新');}
+  syncInputs();syncStatus();
+}
+function setOrderScreenshot(screenshot){
+  project.orderScreenshot=screenshot;scheduleSave();syncStatus();
+}
+function clearOrderData(){
+  const changed=!!(buildOrderText(project)||project.confirmed);
+  Object.assign(project,{orderNo:'',customerName:'',note:'',orderDetails:'',orderScreenshot:null});
+  delete project.confirmationDraft;
+  if(changed)edited('订单信息已清空');else scheduleSave();
   syncInputs();syncStatus();
 }
 
@@ -701,6 +712,7 @@ async function importProject(file){
 function validateProject(value){
   if(value?.schema!=='logo-workbench/2'||!Array.isArray(value.objects))throw new Error('这不是有效的工作台项目文件');
   for(const [key,max]of [['orderNo',100],['customerName',100],['note',2000],['orderDetails',4000]])if(value[key]!=null&&(typeof value[key]!=='string'||value[key].length>max))throw new Error('项目订单信息格式无效或过长');
+  if(value.orderScreenshot!=null){const s=value.orderScreenshot;if(typeof s.data!=='string'||!/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(s.data)||s.data.length>16*1024*1024||typeof s.name!=='string'||s.name.length>200)throw new Error('项目订单截图格式无效或过大');}
   for(const o of value.objects){
     if(o.foodMotif!=null)getFoodMotifAssetTrace(o);
     if(o.logoData&&!/^data:image\/(png|jpeg|webp);base64,/.test(o.logoData))throw new Error('项目图案图片格式不支持');
@@ -877,7 +889,7 @@ async function init(){
   const warning=document.createElement('p');warning.id='placementWarning';warning.hidden=true;$('printAreaInfo').after(warning);
   const output=$('downloadPlt').closest('.output-panel'),order=$('customerName').closest('.order-panel');if(output&&order)output.before(order);
   const positionHint=document.createElement('p');positionHint.className='muted';positionHint.textContent='位置自由选择；以画面中心为0，向右、向下为正。方向键微调，Shift加快移动。';$('centerLogo').parentElement.after(positionHint);
-  orderTools=createOrderTools({getState:()=>({project,issue:productionIssue()||placementIssue(),busy:loading||logoPending||tracePending||productViewPending||confirmationPending}),readImage:imageDataUrl,applyOrder:applyRecognizedOrder,makePacket:makeHandoffPacket,onStateChange:syncStatus,onError:errorToast,onNotice:toast});
+  orderTools=createOrderTools({getState:()=>({project,issue:productionIssue()||placementIssue(),busy:loading||logoPending||tracePending||productViewPending||confirmationPending}),readImage:imageDataUrl,applyOrder:applyRecognizedOrder,setScreenshot:setOrderScreenshot,clearOrder:clearOrderData,makePacket:makeHandoffPacket,onStateChange:syncStatus,onError:errorToast,onNotice:toast});
   productFinder=createProductFinder({anchor:$('findProduct'),getProducts:availableProducts,getState:()=>({projectId:project.id,busy:loading||logoPending||tracePending||productViewPending||confirmationPending}),loadImage:loadProductSearchImage,readImage:imageDataUrl,onSelect:selectFoundProduct,onError:errorToast});
   customerRecordsView=createCustomerRecordsView({root:$('customerRecordsContent'),loadRecords:async()=>{
     if(!customerRecordsMigrated){await customerRecordStore.backfill(await db('getAll','projects'));customerRecordsMigrated=true;}
