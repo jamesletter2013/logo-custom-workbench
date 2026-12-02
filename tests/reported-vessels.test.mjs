@@ -42,3 +42,15 @@ test('the reported18inch poster cannot promote explicitly small bowls, spoons or
     assert.ok(results.slice(0,10).every(r=>r.matchStatus==='similar'),'no unmeasured candidate is asserted to be the18inch SKU');
   }
 });
+
+test('the user-confirmed M-2211 red-white plate ranks first across the whole catalogue despite lighting and incomplete OCR',async()=>{
+  const {f,rank}=await fixture('sku-plate-m2211');
+  for(const text of ['',f.ocrText,f.queryText]){
+    const results=rank(text);assert.ok(results.length>3000);
+    assert.equal(results[0].productId,f.expectedProductId,text);
+    assert.equal(results[0].productName,'M-2211红白');
+    assert.ok(results.findIndex(r=>r.sku==='FTSSPM-22')>0,'the similar thick-rim plate remains reviewable below the confirmed shape');
+    assert.equal(results[0].matchStatus,'similar','the photo does not verify unmeasured dimensions');
+    assert.equal('confidence' in results[0],false);
+  }
+});
