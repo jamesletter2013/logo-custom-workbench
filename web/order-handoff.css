@@ -5,8 +5,8 @@
 .order-screenshot-preview img { display: block; width: 100%; height: 54px; object-fit: contain; }
 .order-screenshot-preview span { display: block; font-size: 12px; line-height: 1.5; }
 .order-screenshot-preview:focus-visible { outline: 2px solid #b94b15; outline-offset: 2px; }
-.order-screenshot-dialog { width: min(960px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 16px; border: 1px solid #ceced3; border-radius: 14px; overflow: auto; }
-.order-screenshot-dialog::backdrop { background: #17171999; }
+.order-screenshot-dialog { width: min(960px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 16px; border: 1px solid #ceced3; border-radius: 14px; overflow: auto; cursor: zoom-out; }
+.order-screenshot-dialog::backdrop { background: #17171999; cursor: zoom-out; }
 .order-screenshot-dialog .dialog-head { position: sticky; top: -16px; z-index: 1; background: #fff; padding: 8px 0; }
 .order-screenshot-dialog h2 { margin: 0; font-size: 18px; }
 .order-screenshot-dialog > img { display: block; max-width: 100%; height: auto; margin: 0 auto; }

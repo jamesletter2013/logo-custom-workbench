@@ -104,6 +104,10 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
     if (getState().project.orderScreenshot?.data && !screenshotDialog.open) screenshotDialog.showModal();
   };
   $('closeOrderScreenshot').onclick = () => screenshotDialog.close();
+  screenshotDialog.addEventListener('click', event => {
+    event.stopPropagation();
+    if (screenshotDialog.open) screenshotDialog.close();
+  });
   $('clearOrderData').onclick = () => {
     if (copying || copyingText || getState().busy) return;
     captureEpoch++; recognizing = false; $('orderScreenshotInput').value = '';
