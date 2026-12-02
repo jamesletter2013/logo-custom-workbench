@@ -61,3 +61,21 @@ test('a narrow uniform screenshot frame is retained as a separate complete-poste
   assert.ok(crop.x<=8&&crop.y<=12);assert.ok(crop.width>=112&&crop.height>=104);
   assert.equal(detectSkuFrame({width:128,height:128,data:new Uint8ClampedArray(128*128*4).fill(255)}),null);
 });
+
+test('the reported8.5inch bowl keeps sauce dishes and shallow trays outside the leading candidates',async()=>{
+  const fixture=JSON.parse(await readFile(new URL('./fixtures/sku-bowl-85.json',import.meta.url),'utf8'));
+  const native=JSON.parse(await readFile(new URL('./fixtures/sku-bowl-85-matches.json',import.meta.url),'utf8'));
+  const products=JSON.parse(await readFile(new URL('../web/products.json',import.meta.url),'utf8'));
+  const refs=catalogueReferences(products).map(ref=>({...ref,id:ref.searchId||ref.viewId})),index=decodeSkuIndex(JSON.parse(await readFile(new URL('../web/sku-search-index.json',import.meta.url),'utf8')),refs);
+  const image=preview(fixture.previewRgb),r=fixture.region,poster=subjectDescriptor(image,{x:0,y:0,width:128,height:128},fixture.width,fixture.height);
+  const subject=subjectDescriptor(image,{x:r.x*128,y:r.y*128,width:r.width*128,height:r.height*128},fixture.width,fixture.height);
+  const matches=new Map(native.full.map(m=>[m.id,m]));for(const m of native.subject)if(matches.get(m.id)?.distance>m.distance)matches.set(m.id,m);
+  for(const queryText of ['8.5英寸白色 直径21.6cm 高7.8cm',fixture.queryText]){
+    const ranked=rankSkuMatches(refs,[...matches.values()],{index,queries:[poster],subjects:[subject],foreground:true,posterMatches:native.full,subjectMatches:native.subject,queryText,limit:refs.length});
+    assert.ok(ranked.length>3000);
+    assert.ok(ranked.slice(0,5).every(candidate=>!candidate.specConflicts.length));
+    const sauce=ranked.find(r=>r.productName==='MS8102-4.5-白色');assert.ok(sauce.specConflicts.some(c=>c.startsWith('名称尺寸不同')));assert.equal(sauce.matchStatus,'conflict');assert.ok(ranked.indexOf(sauce)>100);
+    assert.ok(ranked.slice(0,5).every(r=>!/蘸料/.test(r.variant)));
+    assert.ok(ranked.slice(0,5).every(r=>r.matchStatus==='similar'),'uncertain white bowls must not be labelled as confirmed matches');
+  }
+});

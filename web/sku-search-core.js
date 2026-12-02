@@ -2,7 +2,8 @@ import {rankProductMatches} from './product-match-core.js?v=8c024d287246';
 
 const normal = value => typeof value === 'string' ? value.normalize('NFKC').toUpperCase().replace(/\s+/g, '') : '';
 const unique = values => [...new Set(values)];
-const colors = ['墨绿白','红白','红黑','红金','红绿','黑金','白金','黑白','橘白','黄白','粉白','绿白','青玉','果绿','墨绿','浅绿','深绿','天蓝','浅蓝','深蓝','青花','蓝白','纯白','黑咖','黑色','白色','红色','绿色','蓝色','黄色'];
+const canonicalColor=value=>['纯白','素白','乳白'].includes(value)?'白色':value;
+const colors = ['素白','乳白','墨绿白','红白','红黑','红金','红绿','黑金','白金','黑白','橘白','黄白','粉白','绿白','青玉','果绿','墨绿','浅绿','深绿','天蓝','浅蓝','深蓝','青花','蓝白','纯白','黑咖','黑色','白色','红色','绿色','蓝色','黄色'];
 const dimension = (text, label) => {
   const out = [];
   for (const match of text.matchAll(new RegExp(`(?:${label})[：:约≈]?([0-9]+(?:\\.[0-9]+)?)(CM|MM|厘米|毫米)?`, 'g'))) {
@@ -22,8 +23,40 @@ export function skuEvidence(value) {
   const explicitModels = [...text.matchAll(/(?:型号|货号|款号)[:：]?([A-Z0-9][A-Z0-9.-]{2,})/g)].map(m=>m[1].replace(/[.-]+$/,''));
   const models = unique([...explicitModels,...[...text.matchAll(/(?:^|[^A-Z0-9])([A-Z]{1,8}\d[A-Z0-9]*(?:[.-]\d+[A-Z0-9]*)*)/g)]
     .map(m => m[1]).filter(m => m.length >= 4 && !/^(?:IMG|DSC|DSCF|DSCN|DSC_|PXL|DCIM|IMAGE|PHOTO)/.test(m))]);
-  return {colors:unique([...text.matchAll(new RegExp(colors.join('|'),'g'))].map(match=>match[0])), inches,
+  return {colors:unique([...text.matchAll(new RegExp(colors.join('|'),'g'))].map(match=>canonicalColor(match[0]))), inches,
     diameter:dimension(text, '直径|口径'),height:dimension(text, '高度|高'),models};
+}
+
+/** A model suffix is a catalogue clue, never a verified inch measurement.
+ * Reject camera names and free numbers so photos remain usable without SKUs. */
+export function catalogueSizeClue(value){
+  const name=normal(value).replace(/\.(?:JPE?G|PNG|WEBP)$/,'');
+  if(/^(?:_?MG[_-]|IMG|DSC|PXL|DCIM|IMAGE|PHOTO)/.test(name))return null;
+  const match=/^(?:[A-Z]{0,8}\d{2,8}[A-Z]{0,3})[-_](\d{1,2}(?:\.\d{1,2})?)(?=(?:[-_]?[\u3400-\u9fff]|[（(]|$))/.exec(name);
+  const size=match?Number(match[1]):NaN;return size>=2&&size<=30?size:null;
+}
+function catalogueEvidence(reference,text=''){
+  const name=reference.productName||reference.sourceFile?.split('/').at(-1)||'';
+  const evidence=skuEvidence([text,reference.sku,name,reference.variant].filter(Boolean).join('\n'));
+  if(!evidence.colors.length&&/(?:素白|乳白|纯白|[-_]?白)(?:[（(]\d+[）)])?(?:\.(?:JPE?G|PNG|WEBP))?$/.test(normal(name)))evidence.colors=['白色'];
+  evidence.nameSize=catalogueSizeClue(name);return evidence;
+}
+function catalogueChecks(query,evidence,reference,queryText){
+  let adjustment=0;const reasons=[],conflicts=[];
+  const querySize=query.inches.length===1?query.inches[0]:query.diameter.length===1?query.diameter[0]/2.54:null;
+  if(querySize!==null&&!evidence.inches.length&&evidence.nameSize!==null&&evidence.nameSize!==undefined){
+    if(Math.abs(querySize-evidence.nameSize)>.3){adjustment+=.45;conflicts.push(`名称尺寸不同（${evidence.nameSize}）`);}
+    else{adjustment-=.075;reasons.push(`名称尺寸接近${evidence.nameSize}，待核对`);}
+  }
+  if((querySize>=7||query.diameter.some(size=>size>=17))&&/蘸料|调味碟|酱(?:油)?碟|味碟/.test([reference.productName,reference.variant,reference.category].join(' '))){
+    adjustment+=.35;conflicts.push('用途不同（蘸料小碟）');
+  }
+  const deepVessel=query.diameter.length===1&&query.height.length===1&&query.height[0]/query.diameter[0]>=.22;
+  const referenceType=[reference.productName,reference.variant,reference.category].join(' ');
+  if((deepVessel||/碗/.test(queryText))&&/卤菜盘|份数盘|平盘|浅盘|餐盘|托盘|鱼盘/.test(referenceType)&&!/深盘|汤盘|汤盆/.test(referenceType)){
+    adjustment+=.35;conflicts.push('器型不同（浅盘或托盘）');
+  }
+  return{adjustment,reasons,conflicts};
 }
 
 function comparison(query, reference) {
@@ -106,14 +139,32 @@ function accentDistance(query,reference){
     return{bins,total};
   };
   const a=histogram(query.rgb),b=histogram(reference.rgb);
-  if(a.total<384)return null;
+  if(a.total<384)return b.total>=2048?.7:b.total>=384?.3:null;
   if(b.total<384)return .5;
   return a.bins.reduce((sum,value,i)=>sum+Math.abs(value/a.total-b.bins[i]/b.total),0)/2;
 }
+/** Relative rim/body/foot edge profiles retain shape evidence on white dishes.
+ * Normalize edge energy to avoid mistaking brighter lighting for a new shape. */
+export function subjectShapeDistance(query,reference){
+  if(query?.rgb?.length!==768||reference?.rgb?.length!==768||![query.width,query.height,reference.width,reference.height].every(n=>Number.isFinite(n)&&n>0))return null;
+  const profile=rgb=>{
+    const gray=Array.from({length:256},(_,i)=>.299*rgb[i*3]+.587*rgb[i*3+1]+.114*rgb[i*3+2]),values=new Array(48).fill(0);
+    for(let y=0;y<16;y++)for(let x=0;x<16;x++){
+      if(x<15){const edge=Math.abs(gray[y*16+x+1]-gray[y*16+x]);values[y]+=edge;values[32+x]+=edge;}
+      if(y<15)values[16+y]+=Math.abs(gray[(y+1)*16+x]-gray[y*16+x]);
+    }
+    for(let group=0;group<3;group++){const start=group*16,total=values.slice(start,start+16).reduce((sum,n)=>sum+n,0);for(let i=start;i<start+16;i++)values[i]=total>32?values[i]/total:0;}
+    return values;
+  };
+  const a=profile(query.rgb),b=profile(reference.rgb),edges=a.reduce((sum,n,i)=>sum+Math.abs(n-b[i]),0)/6;
+  const aspect=Math.min(1,Math.abs(Math.log((query.height/query.width)/(reference.height/reference.width))));
+  return .55*aspect+.45*edges;
+}
 function foregroundDistance(query,reference){
   const base=skuVisualDistance(query,reference);if(base===null)return null;
-  const color=accentDistance(query,reference);
-  return color===null?base:.9*base+.1*color;
+  const color=accentDistance(query,reference),shape=subjectShapeDistance(query,reference);
+  if(shape===null)return color===null?base:.9*base+.1*color;
+  return color===null?.8*base+.2*shape:.7*base+.2*shape+.1*color;
 }
 
 const referenceKey = reference => JSON.stringify([reference.productId, reference.viewId]);
@@ -133,7 +184,7 @@ export function decodeSkuIndex(value, references) {
     const bytes = atob(entry.rgb);
     if (bytes.length !== 768) continue;
     const text = [entry.text, ref.sku, ref.productName, ref.variant, ref.sourceFile.split('/').at(-1)].filter(Boolean).join('\n');
-    const evidence=skuEvidence(text),name=normal(ref.productName||ref.sourceFile.split('/').at(-1));
+    const evidence=catalogueEvidence(ref,text),name=normal(ref.productName||ref.sourceFile.split('/').at(-1));
     // A descriptive filename such as 3008极光 is a useful reference clue.
     // Pure camera numbers and IMG/DSC names never become invented SKUs.
     const prefix=/^(\d{3,6}(?:[.-]\d+)*)(?=[-_]?[\u3400-\u9fff])/.exec(name);
@@ -176,8 +227,9 @@ export function rankSkuMatches(references, matches, {index, queries = [], subjec
     const entry = index.get(referenceKey(ref)), distance = native.get(ref.id);
     const poster = entry ? Math.min(...queries.map(query => skuVisualDistance(query,entry) ?? 1)) : null;
     const subject = entry&&subjects.length?Math.min(...subjects.map(query=>(foreground?foregroundDistance:skuVisualDistance)(query,(foreground?entry.foreground:null)||entry.subject||entry)??1)):null;
-    const evidence = entry?.evidence || skuEvidence([ref.sku,ref.productName,ref.variant].filter(Boolean).join('\n'));
-    const {adjustment,reasons,conflicts,coverage} = comparison(queryEvidence,evidence);
+    const evidence = entry?.evidence || catalogueEvidence(ref);
+    const compared = comparison(queryEvidence,evidence),clues=catalogueChecks(queryEvidence,evidence,ref,queryText);
+    const adjustment=compared.adjustment+clues.adjustment,reasons=[...compared.reasons,...clues.reasons],conflicts=[...compared.conflicts,...clues.conflicts],coverage=compared.coverage;
     const visual = poster ?? .30;
     // Layout is useful for a reused SKU poster, but different photographs of
     // white dishes often share almost identical coarse backgrounds. Limit its
@@ -187,7 +239,9 @@ export function rankSkuMatches(references, matches, {index, queries = [], subjec
     // Retain corroborated, close poster matches after JPEG/reframing. This is
     // a routing rule, not a claim that feature distances are probabilities.
     if(poster!==null&&poster<.065&&posterShape(ref.id)<.30)score=Math.min(score,posterScore);
-    const record = {...ref,distance,skuScore:score,matchReasons:reasons,specConflicts:conflicts,specCoverage:coverage,subjectCompared:subject!==null,order};
+    const dimensionMatched=compared.reasons.some(reason=>['英寸一致','直径一致','高度一致','型号一致'].includes(reason));
+    const matchStatus=conflicts.length?'conflict':dimensionMatched&&coverage.required===coverage.matched?'spec-match':'similar';
+    const record = {...ref,distance,skuScore:score,matchReasons:reasons,specConflicts:conflicts,specCoverage:coverage,matchStatus,subjectCompared:subject!==null,order};
     const previous = best.get(ref.productId);
     if (!previous || conflictPriority(record)<conflictPriority(previous) ||
         (conflictPriority(record)===conflictPriority(previous)&&score<previous.skuScore)) best.set(ref.productId,record);
@@ -204,4 +258,14 @@ export function skuQuerySummary(text) {
   if (evidence.height.length === 1) parts.push(`高${evidence.height[0]}cm`);
   if (evidence.models.length === 1) parts.push(evidence.models[0]);
   return parts.join(' · ');
+}
+
+/** No visual score alone establishes that a customer's product is the same SKU. */
+export function skuMatchLabel(candidate){
+  if(candidate?.matchStatus==='conflict'||candidate?.specConflicts?.length)return '规格或用途不符';
+  if(candidate?.matchStatus==='spec-match')return '规格匹配，款式待核对';
+  return '相似款，未确认同款';
+}
+export function skuSearchStatus(results){
+  return results.some(result=>result.matchStatus==='spec-match')?'请核对规格匹配候选的碗型、圈足和花纹后选用。':'未确认同款；以下为相似候选，尺寸和用途仍需核对。';
 }

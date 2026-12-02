@@ -107,3 +107,41 @@ test('foreground color evidence distinguishes a blue rim from a red rim on mostl
   assert.equal(rankSkuMatches(refs,matches,options)[0].productId,'red','older helpers use their compatible heuristic descriptors');
   assert.equal('confidence' in rankSkuMatches(refs,matches,{...options,foreground:true})[0],false);
 });
+
+test('catalogue suffixes remain unverified size clues and camera names stay unknown',async()=>{
+  const {catalogueSizeClue}=await import('../web/sku-search-core.js');
+  for(const [name,size] of [['MS8102-4.5-白色',4.5],['D4007-8.5白.jpg',8.5],['K127-7-青玉',7],['P166-8.5 (2)',8.5]])assert.equal(catalogueSizeClue(name),size,name);
+  for(const name of ['_MG_9700','DSC_0012','IMG20261201','8.5','宽边大碗','1234'])assert.equal(catalogueSizeClue(name),null,name);
+  const refs=[ref('small','MS8102-4.5-白色'),ref('unknown','_MG_9700'),ref('hint','D4007-8.5白')],index=indexFor(refs,refs.map(r=>entry(r,'')));
+  const ranked=rankSkuMatches(refs,refs.map((r,i)=>({id:r.id,distance:i+1})),{index,queries:[query],queryText:'8.5英寸 白色 直径21.6cm 高7.8cm',limit:3});
+  assert.equal(ranked.at(-1).productId,'small');assert.ok(ranked.at(-1).specConflicts.some(s=>s.startsWith('名称尺寸不同')));
+  const hint=ranked.find(r=>r.productId==='hint');assert.equal(hint.matchStatus,'similar');assert.ok(hint.matchReasons.includes('名称尺寸接近8.5，待核对'));
+  assert.equal(hint.specCoverage.matched,1,'only explicit white color is verified; filename size is not physical evidence');
+});
+
+test('large deep bowls demote explicit condiment dishes and shallow trays while unlabelled photos remain',()=>{
+  const refs=[{...ref('sauce'),variant:'蘸料碟碗'},{...ref('tray'),variant:'卤菜盘份数盘'},ref('unknown')];
+  const index=indexFor(refs,refs.map(r=>entry(r,''))),matches=refs.map((r,i)=>({id:r.id,distance:i+1}));
+  const ranked=rankSkuMatches(refs,matches,{index,queries:[query],queryText:'8.5英寸白色 直径21.6cm 高7.8cm'});
+  assert.equal(ranked[0].productId,'unknown');assert.equal(ranked[0].matchStatus,'similar');assert.ok(ranked[1].specConflicts.length&&ranked[2].specConflicts.length);
+  const ambiguous=rankSkuMatches(refs,matches,{index,queries:[query],queryText:'4英寸 8.5英寸 白色'});
+  assert.ok(ambiguous.every(r=>!r.specConflicts.length),'multi-size posters must not force an invented large bowl');
+});
+
+test('matching color alone cannot establish a same-SKU or complete-specification claim',async()=>{
+  const {skuMatchLabel,skuSearchStatus}=await import('../web/sku-search-core.js');
+  const refs=[ref('white','素白碗')],index=indexFor(refs,[entry(refs[0],'纯白')]);
+  let [candidate]=rankSkuMatches(refs,[{id:'white',distance:1}],{index,queries:[query],queryText:'白色'});
+  assert.equal(candidate.matchStatus,'similar');assert.equal(skuMatchLabel(candidate),'相似款，未确认同款');assert.match(skuSearchStatus([candidate]),/未确认同款/);
+  assert.equal(skuMatchLabel({matchStatus:'spec-match'}),'规格匹配，款式待核对');assert.equal(skuMatchLabel({specConflicts:['高度不同']}),'规格或用途不符');
+  const verified=indexFor(refs,[entry(refs[0],'8.5英寸纯白 直径21.6cm 高7.8cm')]);
+  [candidate]=rankSkuMatches(refs,[{id:'white',distance:1}],{index:verified,queries:[query],queryText:'8.5英寸白色 直径21.6cm 高7.8cm'});
+  assert.equal(candidate.matchStatus,'spec-match');assert.equal(candidate.specCoverage.matched,4);
+});
+
+test('subject shape preserves rim/body aspect independently of image lighting',async()=>{
+  const {subjectShapeDistance}=await import('../web/sku-search-core.js');
+  const shape={rgb:grid([230,230,230]),width:100,height:65},flat={...shape,height:24};
+  assert.equal(subjectShapeDistance(shape,shape),0);assert.ok(subjectShapeDistance(shape,flat)>.4);
+  assert.equal(subjectShapeDistance({...shape,width:0},shape),null);
+});
