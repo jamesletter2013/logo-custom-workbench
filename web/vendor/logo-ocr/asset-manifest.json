@@ -1,0 +1,290 @@
+{
+  "format": 1,
+  "engine": {
+    "tesseract.js": "6.0.1",
+    "tesseract.js-core": "6.0.0",
+    "oem": 1,
+    "core": "portable non-SIMD LSTM (exact file path required)"
+  },
+  "languages": [
+    "chi_sim",
+    "eng"
+  ],
+  "modelSources": [
+    {
+      "kind": "fast",
+      "file": "chi_sim.traineddata",
+      "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/chi_sim.traineddata",
+      "commit": "87416418657359cb625c412a48b6e1d6d41c29bd",
+      "bytes": 2469156,
+      "sha256": "a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730",
+      "gzipBytes": 1723376
+    },
+    {
+      "kind": "fast",
+      "file": "eng.traineddata",
+      "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata",
+      "commit": "87416418657359cb625c412a48b6e1d6d41c29bd",
+      "bytes": 4113088,
+      "sha256": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+      "gzipBytes": 1967599
+    },
+    {
+      "kind": "fast",
+      "file": "LICENSE",
+      "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/LICENSE",
+      "commit": "87416418657359cb625c412a48b6e1d6d41c29bd",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "gzipBytes": 0
+    }
+  ],
+  "runtimeNpmLock": "runtime-v6/package-lock.json",
+  "files": [
+    {
+      "file": "tesseract.min.js",
+      "bytes": 62961,
+      "sha256": "10fff78484067759c43028a02a72d76d0b90eb17302bb23b58a9ec5410bc928b",
+      "gzipTransferBytes": 10429,
+      "package": "tesseract.js",
+      "version": "6.0.1",
+      "npmTarball": "https://registry.npmjs.org/tesseract.js/-/tesseract.js-6.0.1.tgz",
+      "npmIntegrity": "sha512-/sPvMvrCtgxnNRCjbTYbr7BRu0yfWDsMZQ2a/T5aN/L1t8wUQN6tTWv6p6FwzpoEBA0jrN2UD2SX4QQFRdoDbA==",
+      "sourceInPackage": "dist/tesseract.min.js"
+    },
+    {
+      "file": "worker.min.js",
+      "bytes": 111162,
+      "sha256": "38645599043239c0eb6db08a6504a92dcdc292200535f3e9339cd77c4443b842",
+      "gzipTransferBytes": 33576,
+      "package": "tesseract.js",
+      "version": "6.0.1",
+      "npmTarball": "https://registry.npmjs.org/tesseract.js/-/tesseract.js-6.0.1.tgz",
+      "npmIntegrity": "sha512-/sPvMvrCtgxnNRCjbTYbr7BRu0yfWDsMZQ2a/T5aN/L1t8wUQN6tTWv6p6FwzpoEBA0jrN2UD2SX4QQFRdoDbA==",
+      "sourceInPackage": "dist/worker.min.js"
+    },
+    {
+      "file": "tesseract-core-lstm.wasm.js",
+      "bytes": 3954181,
+      "sha256": "775a35df6f2ae100e02609443e6bd5cafcd07983dd6175454ca4a432a7730687",
+      "gzipTransferBytes": 1469911,
+      "package": "tesseract.js-core",
+      "version": "6.0.0",
+      "npmTarball": "https://registry.npmjs.org/tesseract.js-core/-/tesseract.js-core-6.0.0.tgz",
+      "npmIntegrity": "sha512-1Qncm/9oKM7xgrQXZXNB+NRh19qiXGhxlrR8EwFbK5SaUbPZnS5OMtP/ghtqfd23hsr1ZvZbZjeuAGcMxd/ooA==",
+      "sourceInPackage": "tesseract-core-lstm.wasm.js"
+    },
+    {
+      "file": "chi_sim.traineddata.gz",
+      "bytes": 1723376,
+      "sha256": "7c01e805b4944cb0e0f64047ac35afe17e23152e7cb2b1cf2aac24917d59a017",
+      "gzipTransferBytes": 1723376,
+      "sourceModel": "chi_sim.traineddata"
+    },
+    {
+      "file": "eng.traineddata.gz",
+      "bytes": 1967599,
+      "sha256": "384e37bf0f5ddcc4a1e24802322a837e0b5692e18150e6078ff1d4379b191f98",
+      "gzipTransferBytes": 1967599,
+      "sourceModel": "eng.traineddata"
+    }
+  ],
+  "totalRuntimeAssetBytes": 7819279,
+  "totalEstimatedTransferBytes": 5204891,
+  "licenseFiles": [
+    {
+      "file": "licenses/bmp-js/LICENSE",
+      "bytes": 1077,
+      "sha256": "9f165f5bd2b462122cacb8c6dc32028be1abb4d8ad0322e9a332f30b2ebdb833"
+    },
+    {
+      "file": "licenses/core-upstream/giflib-LICENSE.txt",
+      "bytes": 1088,
+      "sha256": "0c9b7990ecdca88b676db232c226548ac408b279f550d424d996f0d83591dd8e"
+    },
+    {
+      "file": "licenses/core-upstream/leptonica-LICENSE.txt",
+      "bytes": 1521,
+      "sha256": "87829abb5bbb00b55a107365da89e9a33f86c4250169e5a1e5588505be7d5806"
+    },
+    {
+      "file": "licenses/core-upstream/libjpeg-LICENSE.txt",
+      "bytes": 19110,
+      "sha256": "c791da525733040e622ed257c7b096b8f5191b332604ead0c6bc2b54cbd8e0d1"
+    },
+    {
+      "file": "licenses/core-upstream/libpng-LICENSE.txt",
+      "bytes": 5345,
+      "sha256": "33ba4e187d8b0c8d7ab2bc2e522bb095219e03089e9aa0122b4fb9eb2b7de82b"
+    },
+    {
+      "file": "licenses/core-upstream/libtiff-LICENSE.txt",
+      "bytes": 1146,
+      "sha256": "fbd6fed7938541d2c809c0826225fc85e551fdbfa8732b10f0c87e0847acafd7"
+    },
+    {
+      "file": "licenses/core-upstream/libwebp-LICENSE.txt",
+      "bytes": 1496,
+      "sha256": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"
+    },
+    {
+      "file": "licenses/core-upstream/libwebp-patents-LICENSE.txt",
+      "bytes": 1436,
+      "sha256": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"
+    },
+    {
+      "file": "licenses/core-upstream/openlibm-LICENSE.txt",
+      "bytes": 5857,
+      "sha256": "b1843fbf5b03f519a5f0a44fce751bdd1022ae7148614923f9d6293e17a18b17"
+    },
+    {
+      "file": "licenses/core-upstream/tesseract-LICENSE.txt",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "file": "licenses/core-upstream/zlib-LICENSE.txt",
+      "bytes": 5368,
+      "sha256": "fc2c3368901700f0acdeb1d8afeaca5923296768ec6824ecdf627aac396001fd"
+    },
+    {
+      "file": "licenses/is-url/LICENSE-MIT",
+      "bytes": 1036,
+      "sha256": "80957b522b0ea4ce24290953d74d818220c804d1f42cad02b8d7da1c12ce1fc1"
+    },
+    {
+      "file": "licenses/node-fetch/LICENSE.md",
+      "bytes": 1079,
+      "sha256": "84eaa985e1ef71b8c630e8aba73404c219ff425c6fdb45c62e998b58d4fbdc8e"
+    },
+    {
+      "file": "licenses/opencollective-postinstall/LICENSE",
+      "bytes": 1072,
+      "sha256": "86641df2e1c0c0e655d7eb9962a28e850e80c97c62a29500f2f93ab142c3c8f2"
+    },
+    {
+      "file": "licenses/regenerator-runtime/LICENSE",
+      "bytes": 1080,
+      "sha256": "51887a3d47051ac2fce1210562e5b9fe0830a8a8fabeb272c2d586eeb18a05fd"
+    },
+    {
+      "file": "licenses/tessdata-fast-LICENSE.txt",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "file": "licenses/tesseract.js/LICENSE.md",
+      "bytes": 11357,
+      "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"
+    },
+    {
+      "file": "licenses/tesseract.js-core/LICENSE",
+      "bytes": 11358,
+      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+    },
+    {
+      "file": "licenses/wasm-feature-detect/LICENSE",
+      "bytes": 11341,
+      "sha256": "bcf29b4fd3ec2cb5f9d40a0866da446f6da62170d2ccedf4aeca9cf9406dd20c"
+    },
+    {
+      "file": "licenses/webidl-conversions/LICENSE.md",
+      "bytes": 1323,
+      "sha256": "a889cc4dbee2ae172c179856b25d75b0b7a5a136e1b97109b9b590b2ff1a879c"
+    },
+    {
+      "file": "licenses/whatwg-url/LICENSE.txt",
+      "bytes": 1088,
+      "sha256": "6b7a1792144374d84dc5ed3655b8bbe2754d06f4f1f64a9fb8b9de2d6f448b85"
+    },
+    {
+      "file": "licenses/zlibjs/LICENSE",
+      "bytes": 1222,
+      "sha256": "131afe3f7bdce1698beb292fb8de1a968de01bce876122a60ef5db230471c866"
+    },
+    {
+      "file": "tesseract.min.js.LICENSE.txt",
+      "bytes": 149,
+      "sha256": "cdf963ced7d25a0f98901a547647b4d6e2dbe0197fd78c87a059a87b0e542fe2"
+    },
+    {
+      "file": "worker.min.js.LICENSE.txt",
+      "bytes": 466,
+      "sha256": "45f54171aeaa1d10c0c1a66f374b7bba1f02472b1487fbe892eec04f840002ac"
+    }
+  ],
+  "runtimeLockSha256": "34042680c3fcea846bbf838385eaa6bdaa76906aeeb78c97c371610a11b9bc7e",
+  "coreBuildGitCommit": "8135c61fadee753821cb6a9916e17e1309a6bbf7",
+  "upstreamLicenseSources": [
+    {
+      "name": "leptonica",
+      "url": "https://raw.githubusercontent.com/DanBloomberg/leptonica/4af068b56a9674da915debea4ed7e1b9885b17e8/leptonica-license.txt",
+      "file": "licenses/core-upstream/leptonica-LICENSE.txt",
+      "bytes": 1521,
+      "sha256": "87829abb5bbb00b55a107365da89e9a33f86c4250169e5a1e5588505be7d5806"
+    },
+    {
+      "name": "libjpeg",
+      "url": "https://raw.githubusercontent.com/LuaDist/libjpeg/6c0fcb8ddee365e7abc4d332662b06900612e923/README",
+      "file": "licenses/core-upstream/libjpeg-LICENSE.txt",
+      "bytes": 19110,
+      "sha256": "c791da525733040e622ed257c7b096b8f5191b332604ead0c6bc2b54cbd8e0d1"
+    },
+    {
+      "name": "giflib",
+      "url": "https://raw.githubusercontent.com/mirrorer/giflib/fa37672085ce4b3d62c51627ab3c8cf2dda8009a/COPYING",
+      "file": "licenses/core-upstream/giflib-LICENSE.txt",
+      "bytes": 1088,
+      "sha256": "0c9b7990ecdca88b676db232c226548ac408b279f550d424d996f0d83591dd8e"
+    },
+    {
+      "name": "libpng",
+      "url": "https://raw.githubusercontent.com/glennrp/libpng/a37d4836519517bdce6cb9d956092321eca3e73b/LICENSE",
+      "file": "licenses/core-upstream/libpng-LICENSE.txt",
+      "bytes": 5345,
+      "sha256": "33ba4e187d8b0c8d7ab2bc2e522bb095219e03089e9aa0122b4fb9eb2b7de82b"
+    },
+    {
+      "name": "libtiff",
+      "url": "https://gitlab.com/libtiff/libtiff/-/raw/b51bb157123264e26d34c09cc673d213aea61fc7/COPYRIGHT",
+      "file": "licenses/core-upstream/libtiff-LICENSE.txt",
+      "bytes": 1146,
+      "sha256": "fbd6fed7938541d2c809c0826225fc85e551fdbfa8732b10f0c87e0847acafd7"
+    },
+    {
+      "name": "libwebp",
+      "url": "https://raw.githubusercontent.com/webmproject/libwebp/20ef03ee351d4ff03fc5ff3ec4804a879d1b9d5c/COPYING",
+      "file": "licenses/core-upstream/libwebp-LICENSE.txt",
+      "bytes": 1496,
+      "sha256": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"
+    },
+    {
+      "name": "libwebp-patents",
+      "url": "https://raw.githubusercontent.com/webmproject/libwebp/20ef03ee351d4ff03fc5ff3ec4804a879d1b9d5c/PATENTS",
+      "file": "licenses/core-upstream/libwebp-patents-LICENSE.txt",
+      "bytes": 1436,
+      "sha256": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"
+    },
+    {
+      "name": "zlib",
+      "url": "https://raw.githubusercontent.com/madler/zlib/21767c654d31d2dccdde4330529775c6c5fd5389/README",
+      "file": "licenses/core-upstream/zlib-LICENSE.txt",
+      "bytes": 5368,
+      "sha256": "fc2c3368901700f0acdeb1d8afeaca5923296768ec6824ecdf627aac396001fd"
+    },
+    {
+      "name": "tesseract",
+      "url": "https://raw.githubusercontent.com/Balearica/tesseract/5a21eebeacd77dd181eec17317de7e3a20b7b9fb/LICENSE",
+      "file": "licenses/core-upstream/tesseract-LICENSE.txt",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "name": "openlibm",
+      "url": "https://raw.githubusercontent.com/JuliaMath/openlibm/ae2d91698508701c83cab83714d42a1146dccf85/LICENSE.md",
+      "file": "licenses/core-upstream/openlibm-LICENSE.txt",
+      "bytes": 5857,
+      "sha256": "b1843fbf5b03f519a5f0a44fce751bdd1022ae7148614923f9d6293e17a18b17"
+    }
+  ]
+}

@@ -21,7 +21,7 @@ test('legacy migration retains exact artwork data, confirmation, and photo snaps
   assert.equal(project.schema, 'logo-workbench/2');
   assert.equal(project.objects.length, 1);
   assert.equal(project.activeObjectId, object.id);
-  const addedDefaults = { appearanceMode: 'mono', logoColorData: null, foodMotif: null };
+  const addedDefaults = { appearanceMode: 'mono', logoColorData: null, foodMotif: null, logoRecognizedName: '' };
   for (const field of ARTWORK_FIELDS) assert.deepEqual(object[field], Object.hasOwn(input, field) ? input[field] : addedDefaults[field], field);
   for (const field of ['id', 'orderNo', 'customerName', 'productId', 'productViewId', 'templateSnapshot', 'revision', 'confirmed', 'createdAt', 'updatedAt']) {
     assert.deepEqual(project[field], input[field], field);
@@ -66,12 +66,42 @@ test('old empty projects receive one usable empty placeholder with independent d
   const project = hydrateProject({ schema: 'logo-workbench/1', id: 'blank', revision: 1, confirmed: null });
   assert.equal(project.objects.length, 1); assert.equal(project.logoData, null); assert.equal(project.logoSource, 'image');
   assert.equal(project.appearanceMode, 'mono'); assert.equal(project.logoColorData, null);
+  assert.equal(project.logoRecognizedName, '');
   assert.deepEqual(project.traceOptions, { threshold: 200, invert: false, speckle: 0, maxSize: 2400 });
   assert.deepEqual(project.placement, { widthMm: 40, heightMm: 10, x: 0, y: 0, rotation: 0, color: '#7b7b7b', opacity: .8, lockRatio: true, freePosition: true });
   assert.deepEqual(project.viewPlacements, {});
   const other = createArtwork(); other.placement.x = 5; other.traceOptions.threshold = 1; other.viewPlacements.view1 = { x: 2, y: 3 };
   assert.equal(project.placement.x, 0); assert.equal(project.traceOptions.threshold, 200); assert.deepEqual(project.viewPlacements, {});
   assert.notEqual(project.activeObjectId, other.id);
+});
+
+test('recognized image text persists per artwork without replacing source names, originals or manual names', () => {
+  const object = createArtwork({id:'image', logoData:'data:image/png;base64,AA==', logoOriginalData:'data:image/png;base64,AQ==', logoName:'4ddf1d5ae340163afe94e8e5f1b98d5e.png', logoRecognizedName:'520 Bar'});
+  const project = hydrateProject({schema:'logo-workbench/2', id:'recognized-project', objects:[object,createArtwork({id:'other',logoName:'原始文件.png',logoRecognizedName:'另一店名'})], activeObjectId:'image', logoExportName:'手动名称', revision:4,confirmed:{revision:4}});
+  const before = structuredClone(project);
+  assert.equal(project.logoRecognizedName,'520 Bar');
+  const restored = hydrateProject(JSON.parse(JSON.stringify(project)));
+  assert.deepEqual(structuredClone(restored),before);
+  assert.equal(Object.hasOwn(JSON.parse(JSON.stringify(project)),'logoRecognizedName'),false,'only artwork records serialize the recognition');
+  restored.activeObjectId='other';
+  assert.equal(restored.logoRecognizedName,'另一店名');
+  restored.logoRecognizedName='修改后的识别';
+  assert.equal(restored.objects[0].logoRecognizedName,'520 Bar');
+  assert.equal(project.objects[1].logoRecognizedName,'另一店名','hydration keeps independent records');
+  assert.equal(restored.objects[0].logoName,object.logoName);assert.equal(restored.objects[0].logoOriginalData,object.logoOriginalData);
+  assert.equal(restored.logoExportName,'手动名称');assert.deepEqual(restored.confirmed,{revision:4});
+  const legacyRecognition = hydrateProject({...legacy(),logoSource:'image',textLogo:null,logoRecognizedName:'旧单图识别'});
+  assert.equal(legacyRecognition.objects[0].logoRecognizedName,'旧单图识别');
+  assert.equal(legacyRecognition.logoName,'旧店名','the original legacy filename is not rewritten');
+});
+
+test('malformed persisted recognized names are rejected rather than coerced or truncated', () => {
+  for (const logoRecognizedName of [null,undefined,123,{},[], '名'.repeat(201)]) {
+    assert.throws(()=>createArtwork({id:'bad',logoRecognizedName}),/LOGO名称/);
+    assert.throws(()=>hydrateProject({schema:'logo-workbench/2',objects:[{id:'bad',logoRecognizedName}]}),/LOGO名称/);
+  }
+  assert.equal(createArtwork({logoRecognizedName:'名'.repeat(200)}).logoRecognizedName.length,200);
+  assert.equal(hydrateProject({schema:'logo-workbench/2',objects:[{id:'old-without-ocr'}]}).logoRecognizedName,'','old records receive an empty recognition default');
 });
 
 test('each object retains its frozen original-color asset and appearance mode through JSON and legacy migration', () => {

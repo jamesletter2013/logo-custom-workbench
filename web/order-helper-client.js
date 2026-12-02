@@ -1,7 +1,9 @@
 const ORIGIN = 'http://127.0.0.1:47831';
 let session = null;
 let copySupported = false;
-let windowsStagedCopy = false;
+let stagedCopySupported = false;
+let richCopyRequired = true;
+let macScreenshotOcrSupported = false;
 let productSearchSupported = false;
 let productCacheSupported = false;
 let productSubjectSupported = false;
@@ -45,9 +47,13 @@ export async function connectOrderHelper({forCopy = false, forProductSearch = fa
   const health = await request('/v1/health', {timeout: 3500, signal, preserveAbort: forProductSearch || forProductCache});
   if (health?.name !== 'logo-studio-order-helper' || health.protocol !== 1 || typeof health.session !== 'string' || !health.session) throw new Error('本机助手版本不匹配，请下载最新版本');
   const capabilities = Array.isArray(health.capabilities) ? health.capabilities : [];
-  windowsStagedCopy = health.platform === 'Windows' &&
+  richCopyRequired = health.platform !== 'Windows';
+  macScreenshotOcrSupported = health.platform === 'macOS';
+  stagedCopySupported = ['macOS', 'Windows'].includes(health.platform) &&
     ['order-text-and-files', 'logo-plt-filename', 'user-staged-paste'].every(capability => capabilities.includes(capability));
-  copySupported = windowsStagedCopy || COPY_CAPABILITIES.every(capability => capabilities.includes(capability));
+  copySupported = richCopyRequired
+    ? COPY_CAPABILITIES.every(capability => capabilities.includes(capability))
+    : stagedCopySupported;
   productSearchSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-search');
   productCacheSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-cache');
   productSubjectSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-subject');
@@ -65,6 +71,17 @@ export async function recognizeOrderScreenshot(dataUrl, {signal} = {}) {
   return request('/v1/recognize', {body: {image: dataUrl}, timeout: 60000, signal});
 }
 
+/** Enhance logo recognition with Vision when this page already connected to macOS. */
+export async function recognizeConnectedMacLogo(dataUrl) {
+  if (!session || !macScreenshotOcrSupported) return '';
+  try {
+    const result = await request('/v1/recognize', {body: {image: dataUrl}, timeout: 3500});
+    return typeof result?.text === 'string' ? result.text : '';
+  } catch {
+    return '';
+  }
+}
+
 /** SKU OCR shares the existing helper endpoint, with product-search cancellation
  * semantics so a closed finder cannot install late text into a new search. */
 export async function recognizeProductScreenshot(dataUrl, {signal} = {}) {
@@ -78,12 +95,13 @@ export async function recognizeProductScreenshot(dataUrl, {signal} = {}) {
 
 export async function copyOrderFiles(packet) {
   if (!session || !copySupported) await connectOrderHelper({forCopy: true});
-  const staged = windowsStagedCopy;
+  const staged = stagedCopySupported;
   const result = await request('/v1/copy', {body: staged ? {...packet, stagePaste: true} : packet});
   const hasText = !!packet.orderText.trim();
-  const representationValid = staged
-    ? (hasText ? ['ready', 'unavailable', 'permission-required'].includes(result?.stagedPasteStatus) : result?.stagedPasteStatus === 'not-needed')
-    : result?.richTextCopied === hasText;
+  const stagedStatusValid = !staged || (hasText
+    ? ['ready', 'unavailable', 'permission-required'].includes(result?.stagedPasteStatus)
+    : result?.stagedPasteStatus === 'not-needed');
+  const representationValid = stagedStatusValid && (!richCopyRequired || result?.richTextCopied === hasText);
   if (result?.fileCount !== 2 || result.textCopied !== hasText || !representationValid || !Array.isArray(result.files) || result.files.length !== 2 || !result.files.includes(packet.pltFilename) || !result.files.includes('效果确认.png')) throw new Error('订单文字或附件复制不完整，请更新本机助手后重试');
   return result;
 }

@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {File} from 'node:buffer';
 import {createArtwork,hydrateProject,activeArtwork} from '../web/project-artwork.js';
-import {isGeneratedLogoName,suggestedLogoName} from '../web/order-core.js';
+import {isGeneratedLogoName,suggestedLogoName,recognizedLogoName,logoPltFilename} from '../web/order-core.js';
 import {validateArc,validateArcGlyphs} from '../web/arc-core.js';
 import {validateSurfacePreview} from '../web/preview-core.js';
 import {extractLogoPixels} from '../web/cutout-core.js';
@@ -16,7 +16,7 @@ function appFunction(name){
   const tail=source.slice(start.index),next=/\n(?:(?:async )?function |canvas\.addEventListener\()/g;next.lastIndex=1;
   const end=next.exec(tail);return tail.slice(0,end?end.index:tail.length);
 }
-const script=['pasteLogo','productionIssue','updateLogoExportName','validateProject','edited','removeArtwork','clearAllArtwork'].map(appFunction).join('\n');
+const script=['detectArtworkLogoName','pasteLogo','productionIssue','updateLogoExportName','validateProject','edited','removeArtwork','clearAllArtwork'].map(appFunction).join('\n');
 const png='data:image/png;base64,AA==';
 class Element {
   constructor(tag='DIV'){this.tag=tag;this.isContentEditable=false;this.value='';this.hidden=false;}
@@ -28,7 +28,7 @@ function fixture(){
   const $=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
   const project=hydrateProject({schema:'logo-workbench/2',id:'paste-project',objects:[createArtwork({id:'logo',logoData:png,logoName:'门店原稿.png'})],activeObjectId:'logo',revision:8,confirmed:{revision:8},logoExportName:''});
   const context=vm.createContext({project,$,File,Element,createArtwork,activeArtwork,structuredClone,
-    isGeneratedLogoName,suggestedLogoName,validateArc,validateArcGlyphs,validateSurfacePreview,extractLogoPixels,getFoodMotifAssetTrace,
+    isGeneratedLogoName,suggestedLogoName,recognizedLogoName,logoPltFilename,logoNameJobs:new WeakMap(),recognizeConnectedMacLogo:()=>'',validateArc,validateArcGlyphs,validateSurfacePreview,extractLogoPixels,getFoodMotifAssetTrace,
     loading:false,logoPending:false,tracePending:false,productViewPending:false,confirmationPending:false,logoUploadGeneration:0,traceGeneration:0,orderTools:null,
     selectedProduct:{calibrated:true},imageCache:new Map(),artworkTraces:new Map(),trace:null,logoImage:null,objectSelected:true,objectTransformMode:'scale',traceTimer:null,
     document:{activeElement:new Element('CANVAS'),querySelector:()=>dialog?{}:null},
@@ -134,4 +134,36 @@ test('clearing all artwork or removing the final logo clears its name, while par
   await c.removeArtwork();assert.equal(c.project.logoExportName,'');
   const g=fixture();g.context.project.logoExportName='上一位客户';g.context.clearAllArtwork();
   assert.equal(g.context.project.logoExportName,'');assert.equal(g.context.project.objects.filter(o=>o.logoData).length,0);
+});
+
+test('an image waits for OCR, fills the editable LOGO name, and keeps its source filename',async()=>{
+  const f=fixture(),c=f.context,object=activeArtwork(c.project);
+  c.project.confirmed=null;object.logoName='粘贴LOGO.png';
+  let finish;c.recognizeLogoName=()=>new Promise(resolve=>{finish=resolve;});
+  Object.assign(c,{round:value=>value,displayPosition:()=>({x:0,y:0}),surfaceTool:null,setText(){}});
+  vm.runInContext(appFunction('syncInputs'),c);
+  const job=c.detectArtworkLogoName(object);
+  assert.match(c.productionIssue(),/正在从图片识别/);
+  finish('郑远元');await job;
+  assert.equal(f.$('logoExportName').value,'郑远元');
+  assert.equal(c.project.logoExportName,'','OCR is distinct from the manually edited field');
+  assert.equal(object.logoName,'粘贴LOGO.png');
+  assert.equal(logoPltFilename(c.project),'郑远元.plt');
+  assert.equal(c.productionIssue(),'');
+});
+
+test('a late logo result cannot rename a confirmed, deleted, or manually named project',async()=>{
+  for(const mutate of [
+    c=>{c.project.confirmed={revision:c.project.revision};},
+    c=>{c.project.objects=[];},
+    c=>{c.project.logoExportName='手工校正的名称';},
+  ]){
+    const {context:c}=fixture(),object=activeArtwork(c.project);
+    c.project.confirmed=null;
+    let finish;c.recognizeLogoName=()=>new Promise(resolve=>{finish=resolve;});
+    const job=c.detectArtworkLogoName(object);mutate(c);
+    finish('迟到的OCR名称');await job;
+    assert.notEqual(logoPltFilename(c.project),'迟到的OCR名称.plt');
+    if(c.project.confirmed||!c.project.objects.length)assert.equal(object.logoRecognizedName,'');
+  }
 });

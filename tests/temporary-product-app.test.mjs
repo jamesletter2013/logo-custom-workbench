@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import {createArtwork,hydrateProject} from '../web/project-artwork.js';
 import {composeArtwork} from '../web/artwork-core.js';
 import {toHPGL,toSVG} from '../web/trace-core.js';
-import {buildOrderText,logoPltFilename,isGeneratedLogoName,suggestedLogoName,prepareConfirmationDraft,recordPreparedConfirmation} from '../web/order-core.js';
+import {buildOrderText,logoPltFilename,isGeneratedLogoName,suggestedLogoName,recognizedLogoName,prepareConfirmationDraft,recordPreparedConfirmation} from '../web/order-core.js';
 import {buildCustomerRecord} from '../web/customer-records-core.js';
 
 const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
@@ -46,12 +46,12 @@ function fixture(){
     readableDate:()=> '时间',escape:value=>String(value??''),$,
     document:{getElementById:$,createElement:tag=>tag==='canvas'?makeCanvas():element(),querySelectorAll:selector=>selector==='[data-placement-unit]'?units:[]},
     artworkColorImages:new Map(),arcTool:{sync(){}},surfaceTool:{active:false,dragging:false,sync(){},deactivate(){}},orderTools:null,
-    buildOrderText,logoPltFilename,isGeneratedLogoName,suggestedLogoName,prepareConfirmationDraft,recordPreparedConfirmation,buildCustomerRecord,
+    buildOrderText,logoPltFilename,isGeneratedLogoName,suggestedLogoName,recognizedLogoName,prepareConfirmationDraft,recordPreparedConfirmation,buildCustomerRecord,
     customerRecordStore:{commit:async(snapshot,record,options)=>{if(!options.isCurrent())throw new Error('订单已变化');if(dbFailure)throw dbFailure;calls.push(['confirmation-start',structuredClone(record)]);await hooks.commit(snapshot,record,options);writes.push({action:'confirmation',snapshot:structuredClone(snapshot),record:structuredClone(record),plt:structuredClone(options.plt)});}},
     createOrderTools:config=>config,imageDataUrl:async()=>'',applyRecognizedOrder(){},setOrderScreenshot(){},clearOrderData(){},blobDataURL:async()=>uri('proof'),
     artworkEntries:()=>context.project.objects.filter(object=>object.logoData).map(object=>({object,trace})),
     productionArtwork:()=>composeArtwork(context.project.objects.filter(object=>object.logoData).map(object=>({trace,placement:object.placement}))),
-    placementIssue:()=>'',canRemoveArtwork:()=>true,
+    logoNameJobs:new WeakMap(),placementIssue:()=>'',canRemoveArtwork:()=>true,
     renderCategories:()=>calls.push('categories'),renderTemplates:()=>calls.push('templates'),renderProductViews:()=>calls.push('views'),renderArtworkList:()=>calls.push('artwork-list'),renderStage:()=>calls.push('stage'),syncInputs:()=>calls.push('inputs'),
     switchView:view=>calls.push(['view',view]),scheduleSave:()=>calls.push('schedule-save'),fitLogo:()=>calls.push('fit'),
     edited:reason=>{context.project.revision++;context.project.confirmed=null;calls.push(['edited',reason]);},

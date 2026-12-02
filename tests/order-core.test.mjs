@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseOrderText, orderFieldsFromRecognition, buildHandoffSummary, buildOrderText, logoPltFilename, suggestedLogoName, isGeneratedLogoName} from '../web/order-core.js';
+import {parseOrderText, orderFieldsFromRecognition, buildHandoffSummary, buildOrderText, logoPltFilename, suggestedLogoName, recognizedLogoName, isGeneratedLogoName} from '../web/order-core.js';
 
 test('千牛：长订单号不丢精度，保留分机、跨行地址、加标备注及数量', () => {
   const r = parseOrderText(`国家补贴 待发货 5123456789012345678 详情 开票 工单 备注
@@ -125,17 +125,17 @@ test('识别结果及随后人工修改的订单字段即时反映到复制文�
 const image=(id,name,data='data:image/png;base64,aQ==')=>({id,logoSource:'image',logoName:name,logoData:data});
 const text=(id,content)=>({id,logoSource:'text',logoData:'data:image/png;base64,dA==',textLogo:{content}});
 
-test('组合PLT优先选中图片原名，选中文字或无效图片时使用首个有效图片名', () => {
+test('组合PLT稳定使用首个有效图片名称，编辑选择不会改名', () => {
   const project={activeObjectId:'second',objects:[image('first','仙味谷.png'),text('word','祝您生日快乐'),image('second','绿色贝壳.JPG')]},before=structuredClone(project);
-  assert.equal(logoPltFilename(project),'绿色贝壳.plt');assert.deepEqual(project,before);
+  assert.equal(logoPltFilename(project),'仙味谷.plt');assert.deepEqual(project,before);
   project.activeObjectId='word';assert.equal(logoPltFilename(project),'仙味谷.plt');
   project.objects.unshift(image('empty','空上传.png',''));project.activeObjectId='empty';assert.equal(logoPltFilename(project),'仙味谷.plt');
   project.objects[1].logoName='  ';assert.equal(logoPltFilename(project),'绿色贝壳.plt');
   assert.equal(Array.isArray(logoPltFilename(project)),false,'multiple objects remain a single combined PLT');
 });
 
-test('只有文字时使用选中文字内容，兼容旧单图项目与无名LOGO回退', () => {
-  assert.equal(logoPltFilename({activeObjectId:'b',objects:[text('a','仙味谷'),text('b','祝您生日快乐')]}),'祝您生日快乐.plt');
+test('只有文字时稳定使用首个文字内容，兼容旧单图项目与无名LOGO回退', () => {
+  assert.equal(logoPltFilename({activeObjectId:'b',objects:[text('a','仙味谷'),text('b','祝您生日快乐')]}),'仙味谷.plt');
   assert.equal(logoPltFilename({activeObjectId:'missing',objects:[text('a','仙味谷'),text('b','祝您生日快乐')]}),'仙味谷.plt');
   assert.equal(logoPltFilename({logoData:'old-mask',logoName:'旧项目贝壳.webp'}),'旧项目贝壳.plt');
   assert.equal(logoPltFilename({objects:[],logoData:'stale-facade',logoName:'不应回退旧对象.png'}),'LOGO.plt');
@@ -163,11 +163,60 @@ test('餐饮素材与店名组合时，PLT优先使用客户LOGO或店名而非�
   project.objects.push(uploaded);assert.equal(logoPltFilename(project),'客户原标.v2.plt');
   project.activeObjectId='shop';assert.equal(logoPltFilename(project),'客户原标.v2.plt','客户上传原标仍优先于文字');
   project.objects.push(image('second-upload','另一张原标.webp'));project.activeObjectId='second-upload';
-  assert.equal(logoPltFilename(project),'另一张原标.plt','选中的客户原标优先');
+  assert.equal(logoPltFilename(project),'客户原标.v2.plt','仅选中另一原标不能改变组合文件名');
   project.objects=project.objects.filter(object=>object.foodMotif);project.activeObjectId=dumplings.id;
-  assert.equal(logoPltFilename(project),'半月水饺.plt','仅有素材时可用选中素材本名');
+  assert.equal(logoPltFilename(project),'筷挑长面.plt','仅有素材时稳定使用首个素材本名');
   project.activeObjectId='missing';assert.equal(logoPltFilename(project),'筷挑长面.plt');
   project.objects.unshift(text('literal','门店.png'));assert.equal(logoPltFilename(project),'门店.png.plt','文字内容不因同时有素材而被去掉扩展名');
+});
+
+test('图片识别文字优先于该图文件名，且手动名称始终优先',()=>{
+  const object={...image('logo','4ddf1d5ae340163afe94e8e5f1b98d5e.png'),logoOriginalData:'data:image/png;base64,b3JpZ2luYWw=',logoRecognizedName:'  520 Bar  '};
+  const project={objects:[object],activeObjectId:'logo',revision:5,confirmed:{revision:5},logoExportName:''},before=structuredClone(project);
+  assert.equal(recognizedLogoName(project),'520 Bar');assert.equal(suggestedLogoName(project),'520 Bar');assert.equal(logoPltFilename(project),'520 Bar.plt');
+  assert.deepEqual(project,before,'name lookup never rewrites source artwork, filename, recognition, or confirmation');
+  project.logoExportName='客户手动名称';
+  assert.equal(logoPltFilename(project),'客户手动名称.plt');assert.equal(recognizedLogoName(project),'520 Bar','recognition is separate from the manual override');
+  assert.equal(suggestedLogoName(project),'520 Bar');
+  assert.equal(logoPltFilename({logoData:'legacy-mask',logoName:'旧原稿.png',logoRecognizedName:'旧单图字样'}),'旧单图字样.plt');
+});
+
+test('选中其他对象不会改变已确认项目的识别名称或PLT文件名',()=>{
+  const project={objects:[
+    {...image('first','第一张原稿.png'),logoRecognizedName:'首店'},
+    {...image('second','第二张原稿.png'),logoRecognizedName:'次店'},
+    text('words','文字店名'),
+    {...image('motif','餐饮素材'),foodMotif:{id:'icon',version:1}},
+  ],activeObjectId:'first',revision:11,confirmed:{revision:11}};
+  const confirmed=structuredClone(project.confirmed);
+  for(const activeObjectId of ['second','words','motif','missing','first']){
+    project.activeObjectId=activeObjectId;
+    assert.equal(recognizedLogoName(project),'首店');assert.equal(suggestedLogoName(project),'首店');assert.equal(logoPltFilename(project),'首店.plt');
+    assert.deepEqual(project.confirmed,confirmed);assert.equal(project.revision,11);
+  }
+  project.objects[0].logoRecognizedName='';
+  assert.equal(recognizedLogoName(project),'','recognition on a later image does not displace the first suitable image');
+  assert.equal(logoPltFilename(project),'第一张原稿.plt');
+  project.objects[0].logoName='粘贴LOGO.png';
+  assert.equal(recognizedLogoName(project),'次店','an anonymous image without recognized text is not a naming candidate');
+  assert.equal(logoPltFilename(project),'次店.plt');
+});
+
+test('识别的是图片字样而非文件扩展名，并沿用安全PLT命名',()=>{
+  const project={objects:[{...image('logo','上传.png'),logoRecognizedName:'门店.png'}]};
+  assert.equal(recognizedLogoName(project),'门店.png');assert.equal(logoPltFilename(project),'门店.png.plt');
+  project.objects[0].logoRecognizedName='../520 Bar:<红>?';
+  assert.equal(recognizedLogoName(project),'../520 Bar:<红>?','the name input can display the recognized text without rewriting it');
+  assert.doesNotMatch(logoPltFilename(project),/[\\/:*?"<>|\u0000-\u001f]/);
+  project.objects[0].logoRecognizedName='名🌈'.repeat(60);
+  assert.ok(Buffer.byteLength(logoPltFilename(project).slice(0,-4),'utf8')<=160);
+  for(const logoRecognizedName of [undefined,null,{},123,'字'.repeat(201),'   ']){
+    project.objects[0].logoRecognizedName=logoRecognizedName;
+    assert.equal(recognizedLogoName(project),'');assert.equal(logoPltFilename(project),'上传.plt');
+  }
+  const words={...text('words','真实文字'),logoRecognizedName:'陈旧识别'};
+  const motif={...image('motif','餐饮图案'),foodMotif:{id:'icon',version:1},logoRecognizedName:'陈旧识别'};
+  for(const object of [words,motif])assert.equal(recognizedLogoName({objects:[object]}),'','text objects and built-in motifs do not supply image OCR names');
 });
 
 test('历史粘贴时间戳和新匿名粘贴名不能当作LOGO名称导出', () => {

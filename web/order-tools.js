@@ -1,5 +1,5 @@
-import {parseOrderText, buildOrderText} from './order-core.js?v=84588525f6c4';
-import {connectOrderHelper, recognizeOrderScreenshot, copyOrderFiles} from './order-helper-client.js?v=8df1f116cf1a';
+import {parseOrderText, buildOrderText} from './order-core.js?v=698795734bff';
+import {connectOrderHelper, recognizeOrderScreenshot, copyOrderFiles} from './order-helper-client.js?v=bc7d4f132dfc';
 
 const $ = id => document.getElementById(id);
 const orderSignature = p => JSON.stringify([p.id, p.orderNo, p.customerName, p.note, p.orderDetails || '']);
@@ -197,10 +197,17 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
       if (result.fileCount !== 2 || result.textCopied !== !!currentText.trim()) throw new Error('订单文字或附件复制不完整，请重新复制');
       assertCurrent('订单或确认版本已变化，请核对后重新复制');
       let message = currentText ? '已复制订单文字、效果图和PLT，可手动粘贴。' : '已复制效果图和PLT，可手动粘贴。';
-      if (currentText && helper?.platform === 'Windows') {
-        message = result.stagedPasteStatus === 'ready'
-          ? '已复制订单文字、效果图和PLT。选中空白输入框，按一次 Ctrl+V 尝试顺序粘贴。'
-          : '已复制订单文字、效果图和PLT。顺序粘贴暂不可用，请查看 Windows 助手窗口。';
+      if (currentText && ['macOS', 'Windows'].includes(helper?.platform)) {
+        const mac = helper.platform === 'macOS';
+        if (result.stagedPasteStatus === 'ready') {
+          message = `已复制。选中空白输入框后按一次 ${mac ? '⌘V' : 'Ctrl+V'}，依次粘贴订单文字、效果图和PLT。`;
+        } else if (mac && !result.stagedPasteStatus) {
+          message = '已复制。旧版 macOS 助手在聊天框可能只粘贴附件，请升级 1.5.4。';
+        } else if (mac && result.stagedPasteStatus === 'permission-required') {
+          message = '已复制。请在定制交接助手中开启粘贴权限，再点一次「一键复制」。';
+        } else {
+          message = `已复制。分段粘贴暂不可用，请查看${mac ? ' macOS ' : ' Windows '}助手。`;
+        }
       }
       $('handoffState').textContent = message;
       onNotice($('handoffState').textContent);

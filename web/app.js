@@ -8,21 +8,23 @@ import {createLogoEditor} from './logo-editor.js?v=61ba93841b6e';
 import {createTextLogoEditor,validateTextRecipe,buildTextArcLayout} from './text-logo.js?v=37250670767d';
 import {resizePickBox} from './transform-core.js?v=51550f37bd35';
 import {pickHandles,drawPickSelection} from './pick-handles.js?v=700357ec09b1';
-import {createArtwork,activeArtwork,hydrateProject} from './project-artwork.js?v=e9de4061e754';
+import {createArtwork,activeArtwork,hydrateProject} from './project-artwork.js?v=08544295caad';
 import {composeArtwork} from './artwork-core.js?v=bb06fad87ee3';
 import {getColorArtworkImage} from './color-artwork.js?v=f38131566019';
 import {cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing} from './preview-core.js?v=bad0e80b6a48';
 import {createTemporaryProductEditor} from './temporary-product-editor.js?v=62d21914cd90';
 import {createSurfaceEditor} from './surface-editor.js?v=95cb8f92bb48';
-import {createOrderTools} from './order-tools.js?v=7c87f357ed3c';
-import {createProductFinder} from './product-finder.js?v=4e0deed3cfb6';
-import {buildCustomerRecord,exportCustomerWorkbook} from './customer-records-core.js?v=470baaf6adb6';
-import {createCustomerRecordStore} from './customer-records-store.js?v=e78de209af08';
+import {createOrderTools} from './order-tools.js?v=8e123fb27932';
+import {createProductFinder} from './product-finder.js?v=58d1d6854fa4';
+import {buildCustomerRecord,exportCustomerWorkbook} from './customer-records-core.js?v=96545423cec7';
+import {createCustomerRecordStore} from './customer-records-store.js?v=2a9fb1b2961b';
 import {createCustomerRecordsView} from './customer-records.js?v=7a54315ea8a1';
-import {orderFieldsFromRecognition,buildOrderText,logoPltFilename,isGeneratedLogoName,suggestedLogoName,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=84588525f6c4';
+import {orderFieldsFromRecognition,buildOrderText,logoPltFilename,isGeneratedLogoName,suggestedLogoName,recognizedLogoName,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=698795734bff';
 
 import {curveTrace,validateArc,validateArcGlyphs,maxArcAngle} from './arc-core.js?v=61419bb55483';
 import {createArcEditor} from './arc-editor.js?v=56422a23aa67';
+import {recognizeLogoName} from './logo-name-ocr.js?v=b8e9fea94c05';
+import {recognizeConnectedMacLogo} from './order-helper-client.js?v=bc7d4f132dfc';
 
 const $ = id => document.getElementById(id);
 const clone = value => structuredClone(value);
@@ -41,6 +43,7 @@ let restoreGeneration=0,draftOpening=false,confirmationPending=false,customerRec
 let aiLogoStatus=null,aiLogoStatusLoading=false,aiLogoStatusError='',aiLogoJob=null,aiLogoNotice=null;
 const imageCache=new Map();
 const artworkTraces=new Map();
+const logoNameJobs=new WeakMap();
 const artworkColorImages=new Map(),colorImageLoads=new Map();
 let logoEditor,textLogoEditor,arcTool,temporaryProductEditor,surfaceTool,orderTools,productFinder,customerRecordsView,foodMotifPicker;
 let productListKey='',productListLimit=60,templateListLimit=60;
@@ -359,6 +362,26 @@ async function runTrace({preserveSize=false}={}){
   }catch(e){if(gen!==traceGeneration)return;trace=null;setText('traceStatus',e.message);syncStatus();renderStage();}
   finally{if(gen===traceGeneration){tracePending=false;syncStatus();renderArtworkList();renderStage();}}
 }
+async function detectArtworkLogoName(object){
+  const owner=project,source=object.logoOriginalData||object.logoData;
+  if(!source||object.logoSource!=='image'||object.foodMotif||object.logoRecognizedName||logoNameJobs.get(object)?.source===source)return;
+  const job={source,pending:true};
+  logoNameJobs.set(object,job);syncStatus();
+  const isCurrent=()=>project===owner&&owner.objects.includes(object)&&object.logoSource==='image'&&(object.logoOriginalData||object.logoData)===source&&logoNameJobs.get(object)===job;
+  try{
+    const name=await recognizeLogoName(source,recognizeConnectedMacLogo);
+    if(!name||!isCurrent()||owner.confirmed||confirmationPending)return;
+    const prior=logoPltFilename(owner);
+    object.logoRecognizedName=name;
+    if(logoPltFilename(owner)!==prior)edited('已从图案识别LOGO名称');
+    else scheduleSave();
+    syncInputs();
+  }catch(error){console.warn('LOGO名称识别暂不可用',error);}
+  finally{
+    job.pending=false;
+    if(project===owner)syncStatus();
+  }
+}
 async function uploadLogo(file){
   if(!file)return;if(loading||logoPending||tracePending)return toast('正在处理素材，请稍候');
   clearTimeout(traceTimer);logoEditor?.close();textLogoEditor?.close();
@@ -366,7 +389,8 @@ async function uploadLogo(file){
   logoPending=true;syncStatus();
   try {
     const data=await imageDataUrl(file);if(generation!==logoUploadGeneration||project.id!==projectId)return;
-    appendArtwork();traceGeneration++;trace=null;project.logoSource='image';project.textLogo=null;project.foodMotif=null;project.logoData=data;project.logoOriginalData=data;project.logoEdit=null;project.logoNeedsCleanup=true;project.logoName=file.name;edited('已添加新图案');
+    const object=appendArtwork();traceGeneration++;trace=null;project.logoSource='image';project.textLogo=null;project.foodMotif=null;project.logoData=data;project.logoOriginalData=data;project.logoEdit=null;project.logoNeedsCleanup=true;project.logoName=file.name;edited('已添加新图案');
+    void detectArtworkLogoName(object);
     $('logoPreview').src=data;$('logoPreview').hidden=false;
     setText('logoFileName',file.name);setText('traceStatus','先抠出需要的图标和文字，再放到产品上');renderStage();await openLogoCleanup();
   }finally{if(generation===logoUploadGeneration&&project.id===projectId){logoPending=false;syncStatus();renderStage();}}
@@ -522,6 +546,7 @@ function dimensions(){
 }
 function productionIssue(){
   if(selectedProduct?.temporary&&!selectedProduct.calibrated)return '临时产品尚未标定尺寸；可下载PNG预览，请先标定后再确认并导出生产轮廓。';
+  if(!project.logoExportName?.trim()&&project.objects.some(object=>logoNameJobs.get(object)?.pending))return '正在从图片识别LOGO名称';
   if(!project.logoExportName?.trim()&&project.objects.some(o=>o.logoData&&(o.logoSource||'image')==='image'&&isGeneratedLogoName(o.logoName))&&suggestedLogoName(project)==='LOGO')return '请填写LOGO名称后再确认和导出PLT';
   return '';
 }
@@ -548,7 +573,7 @@ function placementIssue(){
 }
 function syncInputs(){
   const s=project.placement;
-  const position=displayPosition();const values={logoWidth:round(s.widthMm),logoHeight:round(s.heightMm),posX:round(position.x),posY:round(position.y),logoRotation:round(s.rotation),logoColor:s.color,logoOpacity:Math.round(s.opacity*100),traceThreshold:project.traceOptions.threshold,traceSpeckle:project.traceOptions.speckle,customerName:project.customerName,orderNo:project.orderNo,orderNote:project.note,orderDetails:project.orderDetails||'',logoExportName:project.logoExportName||''};
+  const position=displayPosition();const values={logoWidth:round(s.widthMm),logoHeight:round(s.heightMm),posX:round(position.x),posY:round(position.y),logoRotation:round(s.rotation),logoColor:s.color,logoOpacity:Math.round(s.opacity*100),traceThreshold:project.traceOptions.threshold,traceSpeckle:project.traceOptions.speckle,customerName:project.customerName,orderNo:project.orderNo,orderNote:project.note,orderDetails:project.orderDetails||'',logoExportName:project.logoExportName||recognizedLogoName(project)};
   for(const [id,value]of Object.entries(values))if($(id))$(id).value=value;
   if($('logoExportName')){const name=suggestedLogoName(project);$('logoExportName').placeholder=name==='LOGO'?'填写店名，用于PLT命名':name;}
   $('lockRatio').checked=s.lockRatio;$('traceInvert').checked=project.traceOptions.invert;
@@ -580,7 +605,7 @@ function syncStatus(){
   renderArtworkList();arcTool?.sync();surfaceTool?.sync();
   $('bowlSurfacePreview').setAttribute('aria-pressed',String(!!surfaceTool?.active));$('bowlSurfacePreview').disabled=busy||!trace||!objectSelected;for(const id of ['surfaceEnabled','surfaceCurve','surfaceCompression','surfacePerspective'])$(id).disabled=busy||!trace||!objectSelected;
   $('zoomLogo').disabled=busy||!productImage||!artworkEntries().some(entry=>entry.trace);$('zoomProduct').disabled=!productImage;
-  const warning=issue||(missingLogoName?production:'');
+  const warning=issue||production;
   if($('placementWarning')){$('placementWarning').textContent=warning;$('placementWarning').hidden=!warning||!artworkEntries().length;}
   project.confirmationDraft=prepareConfirmationDraft(project);
   if($('confirmedDetails'))$('confirmedDetails').textContent=confirmed?`${project.confirmed.person} · ${readableDate(project.confirmed.at)}${project.confirmed.productionCleanup?.total?` · 已自动优化 ${project.confirmed.productionCleanup.total} 处微小细节`:''}`:'调整内容后，需要重新确认当前版本。';
@@ -888,7 +913,13 @@ async function restoreProject(value){
     restored.activeObjectId=selectedId;trace=tracedArtwork(activeArtwork(restored));
     await Promise.all(restored.objects.filter(object=>object.appearanceMode==='color').map(object=>loadArtworkColor(object.logoColorData)));if(!isCurrent())return;
   }finally{if(isCurrent()){loading=false;tracePending=false;syncArtworkPreview();syncInputs();syncStatus();renderStage();}}
-  if(isCurrent())setText('traceStatus',trace?`已整理 ${trace.rings.length} 条闭合轮廓`:restored.logoNeedsCleanup?'请选中图案并完成抠图':'添加文字或图案开始');
+  if(isCurrent()){
+    setText('traceStatus',trace?`已整理 ${trace.rings.length} 条闭合轮廓`:restored.logoNeedsCleanup?'请选中图案并完成抠图':'添加文字或图案开始');
+    if(!restored.confirmed&&!restored.logoExportName?.trim()&&suggestedLogoName(restored)==='LOGO'){
+      const object=restored.objects.find(item=>item.logoData&&item.logoSource==='image'&&!item.foodMotif);
+      if(object)void detectArtworkLogoName(object);
+    }
+  }
 }
 
 async function renderDrafts(){
@@ -994,7 +1025,7 @@ function bindControls(){
     edited();syncInputs();syncStatus();renderStage();});
   $('lockRatio').onchange=()=>{project.placement.lockRatio=$('lockRatio').checked;syncInputs();scheduleSave();};
   $('logoAppearance').onchange=()=>setArtworkAppearance($('logoAppearance').value).catch(errorToast);
-  $('logoExportName').oninput=updateLogoExportName;$('logoExportName').onchange=updateLogoExportName;
+  $('logoExportName').oninput=updateLogoExportName;
   $('logoColor').oninput=()=>{project.placement.color=$('logoColor').value;edited('预览颜色已调整');renderStage();};
   $('logoOpacity').oninput=()=>{project.placement.opacity=clamp(number($('logoOpacity').value,80)/100,.05,1);setText('opacityValue',Math.round(project.placement.opacity*100)+'%');edited('预览深浅已调整');renderStage();};
   $('fitLogo').onclick=()=>fitLogo();$('centerLogo').onclick=()=>{if(!productImage||!trace)return;moveLogoTo({x:productImage.naturalWidth/2,y:productImage.naturalHeight/2});objectSelected=true;edited('已在画面中居中');syncInputs();renderStage();};

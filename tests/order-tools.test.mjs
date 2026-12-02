@@ -422,3 +422,14 @@ test('the handoff UI exposes one clipboard action and visible status without aut
   assert.match(html,/<button\b[^>]*id="copyOrderText"[^>]*>复制订单文字<\/button>/);
   assert.doesNotMatch(source,/fillWecomDraft|forWecom|企业微信草稿|已填入企业微信/);
 });
+
+test('macOS shows the single manual paste shortcut only when staging is ready',async()=>{
+  for(const [status,expected] of [['ready',/按一次 ⌘V/],['permission-required',/开启粘贴权限/],[undefined,/升级 1\.5\.4/]]){
+    const f=fixture();
+    f.hooks.connect=async()=>({platform:'macOS'});
+    f.hooks.copy=async p=>({...copied(p),stagedPasteStatus:status});
+    await f.$('copyHandoff').onclick();
+    assert.match(f.$('handoffState').textContent,expected);
+    assert.deepEqual(f.calls.map(call=>call[0]),['connect','packet','copy']);
+  }
+});

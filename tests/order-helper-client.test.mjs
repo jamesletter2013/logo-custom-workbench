@@ -337,3 +337,31 @@ test('foreground localization rejects out-of-image regions and aborts late respo
   const controller=new AbortController();controller.abort();const f=fixture();
   await assert.rejects(f.context.locateProductSubject('data:image/jpeg;base64,Y3Vw',{signal:controller.signal}),{name:'AbortError'});assert.equal(f.calls.length,0);
 });
+
+test('macOS 1.5.4 requests a staged paste and still verifies its normal clipboard',async()=>{
+  const p=packet(),health={platform:'macOS',version:'1.5.4',capabilities:[...capabilities,'user-staged-paste']};
+  for(const stagedPasteStatus of ['ready','permission-required','unavailable']){
+    const result={...copied(p),stagedPasteStatus},f=fixture({health,copy:result});
+    assert.deepEqual(await f.context.copyOrderFiles(p),result);
+    assert.deepEqual(f.calls[1].body,{...p,stagePaste:true});
+  }
+  const bad=fixture({health,copy:{...copied(p),stagedPasteStatus:'ready',richTextCopied:false}});
+  await assert.rejects(bad.context.copyOrderFiles(p),/复制不完整/);
+  const old=fixture({health:{platform:'macOS'}});
+  await old.context.copyOrderFiles(p);
+  assert.deepEqual(old.calls[1].body,p);
+});
+
+test('local Vision enhancement only uses a Mac helper session already connected by the page',async()=>{
+  const mac=fixture({health:{platform:'macOS'},recognition:{text:'郑远元\nZHENGYUANYUAN'}});
+  assert.equal(await mac.context.recognizeConnectedMacLogo(picture),'');
+  assert.equal(mac.calls.length,0);
+  await mac.context.connectOrderHelper();
+  assert.equal(await mac.context.recognizeConnectedMacLogo(picture),'郑远元\nZHENGYUANYUAN');
+  assert.equal(mac.calls.at(-1).path,'/v1/recognize');
+  assert.equal(mac.calls.at(-1).body.image,picture);
+  const windows=fixture({health:{platform:'Windows'}});
+  await windows.context.connectOrderHelper();
+  assert.equal(await windows.context.recognizeConnectedMacLogo(picture),'');
+  assert.equal(windows.calls.length,1);
+});

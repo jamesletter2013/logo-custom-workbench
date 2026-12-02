@@ -9,7 +9,7 @@ import { toHPGL, toSVG } from '../web/trace-core.js';
 import * as cutout from '../web/cutout-core.js';
 import { SURFACE_DEFAULTS, validateSurfacePreview, surfaceBounds, warpSurfaceRing } from '../web/preview-core.js';
 import { getColorArtworkImage as actualColorArtworkImage, warpSurfaceColorPixels } from '../web/color-artwork.js';
-import {isGeneratedLogoName,suggestedLogoName} from '../web/order-core.js';
+import {isGeneratedLogoName,suggestedLogoName,recognizedLogoName} from '../web/order-core.js';
 
 const source = await readFile(new URL('../web/app.js', import.meta.url), 'utf8');
 function appFunction(name) {
@@ -72,7 +72,7 @@ function fixture() {
     };
   };
   const context = vm.createContext({
-    project,createArtwork,activeArtwork,hydrateProject,composeArtwork,curveTrace,validateArc,validateArcGlyphs,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing,isGeneratedLogoName,suggestedLogoName,
+    project,createArtwork,activeArtwork,hydrateProject,composeArtwork,curveTrace,validateArc,validateArcGlyphs,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing,isGeneratedLogoName,suggestedLogoName,recognizedLogoName,
     extractLogoPixels:cutout.extractLogoPixels,colorizeLogoMask:cutout.colorizeLogoMask,
     structuredClone,clone:structuredClone,now:()=> '2026-12-01T02:00:00Z',round:(n,d=2)=>Math.round(n*10**d)/10**d,
     $:el,setText:(id,text)=>{el(id).textContent=text;},document:{createElement:makeCanvas},
@@ -90,7 +90,7 @@ function fixture() {
     toast:message=>calls.push(['toast',message]),errorToast:error=>errors.push(error),
     clearTimeout:id=>timers.delete(id),setTimeout:(callback,delay)=>{timers.set(++timer,{callback,delay});return timer;},
     db:async(action,store,value)=>writes.push({action,store,value:structuredClone(value)}),
-    placementIssue:()=>'',validateTextRecipe(){},
+    logoNameJobs:new WeakMap(),placementIssue:()=>'',validateTextRecipe(){},
     getColorArtworkImage:(image,sourceTrace,trace,placement)=>{
       calls.push(['texture',image.name,sourceTrace,trace,placement]);
       return {image,x:0,y:0,width:image.naturalWidth,height:image.naturalHeight};

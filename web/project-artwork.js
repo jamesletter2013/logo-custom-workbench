@@ -1,6 +1,6 @@
 /** Canonical artwork records with a non-serialized facade for the active one. */
 export const ARTWORK_FIELDS = Object.freeze([
-  'logoData', 'logoName', 'logoSource', 'textLogo', 'logoOriginalData',
+  'logoData', 'logoName', 'logoRecognizedName', 'logoSource', 'textLogo', 'logoOriginalData',
   'logoEdit', 'logoNeedsCleanup', 'traceOptions', 'placement', 'viewPlacements',
   'appearanceMode', 'logoColorData', 'foodMotif',
 ]);
@@ -19,6 +19,7 @@ export function createArtwork(overrides = {}) {
     id: globalThis.crypto.randomUUID(),
     logoData: null,
     logoName: '',
+    logoRecognizedName: '',
     logoSource: 'image',
     textLogo: null,
     logoOriginalData: null,
@@ -36,6 +37,7 @@ export function createArtwork(overrides = {}) {
     ...supplied,
   };
   if (!validId(artwork.id)) throw new Error('图案编号无效');
+  if (typeof artwork.logoRecognizedName !== 'string' || artwork.logoRecognizedName.length > 200) throw new Error('图案识别的LOGO名称格式无效或过长');
   return artwork;
 }
 

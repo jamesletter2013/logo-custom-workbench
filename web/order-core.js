@@ -127,19 +127,35 @@ function pltBasename(value, stripExtension) {
   return result.replace(/[. ]+$/g, '') || 'LOGO';
 }
 
-/** Safe automatic candidate without an extension, independent of a manual override. */
-export function suggestedLogoName(project) {
+function imageRecognizedName(object) {
+  return typeof object?.logoRecognizedName === 'string' && object.logoRecognizedName.length <= 200 ? plain(object.logoRecognizedName) : '';
+}
+
+// Editing selection is deliberately excluded. Selecting another object does
+// not edit a project or invalidate its confirmation, so it cannot rename PLT.
+function namingArtwork(project) {
   const objects = Array.isArray(project?.objects) ? project.objects : project ? [project] : [];
   const available = objects.filter(object => object && typeof object.logoData === 'string' && object.logoData.trim());
-  const active = available.find(object => object.id === project?.activeObjectId);
-  const namedImage = object => (object?.logoSource || 'image') === 'image' && !object?.foodMotif && plain(object?.logoName) && !isGeneratedLogoName(object.logoName);
-  const image = namedImage(active) ? active : available.find(namedImage);
+  const namedImage = object => (object.logoSource || 'image') === 'image' && !object.foodMotif &&
+    (imageRecognizedName(object) || plain(object.logoName) && !isGeneratedLogoName(object.logoName));
+  const image = available.find(namedImage);
   const namedText = object => object?.logoSource === 'text' && plain(object.textLogo?.content);
-  const text = namedText(active) ? active : available.find(namedText);
+  const text = available.find(namedText);
   const namedMotif = object => (object?.logoSource || 'image') === 'image' && !!object?.foodMotif && plain(object?.logoName);
-  const motif = namedMotif(active) ? active : available.find(namedMotif);
-  const source = image || text || motif, isText = source?.logoSource === 'text';
-  return pltBasename(isText ? source.textLogo.content : source?.logoName ?? 'LOGO', !isText);
+  return image || text || available.find(namedMotif);
+}
+
+/** Recognized text from the stable naming image, independent of manual input. */
+export function recognizedLogoName(project) {
+  const source = namingArtwork(project);
+  return source && (source.logoSource || 'image') === 'image' && !source.foodMotif ? imageRecognizedName(source) : '';
+}
+
+/** Safe automatic candidate without an extension, independent of a manual override. */
+export function suggestedLogoName(project) {
+  const source = namingArtwork(project), isText = source?.logoSource === 'text';
+  const recognized = source && !isText && !source.foodMotif ? imageRecognizedName(source) : '';
+  return pltBasename(recognized || (isText ? source.textLogo.content : source?.logoName ?? 'LOGO'), !recognized && !isText);
 }
 
 /** Use the explicit LOGO name or a meaningful source, without order or layout suffixes. */

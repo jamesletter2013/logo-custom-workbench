@@ -5,6 +5,7 @@ import ImageIO
 import Foundation
 import CryptoKit
 import CoreVideo
+import ApplicationServices
 
 let allowedOrigins: Set<String> = [
     "https://logo-custom-studio-1129.jamesletter2013.chatgpt.site",
@@ -12,8 +13,8 @@ let allowedOrigins: Set<String> = [
 ]
 let port: UInt16 = 47831
 let maximumBody = 24 * 1024 * 1024
-let helperVersion = "1.5.3"
-let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search", "product-image-cache", "rich-order-text-and-files"] + { () -> [String] in
+let helperVersion = "1.5.4"
+let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search", "product-image-cache", "rich-order-text-and-files", "user-staged-paste"] + { () -> [String] in
     if #available(macOS 14.0, *) { return ["product-image-subject"] }
     return []
 }()
@@ -710,6 +711,34 @@ func copyPacket(_ packet: [String: Any], board: NSPasteboard = .general, root: U
     return ["ok": true, "fileCount": prepared.files.count, "files": prepared.files.map { $0.lastPathComponent }, "textCopied": !validated.orderText.isEmpty, "richTextCopied": richData != nil, "folder": prepared.folder.path]
 }
 
+// Network requests can prepare a copy. Only a user paste event can start either
+// stage in the selected destination.
+func prepareUserHandoffCopy(_ packet: [String: Any]) throws -> [String: Any] {
+    StagedPasteController.shared.cancel()
+    var result = try copyPacket(packet)
+    guard packet["stagePaste"] as? Bool == true,
+          let text = packet["orderText"] as? String, !text.isEmpty,
+          let folder = result["folder"] as? String,
+          let names = result["files"] as? [String] else {
+        result["stagedPasteStatus"] = "not-needed"
+        return result
+    }
+    guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {
+        result["stagedPasteStatus"] = "permission-required"
+        return result
+    }
+    let directory = URL(fileURLWithPath: folder, isDirectory: true)
+    do {
+        let info = try StagedPasteController.shared.arm(orderText: text, files: names.map { directory.appendingPathComponent($0) }, clipboard: .general)
+        result["stagedPasteStatus"] = info["stagedPasteStatus"] ?? "ready"
+    } catch StagedPasteError.permissionRequired {
+        result["stagedPasteStatus"] = "permission-required"
+    } catch {
+        result["stagedPasteStatus"] = "unavailable"
+    }
+    return result
+}
+
 final class HTTPPeer {
     let connection: NWConnection
     var received = Data()
@@ -764,7 +793,11 @@ final class HTTPPeer {
         }
         if method == "OPTIONS" { respond(200, ["ok": true], origin: origin); return true }
         if method == "GET" && path == "/v1/health" {
-            respond(200, ["name": "logo-studio-order-helper", "protocol": 1, "version": helperVersion, "capabilities": helperCapabilities, "platform": "macOS", "session": session], origin: origin); return true
+            finished = true
+            DispatchQueue.main.async { [self] in
+                send(200, ["name": "logo-studio-order-helper", "protocol": 1, "version": helperVersion, "capabilities": helperCapabilities, "platform": "macOS", "session": session, "stagedPaste": StagedPasteController.shared.status()], origin: origin)
+            }
+            return true
         }
         guard method == "POST", headers["content-type"]?.lowercased().hasPrefix("application/json") == true, headers["x-logo-studio-session"] == session else {
             respond(403, ["error": "请从工作台重新连接本机助手"], origin: origin); return true
@@ -782,7 +815,7 @@ final class HTTPPeer {
                     send(200, try recognize(dataFromImageURL(value)), origin: origin)
                 } else if path == "/v1/copy" {
                     DispatchQueue.main.async { [self] in
-                        do { send(200, try copyPacket(json), origin: origin) }
+                        do { send(200, try prepareUserHandoffCopy(json), origin: origin) }
                         catch { send(422, ["error": error.localizedDescription], origin: origin) }
                     }
                 } else if path == "/v1/fill-wecom" {
@@ -823,6 +856,7 @@ final class HelperApp: NSObject, NSApplicationDelegate {
         menu.addItem(label)
         menu.addItem(NSMenuItem(title: "打开定制工作台", action: #selector(openSite), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "查看交接文件", action: #selector(openFiles), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "设置粘贴权限", action: #selector(openPastePermissions), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "退出助手", action: #selector(quit), keyEquivalent: "q"))
         for entry in menu.items { entry.target = self }
@@ -850,6 +884,9 @@ final class HelperApp: NSObject, NSApplicationDelegate {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSWorkspace.shared.open(folder)
     }
+    @objc func openPastePermissions() {
+        StagedPasteController.shared.requestPermissions()
+    }
     @objc func quit() { NSApp.terminate(nil) }
 }
 
@@ -858,7 +895,13 @@ func printJSON(_ value: [String: Any]) throws {
     FileHandle.standardOutput.write(data + Data("\n".utf8))
 }
 
-if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--product-search" {
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--staged-paste-check" {
+    do { try printJSON(StagedPasteController.diagnostic()) }
+    catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
+} else if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--self-test-staged-paste" {
+    do { try printJSON(StagedPasteController.selfTest()) }
+    catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
+} else if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--product-search" {
     do {
         let input = FileHandle.standardInput.readData(ofLength: maximumBody + 1)
         guard input.count <= maximumBody,
