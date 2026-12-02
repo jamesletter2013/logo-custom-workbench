@@ -2,7 +2,7 @@ import {traceRaster,toHPGL,toSVG} from './trace-core.js';
 import {AI_LOGO_TRACE_OPTIONS,fetchAILogoStatus,requestAILogoCleanup,prepareAILogoResult} from './ai-logo-client.js';
 import {compareAILogoFidelity} from './ai-logo-fidelity.js';
 import {compareLogoColors} from './logo-color-fidelity.js';
-import {traceOriginalLogo,toEditableSVG} from './original-svg.js';
+import {toEditableSVG} from './original-svg.js';
 import {getFoodMotif,foodMotifSvg} from './food-motifs.js?v=b8cd51560230';
 import {createFoodMotifAsset,getFoodMotifAssetTrace} from './food-motif-artwork.js?v=03038c9d6d8a';
 import {createFoodMotifPicker} from './food-motif-picker.js?v=6f0d717cd415';
@@ -44,7 +44,6 @@ let project=hydrateProject(blankProject()), products=[], customProducts=[], sele
 let zoom=1, scene=null, drag=null, traceGeneration=0, logoUploadGeneration=0, productGeneration=0, saveTimer=null, traceTimer=null, loading=false, logoPending=false, tracePending=false, storageErrorShown=false;
 let restoreGeneration=0,draftOpening=false,confirmationPending=false,customerRecordsMigrated=false;
 let aiLogoStatus=null,aiLogoStatusLoading=false,aiLogoStatusError='',aiLogoJob=null,aiLogoNotice=null,aiLogoCandidate=null;
-let originalLogoSvgJob=null,originalLogoSvgNotice=null;
 const imageCache=new Map();
 const artworkTraces=new Map();
 const logoNameJobs=new WeakMap();
@@ -177,49 +176,6 @@ function clearAllArtwork(){
   toast('已清空全部文字和图案');
 }
 function productionArtwork(){const entries=artworkEntries();return composeArtwork(entries.map(({object,trace})=>({trace,placement:object.placement})));}
-function originalLogoSvgIssue(){
-  if(loading||logoPending||tracePending||productViewPending||confirmationPending||originalLogoSvgJob||drag||viewPan||arcTool?.dragging||surfaceTool?.dragging)return '请先等待当前操作完成';
-  if(typeof selectedArtworks==='function'&&selectedArtworks().length>1)return '请只选中一个LOGO，再导出原图矢量';
-  const object=activeArtwork(project);
-  if(!objectSelected||!object?.logoData||object.id!==project.activeObjectId)return '请先选中一个已抠好的单色LOGO图片';
-  if(object.logoSource==='text'||object.foodMotif)return '此入口用于上传的LOGO图片，请选中一个单色图片';
-  if(object.appearanceMode!=='mono')return '当前是彩标，请先切换为单色标再导出轮廓';
-  if(object.logoNeedsCleanup)return '请先完成当前LOGO的抠图并应用';
-  const p=object.placement;if(!p||![p.widthMm,p.heightMm,p.rotation].every(Number.isFinite)||p.widthMm<=0||p.heightMm<=0)return '请填写有效的LOGO宽高和旋转角度';
-  return '';
-}
-function syncOriginalLogoSvgControls(){
-  const button=$('originalLogoSvg');if(!button)return;
-  const object=activeArtwork(project),issue=originalLogoSvgIssue();button.disabled=!!issue;
-  button.textContent=originalLogoSvgJob?'正在转为原图矢量…':'原图转矢量（CDR用）';
-  const notice=originalLogoSvgNotice?.projectId===project.id&&originalLogoSvgNotice.objectId===object?.id&&originalLogoSvgNotice.sourceData===object?.logoData&&originalLogoSvgNotice.revision===project.revision?originalLogoSvgNotice.message:'';
-  setText('originalLogoSvgState',originalLogoSvgJob?'正在按当前原图轮廓生成SVG，不使用AI额度。':notice||issue||'保留当前已抠图轮廓，无需AI额度；下载SVG后可在CorelDRAW编辑。');
-}
-function originalLogoSvgCurrent(job){
-  return originalLogoSvgJob===job&&project===job.project&&project.id===job.projectId&&project.revision===job.revision&&project.activeObjectId===job.objectId&&activeArtwork(project)===job.object&&job.object.id===job.objectId&&objectSelected&&job.object.logoData===job.sourceData&&JSON.stringify(job.object.placement)===job.placementKey&&JSON.stringify(job.object.traceOptions)===job.traceOptionsKey&&JSON.stringify(job.object.logoEdit)===job.logoEditKey&&job.object.appearanceMode==='mono'&&job.object.logoSource!=='text'&&!job.object.foodMotif&&!job.object.logoNeedsCleanup&&logoUploadGeneration===job.generation&&traceGeneration===job.traceGeneration&&productGeneration===job.productToken&&!loading&&!tracePending&&!productViewPending&&!confirmationPending&&!(typeof selectedArtworks==='function'&&selectedArtworks().length>1);
-}
-async function exportOriginalLogoSvg(){
-  const issue=originalLogoSvgIssue();if(issue)return toast(issue,'error');
-  const object=activeArtwork(project),job={project,projectId:project.id,revision:project.revision,object,objectId:object.id,sourceData:object.logoData,placementKey:JSON.stringify(object.placement),traceOptionsKey:JSON.stringify(object.traceOptions),logoEditKey:JSON.stringify(object.logoEdit),generation:logoUploadGeneration,traceGeneration,productToken:productGeneration};
-  const options=clone(object.traceOptions),placement=clone(object.placement),name=logoPltFilename({logoExportName:project.logoExportName,objects:[object]}).replace(/\.plt$/i,'.svg');
-  originalLogoSvgJob=job;originalLogoSvgNotice=null;logoPending=true;syncStatus();
-  try{
-    const image=await loadImage(job.sourceData);if(!originalLogoSvgCurrent(job))return;
-    const width=image.naturalWidth,height=image.naturalHeight;
-    if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>16384||height>16384||width*height>16*1024*1024)throw new Error('当前LOGO图片为空或过大，原稿未改变。');
-    const c=document.createElement('canvas');c.width=width;c.height=height;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);
-    const raw=traceOriginalLogo(ctx.getImageData(0,0,width,height),options),flat=curveTrace(raw,placement.arc,object.textLogo?.arcGlyphs);
-    const svg=toEditableSVG(flat,{widthMm:placement.widthMm,heightMm:placement.heightMm,rotation:-placement.rotation,fill:'#000000'});
-    if(!originalLogoSvgCurrent(job))return;
-    download(svg,name,'image/svg+xml');
-    originalLogoSvgNotice={projectId:project.id,objectId:object.id,sourceData:job.sourceData,revision:project.revision,message:'已导出原图SVG矢量，可在CorelDRAW导入编辑；原稿与排版未改变。'};
-    toast('已下载原图SVG矢量，可在CorelDRAW导入后另存为CDR。');
-  }catch(error){
-    if(originalLogoSvgCurrent(job)){originalLogoSvgNotice={projectId:project.id,objectId:object.id,sourceData:job.sourceData,revision:project.revision,message:error.message||'原图转矢量未完成，原稿已保留。'};errorToast(error);}
-  }finally{
-    if(originalLogoSvgJob===job){originalLogoSvgJob=null;if(project===job.project&&logoUploadGeneration===job.generation)logoPending=false;syncStatus();}
-  }
-}
 function aiLogoContentBackup(object){
   const backup={};
   for(const key of ['logoData','logoOriginalData','logoEdit','logoColorData','traceOptions','logoSource','textLogo','foodMotif','appearanceMode','logoNeedsCleanup'])backup[key]=object[key]===undefined?null:clone(object[key]);
@@ -333,7 +289,7 @@ async function adoptAILogoCandidate(){
     for(const id of ['aiLogoOriginalCompare','aiLogoCandidateCompare'])$(id)?.removeAttribute?.('src');
     aiLogoNotice={projectId:project.id,objectId:object.id,message:'已采用你确认的整理结果，可恢复AI前原图；SVG矢量可供CorelDRAW导入。'};
     edited('已采用AI整理结果');syncArtworkPreview();syncInputs();syncStatus();renderStage();
-    toast('已采用整理结果。单色稿可用“原图转矢量”导出CDR编辑稿，PLT另按生产精度检查。');
+    toast('已采用整理结果，请核对后记录客户确认；PLT按生产精度检查。');
   }catch(error){
     if(aiLogoCandidate===candidate&&project===candidate.project){candidate.adoptionError=`候选稿未采用，原LOGO保留。${error.message||'当前尺寸检查未通过。'}`;syncAILogoCandidateDialog();errorToast(error);}
   }
@@ -790,7 +746,6 @@ function syncStatus(){
   setText('logoSizeSummary',trace?`${round(project.placement.widthMm)} × ${round(project.placement.heightMm)} ${selectedProduct?.temporary&&!selectedProduct.calibrated?'预览':'mm'}`:'尚未上传LOGO');
   orderTools?.sync();
   if(typeof syncAILogoControls==='function')syncAILogoControls();
-  if(typeof syncOriginalLogoSvgControls==='function')syncOriginalLogoSvgControls();
   if(multiple){$('aiLogoClean').disabled=true;$('aiLogoRestore').disabled=true;}
 }
 
@@ -1241,7 +1196,6 @@ function bindControls(){
   $('downloadProof').onclick=()=>proofBlob().then(blob=>download(blob,filename('效果确认.png'))).catch(errorToast);
   $('openConfirm').onclick=()=>recordCustomerConfirmation().catch(errorToast);
   $('downloadPlt').onclick=()=>{try{exportPlt();}catch(e){errorToast(e);}};
-  $('originalLogoSvg').onclick=()=>exportOriginalLogoSvg().catch(errorToast);
   $('aiLogoClean').onclick=()=>cleanArtworkWithAI().catch(errorToast);
   $('aiLogoCancel').onclick=()=>cancelAILogoCleanup();
   $('aiLogoRestore').onclick=()=>restoreAIOriginal().catch(errorToast);

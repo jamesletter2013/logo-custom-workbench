@@ -97,14 +97,9 @@
                 <img id="logoPreview" class="logo-preview" alt="当前选中的文字或图案预览" hidden>
                 <span class="upload-placeholder"><strong>放入客户图案</strong><span>点击、拖拽或粘贴图片</span></span>
               </label>
-              <div class="original-logo-svg-tools" role="group" aria-label="保留原图转SVG矢量">
-                <button id="originalLogoSvg" class="btn btn-secondary full-width" type="button" disabled>原图转矢量（CDR用）</button>
-                <p id="originalLogoSvgState" class="field-hint" role="status" aria-live="polite">保留当前已抠图轮廓，无需AI额度；下载SVG后可在CorelDRAW编辑。</p>
-                <div class="card-actions"><button id="aiLogoRestore" class="btn btn-quiet" type="button" hidden>恢复AI前原图</button></div>
-              </div>
               <div class="ai-logo-tools" role="group" aria-label="AI图案整理">
                 <button id="aiLogoClean" class="btn btn-secondary full-width" type="button" disabled>AI整理（黑字白底）</button>
-                <div class="card-actions"><button id="aiLogoCancel" class="btn btn-quiet" type="button" hidden>取消等待</button><button id="aiLogoRetry" class="btn btn-quiet" type="button" hidden>检查AI服务</button><a id="aiLogoSignIn" class="btn btn-secondary" href="/signin-with-chatgpt?return_to=%2F" target="_top" hidden>登录后使用AI整理</a></div>
+                <div class="card-actions"><button id="aiLogoCancel" class="btn btn-quiet" type="button" hidden>取消等待</button><button id="aiLogoRestore" class="btn btn-quiet" type="button" hidden>恢复AI前原图</button><button id="aiLogoRetry" class="btn btn-quiet" type="button" hidden>检查AI服务</button><a id="aiLogoSignIn" class="btn btn-secondary" href="/signin-with-chatgpt?return_to=%2F" target="_top" hidden>登录后使用AI整理</a></div>
                 <p id="aiLogoState" class="field-hint" role="status" aria-live="polite">正在检查AI图片服务…</p>
                 <details class="ai-logo-help"><summary>固定整理规则</summary><p class="field-hint"><strong>单色标：</strong>主体内容不变，将LOGO和文字颜色调整黑色，白底。</p><p class="field-hint"><strong>彩色标：</strong>主体不变，只给logo和文字做清晰化处理，保留原有颜色。</p><p class="field-hint">清理毛边与锯齿，让现有轮廓和主体清楚。主体以外明确无关的AI生成标识、水印、署名、小角标和杂点清除；正式英文副标题和商标组成部分保留。不改主体的中英文、图标和排版；模糊或归属不明的细节保持原样，不猜字、不重画。结果先对照核对，再决定采用。</p></details>
               </div>
@@ -269,6 +264,6 @@
   </dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
   <script type="module" src="./shortcut-help.js?v=33261d046527"></script>
-  <script type="module" src="./app-loader.js?v=57690d16c2a5"></script>
+  <script type="module" src="./app-loader.js?v=8e3343556683"></script>
 </body>
 </html>
