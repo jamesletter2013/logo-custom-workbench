@@ -33,7 +33,9 @@ export function catalogueSizeClue(value){
   const name=normal(value).replace(/\.(?:JPE?G|PNG|WEBP)$/,'');
   if(/^(?:_?MG[_-]|IMG|DSC|PXL|DCIM|IMAGE|PHOTO)/.test(name))return null;
   const match=/^(?:[A-Z]{0,8}\d{2,8}[A-Z]{0,3})[-_](\d{1,2}(?:\.\d{1,2})?)(?=(?:[-_]?[\u3400-\u9fff]|[（(]|$))/.exec(name);
-  const size=match?Number(match[1]):NaN;return size>=2&&size<=30?size:null;
+  // Low integer suffixes commonly identify a model variant (e.g. -2), not inches.
+  // Explicit inch/diameter text is still checked separately by skuEvidence.
+  const size=match?Number(match[1]):NaN;return size>=2&&size<=30&&!(Number.isInteger(size)&&size<=3)?size:null;
 }
 function catalogueEvidence(reference,text=''){
   const name=reference.productName||reference.sourceFile?.split('/').at(-1)||'';
@@ -51,10 +53,18 @@ function catalogueChecks(query,evidence,reference,queryText){
   if((querySize>=7||query.diameter.some(size=>size>=17))&&/蘸料|调味碟|酱(?:油)?碟|味碟/.test([reference.productName,reference.variant,reference.category].join(' '))){
     adjustment+=.35;conflicts.push('用途不同（蘸料小碟）');
   }
+  const largeBowl=querySize!==null&&querySize>=12;
   const deepVessel=query.diameter.length===1&&query.height.length===1&&query.height[0]/query.diameter[0]>=.22;
+  const wantsBowl=/碗|汤盆|汤桶|饭桶/.test(queryText)||(!/杯/.test(queryText)&&(largeBowl||(deepVessel&&query.diameter[0]>=17)));
   const referenceType=[reference.productName,reference.variant,reference.category].join(' ');
-  if((deepVessel||/碗/.test(queryText))&&/卤菜盘|份数盘|平盘|浅盘|餐盘|托盘|鱼盘/.test(referenceType)&&!/深盘|汤盘|汤盆/.test(referenceType)){
+  if(wantsBowl&&/卤菜盘|份数盘|平盘|浅盘|餐盘|托盘|鱼盘/.test(referenceType)&&!/深盘|汤盘|汤盆/.test(referenceType)){
     adjustment+=.35;conflicts.push('器型不同（浅盘或托盘）');
+  }
+  if(wantsBowl&&/勺|筷|刀叉|叉子|水杯|茶杯|咖啡杯|马克杯|杯子|杯碟/.test(referenceType)&&!/碗|汤盆|汤桶|饭桶/.test(reference.productName||'')){
+    adjustment+=.45;conflicts.push('器型不同（餐具或杯子）');
+  }
+  if(largeBowl&&/小号|小碗|小生日|迷你/.test(referenceType)){
+    adjustment+=.35;conflicts.push('大小款式不同（小号器皿）');
   }
   return{adjustment,reasons,conflicts};
 }

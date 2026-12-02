@@ -491,3 +491,29 @@ test('a late learned region is cancelled when the finder closes',async()=>{
   f.finder.close();assert.equal(options.signal.aborted,true);gate.resolve({subject:{x:.2,y:.2,width:.6,height:.6},method:'vision-foreground-v1'});await pending;
   assert.equal(f.calls.some(x=>x.kind==='match'),false);assert.equal(f.cards().length,0);assert.deepEqual(f.selected,[]);
 });
+
+test('the reported lidded pot remains first in the actual finder when18cm OCR must not turn its model-2 into inches',async()=>{
+  const products=JSON.parse(await readFile(new URL('../web/products.json',import.meta.url),'utf8'));
+  const index=JSON.parse(await readFile(new URL('../web/sku-search-index.json',import.meta.url),'utf8'));
+  const image=JSON.parse(await readFile(new URL('./fixtures/sku-bucket-lid.json',import.meta.url),'utf8'));
+  const native=JSON.parse(await readFile(new URL('./fixtures/sku-bucket-lid-matches.json',import.meta.url),'utf8'));
+  const raw=Buffer.from(image.previewRgb,'base64'),data=new Uint8ClampedArray(128*128*4);
+  for(let i=0;i<128*128;i++){data.set(raw.subarray(i*3,i*3+3),i*4);data[i*4+3]=255;}
+  const full=subjectDescriptor({width:128,height:128,data},{x:0,y:0,width:128,height:128}).rgb,rgba16=new Uint8ClampedArray(1024);
+  for(let i=0;i<256;i++){rgba16.set(full.slice(i*3,i*3+3),i*4);rgba16[i*4+3]=255;}
+  const f=fixture({products,sku:{text:'直径18cm',index}}),r=image.region;
+  f.hooks.load=async url=>({naturalWidth:image.width,naturalHeight:image.height,key:url});
+  const create=f.document.createElement;
+  f.document.createElement=tag=>{const el=create(tag),get=el.getContext.bind(el);el.getContext=()=>{const ctx=get();ctx.getImageData=(x,y,width,height)=>({width,height,data:width===128?data:rgba16});return ctx;};return el;};
+  f.hooks.connect=async()=>({session:'pot-fixture-session',capabilities:['product-image-search','product-image-cache','product-image-subject']});
+  f.hooks.subject=async()=>({method:'vision-foreground-v1',subject:r});
+  for(const product of products)for(const view of product.views||[])if(view.searchId)f.stored.add(view.searchId);
+  f.hooks.match=async(url,ids)=>{
+    const args=decodedImage(url).draw.args,isSubject=Math.abs(args[0]-r.x*image.width)<.01&&Math.abs(args[1]-r.y*image.height)<.01;
+    const allowed=new Set(ids);return{matches:(isSubject?native.subject:native.full).filter(x=>allowed.has(x.id)),missing:[]};
+  };
+  f.finder.open();f.upload(file());await f.ready();await f.search();
+  assert.equal(f.cards()[0].dataset.productId,image.expectedProductId);
+  assert.match(f.$('finderEvidence').textContent,/直径18cm/);
+  assert.deepEqual(f.selected,[]);assert.deepEqual(f.errors,[]);
+});
