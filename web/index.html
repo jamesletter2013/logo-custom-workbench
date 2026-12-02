@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="./product-finder.css?v=52e4f19528e9">
   <link rel="stylesheet" href="./food-motif-picker.css?v=a114c4d62ff5">
   <link rel="stylesheet" href="./customer-records.css?v=90cefbe47f01">
+  <link rel="stylesheet" href="./shortcut-help.css?v=53ca41a03cec">
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -64,6 +65,7 @@
             <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>调效果</span>
             <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>发送客户确认</span>
             <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>一键复制库房</span>
+            <button id="openShortcutHelp" class="shortcut-help-trigger" type="button" aria-haspopup="dialog" aria-controls="shortcutHelpDialog">快捷键</button>
         </div>
         <span class="workflow-version" aria-label="工作台版本 1.0.0">V1.0.0</span>
       </header>
@@ -224,7 +226,44 @@
     <div class="dialog-actions"><button id="aiLogoKeepOriginal" class="btn btn-secondary" type="button">保留原LOGO</button><button id="aiLogoAdopt" class="btn btn-primary" type="button" disabled>采用整理结果</button></div>
   </dialog>
   <dialog id="orderScreenshotDialog" class="order-screenshot-dialog" aria-labelledby="orderScreenshotTitle"><div class="dialog-head"><h2 id="orderScreenshotTitle">订单截图</h2><button id="closeOrderScreenshot" class="btn btn-quiet" type="button">关闭</button></div><img id="orderScreenshotLarge" alt="订单截图放大预览"></dialog>
+  <dialog id="shortcutHelpDialog" class="shortcut-help-dialog" aria-labelledby="shortcutHelpTitle" aria-describedby="shortcutHelpIntro">
+    <div class="shortcut-help-head">
+      <div><h2 id="shortcutHelpTitle">快捷键速查</h2><p id="shortcutHelpIntro">先点击画布再使用编辑快捷键。Windows 使用 Ctrl，Mac 使用 ⌘；旋转对齐仍使用 Ctrl。</p></div>
+      <form method="dialog"><button class="btn btn-quiet" type="submit" autofocus>关闭</button></form>
+    </div>
+    <div class="shortcut-help-grid">
+      <section aria-labelledby="shortcutSelectionTitle"><h3 id="shortcutSelectionTitle">选择与移动</h3><dl>
+        <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>A</kbd></dt><dd>全选 LOGO；画布或对象列表中可用</dd></div>
+        <div><dt><kbd>Shift</kbd> + 点击</dt><dd>增加或取消选择一个对象</dd></div>
+        <div><dt>拖动已选 LOGO</dt><dd>一起移动所有选中对象，保持间距</dd></div>
+        <div><dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>小步移动；按住 <kbd>Shift</kbd> 加快</dd></div>
+        <div><dt><kbd>Delete</kbd> / <kbd>Backspace</kbd></dt><dd>删除选中的文字或图案</dd></div>
+        <div><dt>点击画布空白</dt><dd>取消选择；单击一个 LOGO 恢复单选</dd></div>
+      </dl></section>
+      <section aria-labelledby="shortcutTransformTitle"><h3 id="shortcutTransformTitle">大小与旋转<span>先单选一个 LOGO</span></h3><dl>
+        <div><dt>拖动角点 / 边中点</dt><dd>等比缩放 / 单向拉伸</dd></div>
+        <div><dt><kbd>Shift</kbd> + 拖缩放点</dt><dd>从中心缩放</dd></div>
+        <div><dt><kbd>Alt</kbd> / <kbd>Option</kbd> + 拖角点</dt><dd>自由拉伸宽高</dd></div>
+        <div><dt>再点已选 LOGO</dt><dd>切换缩放与旋转模式</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + 拖旋转角点</dt><dd>旋转按 15° 对齐；Mac 同样用 Ctrl</dd></div>
+      </dl></section>
+      <section aria-labelledby="shortcutViewTitle"><h3 id="shortcutViewTitle">查看画面</h3><dl>
+        <div><dt>鼠标滚轮</dt><dd>围绕鼠标位置放大或缩小</dd></div>
+        <div><dt><kbd>空格</kbd> + 拖动</dt><dd>平移产品画面；也可按住鼠标中键拖动</dd></div>
+        <div><dt>拖动产品 / 空白处</dt><dd>平移画面，保留 LOGO 的位置与尺寸</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>关闭弹窗，或退出大图、碗内贴合编辑</dd></div>
+      </dl></section>
+      <section aria-labelledby="shortcutPasteTitle"><h3 id="shortcutPasteTitle">粘贴图片与订单</h3><dl>
+        <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>V</kbd></dt><dd>先点击对应区域，再粘贴内容</dd></div>
+        <div><dt>LOGO 区 / 画布</dt><dd>粘贴 LOGO 图片，新增图案</dd></div>
+        <div><dt>订单粘贴区</dt><dd>粘贴订单截图或平台复制的订单文字</dd></div>
+        <div><dt>搜同款浮窗</dt><dd>粘贴商品图片，查找同款</dd></div>
+      </dl></section>
+    </div>
+    <p class="shortcut-help-note">输入框中的全选、删除和粘贴保持文字编辑行为。排版会自动保存到当前浏览器。</p>
+  </dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
+  <script type="module" src="./shortcut-help.js?v=33261d046527"></script>
   <script type="module" src="./app-loader.js?v=baf8e4dd1cdb"></script>
 </body>
 </html>
