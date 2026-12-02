@@ -1,5 +1,5 @@
 import {parseOrderText, buildOrderText} from './order-core.js?v=1e7f322f13cf';
-import {connectOrderHelper, recognizeOrderScreenshot, copyOrderFiles} from './order-helper-client.js?v=5efb4cf41f12';
+import {connectOrderHelper, recognizeOrderScreenshot, fillWecomDraft} from './order-helper-client.js?v=bbb1336737b3';
 
 const $ = id => document.getElementById(id);
 const orderSignature = p => JSON.stringify([p.id, p.orderNo, p.customerName, p.note, p.orderDetails || '']);
@@ -31,11 +31,11 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
     const currentVersion = versionSignature(project), currentOrder = orderSignature(project);
     if (seenVersion !== currentVersion || seenOrder !== currentOrder) {
       seenVersion = currentVersion; seenOrder = currentOrder; sourceEpoch++;
-      if (!copying && !copyingText) $('handoffState').textContent = '订单或确认版本已变化，请核对后重新复制。';
+      if (!copying && !copyingText) $('handoffState').textContent = '订单或确认版本已变化，请核对后重新交接。';
     }
     const text = buildOrderText(project), blocked = copying || copyingText || recognizing || busy;
     $('copyHandoff').disabled = blocked || !!issue || project.confirmed?.revision !== project.revision;
-    $('copyHandoff').textContent = copying ? '正在准备交接内容…' : '一键复制订单文字＋效果图＋PLT';
+    $('copyHandoff').textContent = copying ? '正在复制…' : '一键复制';
     $('copyOrderText').disabled = blocked || !text;
     $('copyOrderText').textContent = copyingText ? '正在复制…' : '复制订单文字';
     zone.disabled = blocked;
@@ -142,7 +142,7 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
     sync();
     if (copying || copyingText || recognizing) return;
     const initial = getState();
-    if (initial.busy) return onError(new Error('正在处理当前项目，请稍后再复制'));
+    if (initial.busy) return onError(new Error('正在处理当前项目，请稍后再填入'));
     if (initial.project.confirmed?.revision !== initial.project.revision || initial.issue) return onError(new Error(initial.issue || '请先记录当前版本的客户确认'));
     const signature = handoffSignature(initial.project), epoch = sourceEpoch, initialText = buildOrderText(initial.project);
     function assertCurrent(message) {
@@ -152,17 +152,17 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
       if (text !== initialText) throw new Error(message);
       return text;
     }
-    copying = true; onStateChange(); $('handoffState').textContent = '正在准备订单文字、效果图和 PLT…';
+    copying = true; onStateChange(); $('handoffState').textContent = '正在准备订单文字、效果图和PLT，填入企业微信草稿…';
     try {
-      await connectOrderHelper({forCopy: true}); connected();
-      assertCurrent('订单或确认版本已变化，请核对后重新复制');
+      await connectOrderHelper({forWecom: true}); connected();
+      assertCurrent('订单或确认版本已变化，请核对后重新填入');
       const packet = await makePacket();
-      const currentText = assertCurrent('制作内容已变化，未复制旧版本，请重新确认');
-      if (packet.orderText !== currentText) throw new Error('订单文字与当前订单不一致，请核对后重新复制');
-      const result = await copyOrderFiles(packet);
-      if (result.fileCount !== 2 || result.textCopied !== !!currentText.trim()) throw new Error('订单文字或附件复制不完整，请重新复制');
-      assertCurrent('订单或确认版本已变化，请核对后重新复制');
-      $('handoffState').textContent = currentText ? '已复制订单文字、效果图和PLT' : '已复制效果图和PLT';
+      const currentText = assertCurrent('制作内容已变化，未填入旧版本，请重新确认');
+      if (packet.orderText !== currentText) throw new Error('订单文字与当前订单不一致，请核对后重新填入');
+      const result = await fillWecomDraft(packet);
+      if (result.draftFilled !== true || result.fileCount !== 2 || result.textInserted !== !!currentText.trim() || result.target !== 'com.tencent.WeWorkMac' || result.sent !== false) throw new Error('企业微信草稿未完整核实，请检查输入框，助手没有触发发送');
+      assertCurrent('订单或确认版本已变化，请检查企业微信草稿，勿发送旧版本');
+      $('handoffState').textContent = currentText ? '已填入企业微信：订单文字、效果图和PLT。请核对后自行发送。' : '已填入企业微信：效果图和PLT。请核对后自行发送。';
       onNotice($('handoffState').textContent);
     } catch (error) { $('handoffState').textContent = error.message || String(error); failed(error); }
     finally { copying = false; onStateChange(); }

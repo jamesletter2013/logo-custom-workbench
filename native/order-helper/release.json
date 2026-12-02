@@ -1,15 +1,16 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "capabilities": [
     "order-text-and-files",
     "logo-plt-filename",
     "product-image-search",
     "product-image-cache",
-    "product-image-subject"
+    "product-image-subject",
+    "wecom-draft-fill"
   ],
   "platforms": [
     "macOS 13+ arm64",
     "macOS 13+ x86_64"
   ],
-  "sha256": "b83cf9f53ebffa295a11dfb521ee8e0939c536ad0c884b659d6429531b125958"
+  "sha256": "4c27aa33cdc4e3f8a2c3e96b570f218800a2fbe4f31ea4515d85db610ec31b0e"
 }

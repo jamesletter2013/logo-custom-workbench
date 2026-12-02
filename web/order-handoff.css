@@ -32,6 +32,8 @@
 .output-panel .production-downloads { margin-top: 8px; }
 .copy-handoff { margin-top: 10px; }
 .handoff-state { margin: 7px 0 0; color: #636368; font-size: 14px; line-height: 1.5; }
+.handoff-state:empty { display: none; }
+.handoff-help { margin: 6px 0 0; color: #636368; font-size: 14px; line-height: 1.5; }
 
 @media (min-width: 1181px) {
   .settings-column { grid-template-rows: minmax(0, 1fr) auto; overflow: visible; }
