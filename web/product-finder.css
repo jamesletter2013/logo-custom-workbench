@@ -23,6 +23,7 @@
 .finder-image-wrap.finder-zoomed canvas{width:100%;max-width:none;max-height:none}
 #finderCropHint{margin:7px 0 0;font-size:12px;line-height:1.5}
 .finder-submit-row{display:flex;justify-content:center;margin-top:14px}.finder-submit{min-width:88px;min-height:34px;padding:6px 20px;border-radius:5px;font-size:14px}
+#finderFeatures{width:100%;min-height:36px;margin-top:8px;padding:7px 9px;border:1px solid #d7d7de;border-radius:5px;font-size:14px}
 .finder-status{margin:10px 0 0;overflow-wrap:anywhere;font-size:12px;line-height:1.6}.finder-status:empty{display:none}.finder-status.error{color:#9e3c16}
 .finder-helper{margin-top:10px;padding:10px;background:#fff7ed;border:1px solid #e5c29b;border-radius:5px;font-size:13px}.finder-helper p{margin:0 0 8px}.finder-helper a{display:inline-block;margin:0 12px 4px 0;color:#a94211;text-decoration:underline}
 .finder-results-section{border-top:1px solid #ececee;margin-top:14px;padding-top:12px}.product-finder-dialog .finder-results-section h3{font-size:14px;margin:0 0 4px}.finder-results-section>p{font-size:12px;line-height:1.5;margin:0 0 4px}.finder-results{display:grid;gap:7px;margin-top:10px}

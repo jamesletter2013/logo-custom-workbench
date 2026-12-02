@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "e03169ad69f69028d01969ef9a21fdfe8fdddf65fa480f5475a9ee17a2cd26c2",
+  "sourceSha256": "965c681535077c0ccc69613b5cc581aa048bb4576be39d9d9fa6e4680bd5a5ac",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,7 +16,7 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "9ccf2846cd859f121c4c8ad0819317698a9e4c50885885775bd3e04554bf6f4f",
+      "sha256": "bac48cc4cd615f8c06359829b86c0d85d07b54fbe3380e01351bb4bc432ce516",
       "bytes": 103084,
       "contentType": "text/javascript; charset=utf-8",
       "compressedBytes": 29984
@@ -1534,6 +1534,22 @@
       "compressedBytes": 1431
     },
     {
+      "logicalPath": "detail-search-core.js",
+      "source": "detail-search-core.js",
+      "sha256": "5756c7715c321575e43bfc2aceadbcb076be69bbf7f7b068d8b3bf22f759c752",
+      "bytes": 6219,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 2733
+    },
+    {
+      "logicalPath": "detail-search-index.json",
+      "source": "detail-search-index.json",
+      "sha256": "cffcad06c443c1f1dc5d09e87ccd3c6774bcbd15913571721f23a688f450a8f7",
+      "bytes": 12518055,
+      "contentType": "application/json; charset=utf-8",
+      "compressedBytes": 8717856
+    },
+    {
       "logicalPath": "downloads/order-helper-macos.zip",
       "source": "downloads/order-helper-macos.zip",
       "sha256": "de075794f8e58fd94ecccdaafadafa1dd72ef974ee9f793ef52d5627511661e4",
@@ -1640,10 +1656,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "e198137ed6cd9f1fab7fb1b1d2d823c1faead083d623b9947dc25c20c4d22581",
+      "sha256": "59db137e2ecbe4f52d3c0691523ebeac5fd8752c8e3adef04aea0f914f4ddf8a",
       "bytes": 25515,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 7333
+      "compressedBytes": 7335
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1720,18 +1736,18 @@
     {
       "logicalPath": "product-finder.css",
       "source": "product-finder.css",
-      "sha256": "e54afc7aac78a72a1c429562d1e86164166a2c5746449953fdba3fc73333a2e1",
-      "bytes": 5405,
+      "sha256": "9d965a98c60abeb3dcbd8ac2e31121050704385cf0639dc161c3fe8b4245cb77",
+      "bytes": 5538,
       "contentType": "text/css; charset=utf-8",
-      "compressedBytes": 1680
+      "compressedBytes": 1716
     },
     {
       "logicalPath": "product-finder.js",
       "source": "product-finder.js",
-      "sha256": "29801965495d0c893ed248ef1c896b778f261880ea095f072ba51abdf79eb57f",
-      "bytes": 30826,
+      "sha256": "8ab20084fe7aa8e99103b6be60abf366918c3bf11019b8acfbfbe3c731239c1c",
+      "bytes": 33157,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 9971
+      "compressedBytes": 10503
     },
     {
       "logicalPath": "product-match-core.js",
@@ -1760,10 +1776,10 @@
     {
       "logicalPath": "sku-search-core.js",
       "source": "sku-search-core.js",
-      "sha256": "ebf66f4f729d466cfef3ef4cdb3fbe9af2efcd76c07fcb5fa90cfa21b4b444d6",
-      "bytes": 19553,
+      "sha256": "d810149aa9daaa9491e5fe24d420ee6e8274f8ae02c814263cbae4ed1bb5a0a2",
+      "bytes": 22358,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 7906
+      "compressedBytes": 8924
     },
     {
       "logicalPath": "sku-search-index.json",
@@ -1870,6 +1886,14 @@
       "compressedBytes": 2087
     },
     {
+      "logicalPath": "vendor/JSFEAT-LICENSE.txt",
+      "source": "vendor/JSFEAT-LICENSE.txt",
+      "sha256": "20c20cb25e05181e3b6c7d68814a3484858422d6fb3745a3a75787256d30cc72",
+      "bytes": 1077,
+      "contentType": "text/plain; charset=utf-8",
+      "compressedBytes": 659
+    },
+    {
       "logicalPath": "vendor/LICENSE-Apache-2.0.txt",
       "source": "vendor/LICENSE-Apache-2.0.txt",
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
@@ -1900,6 +1924,14 @@
       "bytes": 1101,
       "contentType": "text/plain; charset=utf-8",
       "compressedBytes": 686
+    },
+    {
+      "logicalPath": "vendor/jsfeat.js",
+      "source": "vendor/jsfeat.js",
+      "sha256": "472fb62a46a0a7246692c2133f2933c4522c774f99f09d3e4b44710a7131928f",
+      "bytes": 66122,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 22950
     },
     {
       "logicalPath": "vendor/polygon-clipping-source.json",

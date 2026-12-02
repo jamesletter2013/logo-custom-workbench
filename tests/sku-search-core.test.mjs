@@ -186,3 +186,25 @@ test('a tall small-diameter cup is not inferred to be a large bowl',()=>{
   const result=rankSkuMatches(refs,[{id:'cup',distance:1},{id:'bowl',distance:2}],{index,queries:[query],queryText:'直径8.3cm 高8.7cm'});
   assert.equal(result[0].productId,'cup');assert.deepEqual(result[0].specConflicts,[]);
 });
+
+test('grid counts, material and utensil kind exclude incompatible candidates even with matching height or model',()=>{
+  const refs=[ref('five','316钢餐盒深五格'),ref('four','316钢餐盒深四格'),ref('plastic','PP四格餐盘'),ref('cup','不锈钢杯')];
+  const index=indexFor(refs,refs.map(r=>entry(r,'高4cm'))),matches=refs.map((r,i)=>({id:r.id,distance:i}));
+  const rows=rankSkuMatches(refs,matches,{index,queries:[query],queryText:'不锈钢四格餐盘 高4cm'});
+  assert.equal(rows[0].productId,'four');
+  assert.ok(rows.find(r=>r.productId==='five').specConflicts.includes('格数不同'));
+  assert.ok(rows.find(r=>r.productId==='plastic').specConflicts.includes('材质不同'));
+  assert.ok(rows.find(r=>r.productId==='cup').specConflicts.includes('器型不同'));
+  const overridden=rankSkuMatches(refs,matches,{index,queries:[query],queryText:'五格餐盘 高4cm',queryFeatures:'四格不锈钢'});
+  assert.equal(overridden[0].productId,'four','an explicit correction replaces the OCR count');
+  assert.equal(rankSkuMatches(refs,matches,{queryFeatures:'四格不锈钢'})[0].productId,'four','explicit catalogue conflicts still work when the visual index is unavailable');
+  assert.deepEqual(skuEvidence('四格五格餐盘').compartments,[4,5]);
+  assert.deepEqual(skuEvidence('805格子白 97105蓝').compartments,[]);
+  assert.deepEqual(skuEvidence('十二宫格 ６分区').compartments,[12,6]);
+});
+
+test('one matching height never upgrades an unrelated photo to specification-match status',()=>{
+  const refs=[ref('plate','白盘')],index=indexFor(refs,[entry(refs[0],'高4cm')]);
+  const rows=rankSkuMatches(refs,[{id:'plate',distance:0}],{index,queries:[query],queryText:'高4cm'});
+  assert.equal(rows[0].matchStatus,'similar');
+});
