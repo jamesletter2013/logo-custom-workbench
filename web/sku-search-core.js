@@ -17,14 +17,29 @@ const dimension = (text, label) => {
 /** Only explicit specifications count. A camera filename is never a SKU, and
  * missing or ambiguous attributes do not become invented filter values.
  */
-export function skuEvidence(value) {
+export function skuEvidence(value,overrides='') {
   const text = normal(value);
   const inches = unique([...text.matchAll(/(\d+(?:\.\d+)?)(?:英寸|寸)/g)].map(m => Number(m[1])).filter(n => n > 0 && n < 60));
   const explicitModels = [...text.matchAll(/(?:型号|货号|款号)[:：]?([A-Z0-9][A-Z0-9.-]{2,})/g)].map(m=>m[1].replace(/[.-]+$/,''));
   const models = unique([...explicitModels,...[...text.matchAll(/(?:^|[^A-Z0-9])([A-Z]{1,8}\d[A-Z0-9]*(?:[.-]\d+[A-Z0-9]*)*)/g)]
     .map(m => m[1]).filter(m => m.length >= 4 && !/^(?:IMG|DSC|DSCF|DSCN|DSC_|PXL|DCIM|IMAGE|PHOTO)/.test(m))]);
-  return {colors:unique([...text.matchAll(new RegExp(colors.join('|'),'g'))].map(match=>canonicalColor(match[0]))), inches,
-    diameter:dimension(text, '直径|口径'),height:dimension(text, '高度|高'),models};
+  const digits={'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,'十二':12};
+  const compartments=unique([...text.matchAll(/(十二|[一二两三四五六七八九十]|\d{1,2})(?:宫格|格(?!子)|分区)/g)].map(m=>digits[m[1]]||Number(m[1])).filter(n=>n>=1&&n<=12));
+  const materials=[];
+  if(/不锈钢|钢餐盒|SUS(?:304|316L?)|(?:304|316L?)(?:钢|不锈钢)/.test(text))materials.push('不锈钢');
+  if(/密胺|美耐皿/.test(text))materials.push('密胺');
+  if(/陶瓷|骨瓷|瓷器/.test(text))materials.push('陶瓷');
+  if(/塑料|聚丙烯|PP(?=(?:\d{1,2}|[一二两三四五六七八九十])格|餐|饭|盒|盘|托|$)/.test(text))materials.push('塑料');
+  const steelGrades=unique([...text.matchAll(/(?:^|[^A-Z0-9])(?:SUS)?(304|316)L?(?=钢|不锈钢|餐盒|餐盘)|SUS(304|316)L?/g)].map(m=>m[1]||m[2]));
+  const kinds=[];
+  if(/碗/.test(text))kinds.push('碗');if(/杯/.test(text))kinds.push('杯');
+  if(/勺|调羹/.test(text))kinds.push('勺');if(/筷/.test(text))kinds.push('筷');
+  if(/盘|碟|餐盒|饭盒|宫格/.test(text)||compartments.length)kinds.push('盘盒');
+  if(/汤桶|饭桶|汤盆/.test(text))kinds.push('深容器');
+  const result={colors:unique([...text.matchAll(new RegExp(colors.join('|'),'g'))].map(match=>canonicalColor(match[0]))), inches,
+    diameter:dimension(text, '直径|口径'),height:dimension(text, '高度|高'),models,compartments,materials,steelGrades,kinds};
+  if(overrides){const explicit=skuEvidence(overrides);for(const key of Object.keys(result))if(explicit[key].length)result[key]=explicit[key];}
+  return result;
 }
 
 /** A model suffix is a catalogue clue, never a verified inch measurement.
@@ -72,7 +87,7 @@ function catalogueChecks(query,evidence,reference,queryText){
 function comparison(query, reference) {
   let adjustment = 0, required = 0; const reasons = [], conflicts = [];
   const compare = (key, label, matchBonus, mismatchPenalty, tolerance = 0) => {
-    const a = query[key], b = reference[key];
+    const a = query[key]||[], b = reference[key]||[];
     // Multi-variant posters are ambiguous: retain rather than force a color or size.
     if (a.length !== 1) return;
     required++;
@@ -88,6 +103,10 @@ function comparison(query, reference) {
   compare('inches', '英寸', .06, .25, .05);
   compare('diameter', '直径', .09, .30, .15);
   compare('height', '高度', .07, .20, .12);
+  compare('compartments','格数',.15,.65);
+  compare('materials','材质',.08,.5);
+  compare('steelGrades','钢材牌号',.06,.5);
+  compare('kinds','器型',.07,.5);
   if (query.models.some(model => reference.models.includes(model))) {
     adjustment -= .22; reasons.push('型号一致');
   } else if(query.models.some(model=>(reference.fileModels||[]).includes(model))){
@@ -185,7 +204,8 @@ function foregroundDistance(query,reference){
 
 const referenceKey = reference => JSON.stringify([reference.productId, reference.viewId]);
 const conflictPriority = candidate => Number(!!candidate.specConflicts.length &&
-  (candidate.specConflicts.includes('配色不同') || !candidate.matchReasons.includes('型号一致')));
+  (candidate.specConflicts.some(c=>/^(?:配色|格数|材质|钢材牌号|器型)不同/.test(c)) || !candidate.matchReasons.includes('型号一致')));
+const detailPriority=candidate=>candidate.detailMatched?0:1;
 
 export function decodeSkuIndex(value, references) {
   if (value?.schema !== 'logo-studio-sku-search/1' || !Array.isArray(value.entries) || value.entries.length > 10000) throw new Error('SKU 图片索引格式无效');
@@ -220,9 +240,13 @@ export function decodeSkuIndex(value, references) {
  * OCR evidence. The index is joined by product AND view, never by basename.
  * Every candidate remains reviewable, with conflicting specifications labeled.
  */
-export function rankSkuMatches(references, matches, {index, queries = [], subjects = [], posterMatches, subjectMatches, foreground = false, queryText = '', limit = 5} = {}) {
+export function rankSkuMatches(references, matches, {index, queries = [], subjects = [], posterMatches, subjectMatches, detailMatches, foreground = false, queryText = '', queryFeatures='', limit = 5} = {}) {
   if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('候选数量必须是非负整数');
-  if (!(index instanceof Map) || !index.size || !queries.length) return rankProductMatches(references, matches, {limit});
+  const queryEvidence = skuEvidence(queryText,queryFeatures);
+  if (!(index instanceof Map) || !index.size || !queries.length){
+    if(!Object.values(queryEvidence).some(values=>values.length))return rankProductMatches(references, matches, {limit});
+    if(!(index instanceof Map))index=new Map();
+  }
   const native = new Map();
   for (const match of matches || []) if (match && typeof match.distance === 'number' && Number.isFinite(match.distance) && match.distance >= 0 &&
       (!native.has(match.id) || native.get(match.id) > match.distance)) native.set(match.id, match.distance);
@@ -237,11 +261,11 @@ export function rankSkuMatches(references, matches, {index, queries = [], subjec
   // their rankings independent instead of treating the lowest raw number
   // from unrelated image regions as stronger evidence.
   const posterShape=normalized(posterMatches||matches),subjectShape=normalized(subjectMatches||matches);
-  const queryEvidence = skuEvidence(queryText), best = new Map();
+  const best = new Map();
   for (const [order, ref] of references.entries()) {
     if (!native.has(ref.id)) continue;
     const entry = index.get(referenceKey(ref)), distance = native.get(ref.id);
-    const poster = entry ? Math.min(...queries.map(query => skuVisualDistance(query,entry) ?? 1)) : null;
+    const poster = entry&&queries.length ? Math.min(...queries.map(query => skuVisualDistance(query,entry) ?? 1)) : null;
     const subject = entry&&subjects.length?Math.min(...subjects.map(query=>(foreground?foregroundDistance:skuVisualDistance)(query,(foreground?entry.foreground:null)||entry.subject||entry)??1)):null;
     const evidence = entry?.evidence || catalogueEvidence(ref);
     const compared = comparison(queryEvidence,evidence),clues=catalogueChecks(queryEvidence,evidence,ref,queryText);
@@ -255,24 +279,32 @@ export function rankSkuMatches(references, matches, {index, queries = [], subjec
     // Retain corroborated, close poster matches after JPEG/reframing. This is
     // a routing rule, not a claim that feature distances are probabilities.
     if(poster!==null&&poster<.065&&posterShape(ref.id)<.30)score=Math.min(score,posterScore);
-    const dimensionMatched=compared.reasons.some(reason=>['英寸一致','直径一致','高度一致','型号一致'].includes(reason));
+    const detail=detailMatches?.get(referenceKey(ref)),detailMatched=!!detail?.strong;
+    if(detailMatched){
+      score=Math.min(score,.12+.5/(1+detail.strength/8)+.2*Math.min(1,(subject??visual)*3)+adjustment);
+      reasons.push(`局部结构吻合（${detail.inliers}个位置）`);
+    }
+    const dimensionMatched=compared.reasons.includes('型号一致')||compared.reasons.filter(reason=>['英寸一致','直径一致','高度一致'].includes(reason)).length>=2;
     const matchStatus=conflicts.length?'conflict':dimensionMatched&&coverage.required===coverage.matched?'spec-match':'similar';
-    const record = {...ref,distance,skuScore:score,matchReasons:reasons,specConflicts:conflicts,specCoverage:coverage,matchStatus,subjectCompared:subject!==null,order};
+    const record = {...ref,distance,skuScore:score,matchReasons:reasons,specConflicts:conflicts,specCoverage:coverage,matchStatus,subjectCompared:subject!==null,detailMatched,order};
     const previous = best.get(ref.productId);
     if (!previous || conflictPriority(record)<conflictPriority(previous) ||
-        (conflictPriority(record)===conflictPriority(previous)&&score<previous.skuScore)) best.set(ref.productId,record);
+        (conflictPriority(record)===conflictPriority(previous)&&(detailPriority(record)<detailPriority(previous)||detailPriority(record)===detailPriority(previous)&&score<previous.skuScore))) best.set(ref.productId,record);
   }
-  return [...best.values()].sort((a,b)=>conflictPriority(a)-conflictPriority(b) || a.skuScore-b.skuScore || a.distance-b.distance || a.order-b.order)
+  return [...best.values()].sort((a,b)=>conflictPriority(a)-conflictPriority(b) || detailPriority(a)-detailPriority(b) || a.skuScore-b.skuScore || a.distance-b.distance || a.order-b.order)
     .slice(0,limit).map(({order,...candidate})=>candidate);
 }
 
-export function skuQuerySummary(text) {
-  const evidence = skuEvidence(text), parts = [];
+export function skuQuerySummary(text,overrides='') {
+  const evidence = skuEvidence(text,overrides), parts = [];
   if (evidence.colors.length === 1) parts.push(evidence.colors[0]);
   if (evidence.inches.length === 1) parts.push(`${evidence.inches[0]}英寸`);
   if (evidence.diameter.length === 1) parts.push(`直径${evidence.diameter[0]}cm`);
   if (evidence.height.length === 1) parts.push(`高${evidence.height[0]}cm`);
   if (evidence.models.length === 1) parts.push(evidence.models[0]);
+  if(evidence.compartments.length===1)parts.push(`${evidence.compartments[0]}格`);
+  if(evidence.materials.length===1)parts.push(evidence.materials[0]);
+  if(evidence.steelGrades.length===1)parts.push(evidence.steelGrades[0]);
   return parts.join(' · ');
 }
 
@@ -283,5 +315,6 @@ export function skuMatchLabel(candidate){
   return '相似款，未确认同款';
 }
 export function skuSearchStatus(results){
+  if(results.some(result=>result.detailMatched&&!result.specConflicts.length))return '已找到局部结构匹配候选，请核对格数、材质和规格后选用。';
   return results.some(result=>result.matchStatus==='spec-match')?'请核对规格匹配候选的碗型、圈足和花纹后选用。':'未确认同款；以下为相似候选，尺寸和用途仍需核对。';
 }

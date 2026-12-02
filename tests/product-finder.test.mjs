@@ -408,6 +408,17 @@ test('SKU OCR and catalogue poster index rerank native candidates, expose eviden
   assert.equal(f.calls.filter(c=>c.kind==='sku-index').length,1,'repeated queries reuse the loaded catalogue index');
 });
 
+test('explicit tray features correct an OCR count, invalidate late results, and clear on a new image',async()=>{
+  const products=[product('five',{name:'316钢餐盒深五格'}),product('four',{name:'316钢餐盒深四格'})];
+  const entries=catalogueReferences(products).map(ref=>({...ref,text:ref.productName,rgb:Buffer.alloc(768,255).toString('base64'),width:750,height:750}));
+  const f=fixture({products,sku:{text:'五格不锈钢 高4cm',index:{schema:'logo-studio-sku-search/1',entries}}});
+  f.finder.open();f.upload(file());await f.ready();f.$('finderFeatures').value='四格不锈钢';f.$('finderFeatures').dispatch('input');await f.search();
+  assert.equal(f.cards()[0].dataset.productId,'four');assert.match(f.$('finderEvidence').textContent,/4格/);assert.deepEqual(f.selected,[]);
+  const gate=deferred(),entered=deferred();f.hooks.match=async()=>{entered.resolve();return gate.promise;};const pending=f.search();await entered.promise;
+  f.$('finderFeatures').value='五格';f.$('finderFeatures').dispatch('input');gate.resolve({matches:[],missing:[]});await pending;assert.equal(f.cards().length,0);
+  f.upload(file('next.png'));await f.ready();assert.equal(f.$('finderFeatures').value,'');
+});
+
 test('SKU index or OCR failure keeps visual search usable and states which evidence was unavailable',async()=>{
   for(const kind of ['skuIndex','recognize']){
     const products=[product('red',{name:'7英寸红白'})],entries=catalogueReferences(products).map(ref=>({...ref,text:'7英寸红白',rgb:Buffer.alloc(768,255).toString('base64'),width:750,height:750}));
