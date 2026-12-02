@@ -1,5 +1,6 @@
 import {traceRaster,toHPGL,toSVG} from './trace-core.js';
 import {AI_LOGO_TRACE_OPTIONS,fetchAILogoStatus,requestAILogoCleanup,prepareAILogoResult} from './ai-logo-client.js';
+import {compareAILogoFidelity} from './ai-logo-fidelity.js';
 import {getFoodMotif,foodMotifSvg} from './food-motifs.js?v=b8cd51560230';
 import {createFoodMotifAsset,getFoodMotifAssetTrace} from './food-motif-artwork.js?v=03038c9d6d8a';
 import {createFoodMotifPicker} from './food-motif-picker.js?v=6f0d717cd415';
@@ -40,7 +41,7 @@ const blankProject = () => ({schema:'logo-workbench/1',id:uid(),orderNo:moneyles
 let project=hydrateProject(blankProject()), products=[], customProducts=[], selectedProduct=null, productImage=null, logoImage=null, trace=null, catalogVersion='', productViewPending=false;
 let zoom=1, scene=null, drag=null, traceGeneration=0, logoUploadGeneration=0, productGeneration=0, saveTimer=null, traceTimer=null, loading=false, logoPending=false, tracePending=false, storageErrorShown=false;
 let restoreGeneration=0,draftOpening=false,confirmationPending=false,customerRecordsMigrated=false;
-let aiLogoStatus=null,aiLogoStatusLoading=false,aiLogoStatusError='',aiLogoJob=null,aiLogoNotice=null;
+let aiLogoStatus=null,aiLogoStatusLoading=false,aiLogoStatusError='',aiLogoJob=null,aiLogoNotice=null,aiLogoCandidate=null;
 const imageCache=new Map();
 const artworkTraces=new Map();
 const logoNameJobs=new WeakMap();
@@ -174,16 +175,17 @@ function aiLogoArtworkIssue(){
 }
 function syncAILogoControls(){
   const button=$('aiLogoClean');if(!button)return;
+  if(aiLogoCandidate&&!aiLogoCandidateCurrent(aiLogoCandidate)){dismissAILogoCandidate({quiet:true});return;}
   const object=activeArtwork(project),busy=loading||logoPending||tracePending||productViewPending||confirmationPending;
   const available=!!aiLogoStatus?.configured&&!!aiLogoStatus.authorized&&!aiLogoStatus.requiresSignIn&&aiLogoStatus.available!==false;
-  button.disabled=!!aiLogoJob||aiLogoStatusLoading||!available||!!aiLogoArtworkIssue();
+  button.disabled=!!aiLogoJob||!!aiLogoCandidate||aiLogoStatusLoading||!available||!!aiLogoArtworkIssue();
   button.textContent=aiLogoJob?'AI正在整理…':'AI一键整理（单色）';
   $('aiLogoCancel').hidden=!aiLogoJob;$('aiLogoCancel').disabled=!aiLogoJob;
-  $('aiLogoRestore').hidden=!object?.aiCleanup;$('aiLogoRestore').disabled=busy||!!aiLogoJob||!objectSelected;
-  $('aiLogoSignIn').hidden=!aiLogoStatus?.requiresSignIn||!!aiLogoJob;
-  $('aiLogoRetry').hidden=!!aiLogoJob||aiLogoStatusLoading||available||!!aiLogoStatus?.requiresSignIn;
+  $('aiLogoRestore').hidden=!object?.aiCleanup;$('aiLogoRestore').disabled=busy||!!aiLogoJob||!!aiLogoCandidate||!objectSelected;
+  $('aiLogoSignIn').hidden=!aiLogoStatus?.requiresSignIn||!!aiLogoJob||!!aiLogoCandidate;
+  $('aiLogoRetry').hidden=!!aiLogoJob||!!aiLogoCandidate||aiLogoStatusLoading||available||!!aiLogoStatus?.requiresSignIn;
   const notice=aiLogoNotice?.projectId===project.id&&aiLogoNotice.objectId===object?.id?aiLogoNotice.message:'';
-  let message=aiLogoJob?'正在整理图案并检查当前生产尺寸，可取消等待。':notice;
+  let message=aiLogoJob?'正在整理图案并检查当前生产尺寸，可取消等待。':aiLogoCandidate?'候选稿已生成，原LOGO未改动。请对照核对中英文、图标和排版。':notice;
   if(!message){
     if(aiLogoStatusLoading)message='正在检查AI图片服务…';
     else if(aiLogoStatusError)message=aiLogoStatusError;
@@ -191,7 +193,7 @@ function syncAILogoControls(){
     else if(!aiLogoStatus?.configured)message='AI图片服务尚未启用。';
     else if(!aiLogoStatus.authorized)message='当前账号没有使用AI整理的权限，请使用工作台所有者账号登录。';
     else if(aiLogoStatus.available===false)message=aiLogoStatus.message||'AI图片服务检查未通过，请重新检查服务。';
-    else message=aiLogoArtworkIssue()||(object?.aiCleanup?'AI整理结果已应用，请核对字形和纹理；可恢复AI前原图。':'按当前毫米尺寸整理图案，使用AI图片额度。');
+    else message=aiLogoArtworkIssue()||(object?.aiCleanup?'已采用整理结果；可恢复AI前原图，导出SVG供CorelDRAW导入。':'保留原LOGO，仅清理边缘；生成后先对照核对，使用AI图片额度。');
   }
   setText('aiLogoState',message);
 }
@@ -203,18 +205,66 @@ async function refreshAILogoStatus(){
   finally{aiLogoStatusLoading=false;syncAILogoControls();}
 }
 function cancelAILogoCleanup({quiet=false}={}){
+  if(aiLogoCandidate)dismissAILogoCandidate({quiet});
   if(!aiLogoJob)return;
   const job=aiLogoJob;job.controller.abort();
   if(!quiet)aiLogoNotice={projectId:job.project.id,objectId:job.object.id,message:'已取消等待，原图未改变。'};
   syncAILogoControls();
 }
+function aiLogoCandidateCurrent(candidate){
+  return !!candidate&&project===candidate.project&&project.id===candidate.projectId&&project.revision===candidate.revision&&project.activeObjectId===candidate.objectId&&candidate.object.id===candidate.objectId&&activeArtwork(project)===candidate.object&&candidate.object.logoData===candidate.sourceData&&JSON.stringify(candidate.object.placement)===candidate.placementKey&&JSON.stringify(candidate.object.traceOptions)===candidate.traceOptionsKey&&JSON.stringify(candidate.object.logoEdit)===candidate.logoEditKey&&candidate.object.logoSource==='image'&&candidate.object.appearanceMode==='mono'&&!candidate.object.logoNeedsCleanup&&!candidate.object.foodMotif&&logoUploadGeneration===candidate.generation&&productGeneration===candidate.productToken&&!loading&&!logoPending&&!tracePending&&!productViewPending&&!confirmationPending&&!drag&&!viewPan&&!aiLogoJob;
+}
+function syncAILogoCandidateDialog(){
+  const candidate=aiLogoCandidate;if(!candidate)return;
+  $('aiLogoOriginalCompare').src=candidate.sourceData;$('aiLogoCandidateCompare').src=candidate.dataUrl;
+  const rejected=candidate.fidelity.accepted!==true;
+  $('aiLogoCandidateState').textContent=candidate.adoptionError||(rejected?`候选与原稿差异过大，禁止采用。${candidate.fidelity.message||''}`:`候选稿尚未采用。${candidate.fidelity.message||''}`);
+  $('aiLogoAdopt').hidden=rejected;$('aiLogoAdopt').disabled=rejected||!!candidate.adoptionError||!aiLogoCandidateCurrent(candidate);
+  $('aiLogoCompareDimensions').textContent=`当前尺寸 ${round(candidate.object.placement.widthMm)} × ${round(candidate.object.placement.heightMm)} mm；采用后保留位置、旋转和弧形排版。`;
+}
+function dismissAILogoCandidate({quiet=false}={}){
+  const candidate=aiLogoCandidate;aiLogoCandidate=null;
+  const dialog=$('aiLogoCompareDialog');if(dialog?.open)dialog.close();
+  for(const id of ['aiLogoOriginalCompare','aiLogoCandidateCompare'])$(id)?.removeAttribute?.('src');
+  if(candidate&&!quiet&&project===candidate.project)aiLogoNotice={projectId:project.id,objectId:candidate.object.id,message:'已保留原LOGO，未采用候选稿。'};
+  syncAILogoControls();
+}
+function bindAILogoCandidateControls(){
+  $('aiLogoKeepOriginal').onclick=()=>dismissAILogoCandidate();$('aiLogoCloseCompare').onclick=()=>dismissAILogoCandidate();
+  $('aiLogoAdopt').onclick=()=>adoptAILogoCandidate().catch(errorToast);
+  $('aiLogoCompareDialog').addEventListener('cancel',event=>{event.preventDefault();dismissAILogoCandidate();});
+  $('aiLogoCompareDialog').addEventListener('close',()=>{if(aiLogoCandidate)dismissAILogoCandidate();});
+}
+async function adoptAILogoCandidate(){
+  const candidate=aiLogoCandidate;if(!candidate||candidate.fidelity.accepted!==true||candidate.adoptionError)return;
+  if(!aiLogoCandidateCurrent(candidate)){dismissAILogoCandidate({quiet:true});return toast('当前项目或排版已变化，候选稿已失效，原LOGO未改动。','error');}
+  try{
+    const object=candidate.object,fidelity=compareAILogoFidelity({sourceTrace:sourceTracedArtwork(object),candidateTrace:candidate.trace});candidate.fidelity=fidelity;
+    if(fidelity.accepted!==true){syncAILogoCandidateDialog();return;}
+    const curved=curveTrace(candidate.trace,object.placement.arc,object.textLogo?.arcGlyphs);
+    const combined=composeArtwork(project.objects.filter(item=>item.logoData).map(item=>({trace:item===object?curved:tracedArtwork(item),placement:item.placement})));
+    toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,smallDetail:'auto'});
+    if(!aiLogoCandidateCurrent(candidate)){dismissAILogoCandidate({quiet:true});return;}
+    Object.assign(object,{logoData:candidate.dataUrl,logoOriginalData:candidate.dataUrl,logoEdit:null,logoColorData:null,logoSource:'image',textLogo:null,foodMotif:null,appearanceMode:'mono',logoNeedsCleanup:false,traceOptions:clone(AI_LOGO_TRACE_OPTIONS),aiCleanup:{version:1,model:candidate.model,at:now(),original:candidate.original}});
+    artworkTraces.set(object.id,{data:candidate.dataUrl,options:JSON.stringify(object.traceOptions),trace:candidate.trace});trace=curved;logoImage=candidate.maskImage;objectSelected=true;
+    aiLogoCandidate=null;if($('aiLogoCompareDialog').open)$('aiLogoCompareDialog').close();
+    for(const id of ['aiLogoOriginalCompare','aiLogoCandidateCompare'])$(id)?.removeAttribute?.('src');
+    aiLogoNotice={projectId:project.id,objectId:object.id,message:'已采用你确认的整理结果，可恢复AI前原图；SVG矢量可供CorelDRAW导入。'};
+    edited('已采用AI整理结果');syncArtworkPreview();syncInputs();syncStatus();renderStage();
+    toast('已采用整理结果。记录客户确认后可导出SVG矢量供CorelDRAW导入。');
+  }catch(error){
+    if(aiLogoCandidate===candidate&&project===candidate.project){candidate.adoptionError=`候选稿未采用，原LOGO保留。${error.message||'当前尺寸检查未通过。'}`;syncAILogoCandidateDialog();errorToast(error);}
+  }
+}
 async function cleanArtworkWithAI(){
+  if(aiLogoCandidate)return toast('请先核对或关闭当前候选稿。','error');
   const issue=aiLogoArtworkIssue();if(issue)return toast(issue,'error');
   if(!aiLogoStatus?.configured||!aiLogoStatus.authorized||aiLogoStatus.requiresSignIn||aiLogoStatus.available===false||aiLogoJob)return toast('AI图片服务尚未就绪，请先检查服务状态或登录。','error');
-  const object=activeArtwork(project),target=project,revision=project.revision,sourceData=object.logoData,placementKey=JSON.stringify(object.placement),generation=++logoUploadGeneration,productToken=productGeneration;
+  const object=activeArtwork(project),target=project,projectId=project.id,objectId=object.id,revision=project.revision,sourceData=object.logoData,placementKey=JSON.stringify(object.placement),traceOptionsKey=JSON.stringify(object.traceOptions),logoEditKey=JSON.stringify(object.logoEdit),generation=++logoUploadGeneration,productToken=productGeneration;
   const original=object.aiCleanup?(validateAILogoMetadata(object.aiCleanup),clone(object.aiCleanup.original)):aiLogoContentBackup(object);
   const controller=new AbortController(),job={controller,project:target,object,generation};aiLogoJob=job;aiLogoNotice=null;
-  const current=()=>aiLogoJob===job&&!controller.signal.aborted&&project===target&&project.revision===revision&&project.activeObjectId===object.id&&activeArtwork(project)===object&&object.logoData===sourceData&&JSON.stringify(object.placement)===placementKey&&logoUploadGeneration===generation&&productGeneration===productToken&&!loading&&!confirmationPending;
+  let candidate=null;
+  const current=()=>aiLogoJob===job&&!controller.signal.aborted&&project===target&&project.id===projectId&&project.revision===revision&&project.activeObjectId===objectId&&object.id===objectId&&activeArtwork(project)===object&&object.logoData===sourceData&&JSON.stringify(object.placement)===placementKey&&JSON.stringify(object.traceOptions)===traceOptionsKey&&JSON.stringify(object.logoEdit)===logoEditKey&&object.logoSource==='image'&&object.appearanceMode==='mono'&&!object.logoNeedsCleanup&&!object.foodMotif&&logoUploadGeneration===generation&&productGeneration===productToken&&!loading&&!confirmationPending;
   endDrag();clearTimeout(traceTimer);logoEditor?.close();textLogoEditor?.close();arcTool?.deactivate();surfaceTool?.deactivate();logoPending=true;syncStatus();
   try{
     const result=await requestAILogoCleanup({imageDataUrl:sourceData,widthMm:object.placement.widthMm,heightMm:object.placement.heightMm,signal:controller.signal});if(!current())return;
@@ -228,11 +278,8 @@ async function cleanArtworkWithAI(){
     toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,smallDetail:'auto'});
     const mask=ctx.createImageData(prepared.imageData.width,prepared.imageData.height);mask.data.set(prepared.imageData.data);c.width=mask.width;c.height=mask.height;ctx.putImageData(mask,0,0);
     const dataUrl=c.toDataURL('image/png'),maskImage=await loadImage(dataUrl);if(!current())return;
-    Object.assign(object,{logoData:dataUrl,logoOriginalData:dataUrl,logoEdit:null,logoColorData:null,logoSource:'image',textLogo:null,foodMotif:null,appearanceMode:'mono',logoNeedsCleanup:false,traceOptions:clone(AI_LOGO_TRACE_OPTIONS),aiCleanup:{version:1,model:result.model,at:now(),original}});
-    artworkTraces.set(object.id,{data:dataUrl,options:JSON.stringify(object.traceOptions),trace:prepared.trace});trace=curved;logoImage=maskImage;objectSelected=true;
-    aiLogoNotice={projectId:project.id,objectId:object.id,message:'AI整理结果已应用并通过当前尺寸检查，请核对字形和纹理；可恢复AI前原图。'};
-    edited('AI图案已整理');syncArtworkPreview();syncInputs();renderStage();
-    toast('AI整理结果已放到产品上，请核对字形和纹理后再记录确认。');
+    const fidelity=compareAILogoFidelity({sourceTrace:sourceTracedArtwork(object),candidateTrace:prepared.trace});
+    candidate={project:target,projectId,object,objectId,revision,generation,sourceData,placementKey,traceOptionsKey,logoEditKey,productToken,original,model:result.model,dataUrl,maskImage,trace:prepared.trace,fidelity};
   }catch(error){
     if(aiLogoJob!==job||project!==target||project.revision!==revision||project.activeObjectId!==object.id)return;
     if(controller.signal.aborted||error?.code==='AI_CANCELLED'){aiLogoNotice={projectId:target.id,objectId:object.id,message:'已取消等待，原图未改变。'};return;}
@@ -241,11 +288,11 @@ async function cleanArtworkWithAI(){
     else if(error?.status===503&&/CONFIG/.test(error?.code||''))aiLogoStatus={...aiLogoStatus,configured:false,available:false};
     aiLogoNotice={projectId:target.id,objectId:object.id,message:error.message||'AI整理未完成，原图已保留。'};errorToast(error);
   }finally{
-    if(aiLogoJob===job){aiLogoJob=null;if(project===target&&logoUploadGeneration===generation)logoPending=false;syncStatus();renderStage();}
+    if(aiLogoJob===job){aiLogoJob=null;if(project===target&&logoUploadGeneration===generation)logoPending=false;if(candidate&&aiLogoCandidateCurrent(candidate)){aiLogoCandidate=candidate;syncAILogoCandidateDialog();if(!$('aiLogoCompareDialog').open)$('aiLogoCompareDialog').showModal();}syncStatus();renderStage();}
   }
 }
 async function restoreAIOriginal(){
-  if(loading||logoPending||tracePending||productViewPending||confirmationPending||aiLogoJob||!objectSelected)return;
+  if(loading||logoPending||tracePending||productViewPending||confirmationPending||aiLogoJob||aiLogoCandidate||!objectSelected)return;
   const object=activeArtwork(project);if(!object?.aiCleanup)return;validateAILogoMetadata(object.aiCleanup);
   const target=project,generation=++logoUploadGeneration,backup=clone(object.aiCleanup.original);clearTimeout(traceTimer);endDrag();logoEditor?.close();textLogoEditor?.close();arcTool?.deactivate();surfaceTool?.deactivate();logoPending=true;
   Object.assign(object,backup);delete object.aiCleanup;artworkTraces.delete(object.id);trace=null;logoImage=null;aiLogoNotice={projectId:project.id,objectId:object.id,message:'已恢复AI前原图，当前尺寸与排版保持不变。'};
@@ -1074,6 +1121,7 @@ async function init(){
     await customerRecordStore.remove(record.id);toast('已删除客户记录和归档 PLT');
   },onError:errorToast});
   bindControls();mountTemplateEditor();
+  bindAILogoCandidateControls();
   refreshAILogoStatus();
   products=await fetch('./products.json?v=20261130-products',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('产品模板加载失败');return r.json();});
   catalogVersion=products[0]?.catalogVersion||'legacy-v1';

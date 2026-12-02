@@ -17,7 +17,7 @@ function appFunction(name){
   const tail=source.slice(start.index),next=/\n(?:(?:async )?function |canvas\.addEventListener\()/g;next.lastIndex=1;
   const end=next.exec(tail);return tail.slice(0,end?end.index:tail.length);
 }
-const functions=['edited','sourceTracedArtwork','tracedArtwork','artworkEntries','aiLogoContentBackup','validateAILogoMetadata','aiLogoArtworkIssue','syncAILogoControls','refreshAILogoStatus','cancelAILogoCleanup','cleanArtworkWithAI','restoreAIOriginal','validateProject'];
+const functions=['edited','sourceTracedArtwork','tracedArtwork','artworkEntries','aiLogoContentBackup','validateAILogoMetadata','aiLogoArtworkIssue','syncAILogoControls','refreshAILogoStatus','cancelAILogoCleanup','aiLogoCandidateCurrent','syncAILogoCandidateDialog','dismissAILogoCandidate','bindAILogoCandidateControls','adoptAILogoCandidate','cleanArtworkWithAI','restoreAIOriginal','validateProject'];
 const script=functions.map(appFunction).join('\n');
 const uri=name=>'data:image/png;base64,'+Buffer.from(name).toString('base64');
 const bitmap=(width=16,height=8,withHole=true)=>{
@@ -27,7 +27,7 @@ const bitmap=(width=16,height=8,withHole=true)=>{
 };
 function fixture(){
   const elements=new Map(),images=new Map(),calls=[],errors=[],requests=[],loadCalls=[],hooks={};let generated=0;
-  const $=id=>{if(!elements.has(id))elements.set(id,{id,disabled:false,hidden:false,textContent:'',src:'',setAttribute(name,value){this[name]=value;}});return elements.get(id);};
+  const $=id=>{if(!elements.has(id))elements.set(id,{id,disabled:false,hidden:false,open:false,textContent:'',src:'',listeners:new Map(),setAttribute(name,value){this[name]=value;},removeAttribute(name){delete this[name];},showModal(){this.open=true;},close(){this.open=false;for(const callback of this.listeners.get('close')||[])callback({target:this});},addEventListener(name,callback){if(!this.listeners.has(name))this.listeners.set(name,[]);this.listeners.get(name).push(callback);}});return elements.get(id);};
   const first=createArtwork({id:'logo-a',logoData:uri('original mask'),logoOriginalData:uri('original source'),logoName:'老兵.png',logoEdit:{mode:'dark',threshold:180},logoColorData:uri('original colors'),placement:{...createArtwork().placement,widthMm:40,heightMm:12,x:4,y:-3,rotation:17,arc:{enabled:true,mode:'warp',angle:30,designRatio:.3},surfacePreview:{enabled:true,curve:.1,compression:.9,perspective:.05}}});
   const second=createArtwork({id:'logo-b',logoData:uri('other mask'),logoOriginalData:uri('other source'),logoName:'另一图案',placement:{...createArtwork().placement,widthMm:10,heightMm:10,x:80,y:0,rotation:0}});
   const project=hydrateProject({schema:'logo-workbench/2',id:'project-1',objects:[first,second],activeObjectId:first.id,revision:7,confirmed:{revision:7,person:'客户',at:'2026-12-02T02:00:00Z'},customerName:'private customer',orderNo:'private order'});
@@ -40,8 +40,9 @@ function fixture(){
   };
   const context=vm.createContext({project,activeArtwork,hydrateProject,structuredClone,clone:structuredClone,Date,Number,Object,Map,Set,Uint8ClampedArray,AbortController,
     AI_LOGO_TRACE_OPTIONS,prepareAILogoResult,composeArtwork,curveTrace,toHPGL,extractLogoPixels,validateArc,validateArcGlyphs,validateSurfacePreview,
+    compareAILogoFidelity:input=>{calls.push(['fidelity',input]);return hooks.fidelity?hooks.fidelity(input):{accepted:true,message:'轮廓差异在检查范围内。',metrics:{}};},round:(n,d=2)=>Math.round(n*10**d)/10**d,
     loading:false,logoPending:false,tracePending:false,productViewPending:false,confirmationPending:false,drag:null,viewPan:null,objectSelected:true,logoUploadGeneration:1,productGeneration:1,traceTimer:null,
-    aiLogoStatus:{configured:true,authorized:true,requiresSignIn:false,available:true,model:'gpt-image-2.6-sunburst'},aiLogoStatusLoading:false,aiLogoStatusError:'',aiLogoJob:null,aiLogoNotice:null,
+    aiLogoStatus:{configured:true,authorized:true,requiresSignIn:false,available:true,model:'gpt-image-2.6-sunburst'},aiLogoStatusLoading:false,aiLogoStatusError:'',aiLogoJob:null,aiLogoNotice:null,aiLogoCandidate:null,
     artworkTraces,trace:curveTrace(artworkTraces.get(first.id).trace,first.placement.arc),logoImage:null,
     arcTool:{dragging:false,deactivate(){calls.push('arc-close');}},surfaceTool:{dragging:false,deactivate(){calls.push('surface-close');}},logoEditor:{close(){}},textLogoEditor:{close(){}},
     $,document:{createElement:makeCanvas},setText:(id,text)=>{$(id).textContent=text;},now:()=> '2026-12-02T03:00:00Z',clearTimeout(){},
@@ -54,6 +55,7 @@ function fixture(){
     getFoodMotifAssetTrace(){throw new Error('unexpected native asset');},validateTextRecipe(){throw new Error('unexpected text');},
   });
   vm.runInContext(script,context,{filename:'actual-ai-logo-app-functions.js'});
+  context.bindAILogoCandidateControls();
   return {context,$,calls,errors,requests,images,loadCalls,hooks,modelUrl};
 }
 
@@ -61,6 +63,9 @@ test('AI controls live below the selected preview and use the normal top-level s
   assert.ok(html.indexOf('id="aiLogoClean"')>html.indexOf('id="logoPreview"'));
   assert.match(html,/id="aiLogoSignIn"[^>]*href="\/signin-with-chatgpt\?return_to=%2F"[^>]*target="_top"/);
   for(const id of ['aiLogoCancel','aiLogoRestore','aiLogoState'])assert.ok(html.includes(`id="${id}"`));
+  assert.match(html,/保留原LOGO，仅清理边缘；不改中英文、图标和排版/);
+  assert.match(html,/id="downloadSvg"[^>]*title="CorelDRAW导入后可另存为CDR；闭合轮廓、毫米尺寸、无需字体"/);
+  assert.match(html,/轮廓差异检查不能判断文字是否正确/);
 });
 
 test('unconfigured, anonymous and unauthorized users cannot trigger a paid cleanup request',async()=>{
@@ -81,9 +86,13 @@ test('eligibility excludes unselected, text, native vector, color and unfinished
   }
 });
 
-test('success atomically replaces just the selected content, keeps all placement, invalidates confirmation once and caches the matching contour',async()=>{
+test('generation only opens a comparison; explicit adoption replaces selected content and invalidates confirmation once',async()=>{
   const f=fixture(),c=f.context,object=activeArtwork(c.project),before=structuredClone(object),other=structuredClone(c.project.objects[1]);
-  await c.cleanArtworkWithAI();assert.equal(f.errors.length,0);assert.equal(f.requests.length,1);assert.equal(c.project.revision,8);assert.equal(c.project.confirmed,null);
+  const untouched=structuredClone(c.project),originalCache=c.artworkTraces.get(object.id);await c.cleanArtworkWithAI();
+  assert.equal(f.errors.length,0);assert.equal(f.requests.length,1);assert.deepEqual(structuredClone(c.project),untouched);assert.equal(c.artworkTraces.get(object.id),originalCache);
+  assert.equal(f.$('aiLogoCompareDialog').open,true);assert.equal(f.$('aiLogoOriginalCompare').src,before.logoData);assert.equal(f.$('aiLogoCandidateCompare').src,c.aiLogoCandidate.dataUrl);assert.equal(f.$('aiLogoAdopt').disabled,false);
+  assert.equal(f.calls.filter(call=>call==='save').length,0,'generating a candidate must not save a changed project');
+  await c.adoptAILogoCandidate();assert.equal(c.project.revision,8);assert.equal(c.project.confirmed,null);assert.equal(c.aiLogoCandidate,null);assert.equal(f.$('aiLogoCompareDialog').open,false);
   assert.equal(f.requests[0].imageDataUrl,before.logoData);assert.equal(f.requests[0].widthMm,40);assert.equal(f.requests[0].heightMm,12);assert.equal(f.requests[0].customerName,undefined);
   assert.deepEqual(structuredClone(object.placement),before.placement);assert.deepEqual(structuredClone(c.project.objects[1]),other);
   assert.notEqual(object.logoData,before.logoData);assert.equal(object.logoOriginalData,object.logoData);assert.equal(object.logoEdit,null);assert.equal(object.logoColorData,null);
@@ -92,12 +101,58 @@ test('success atomically replaces just the selected content, keeps all placement
   assert.equal(object.aiCleanup.model,'gpt-image-2.6-sunburst');assert.equal(c.logoPending,false);assert.equal(c.aiLogoJob,null);assert.equal(f.calls.filter(call=>call==='save').length,1);
   const cached=c.artworkTraces.get(object.id);assert.equal(cached.data,object.logoData);assert.equal(cached.options,JSON.stringify(object.traceOptions));
   assert.deepEqual(structuredClone(c.trace),curveTrace(cached.trace,object.placement.arc));
-  assert.doesNotThrow(()=>c.validateProject(c.project));assert.match(f.$('aiLogoState').textContent,/请核对字形/);
+  assert.doesNotThrow(()=>c.validateProject(c.project));assert.match(f.$('aiLogoState').textContent,/已采用你确认/);
+  assert.equal(f.$('aiLogoOriginalCompare').src,undefined);assert.equal(f.$('aiLogoCandidateCompare').src,undefined);
+  await c.adoptAILogoCandidate();assert.equal(c.project.revision,8,'a second click cannot apply the same candidate twice');
+});
+
+test('a rejected fidelity result is previewed but cannot replace the original even through the adoption handler',async()=>{
+  const f=fixture(),c=f.context,before=structuredClone(c.project),sourceTrace=c.artworkTraces.get('logo-a').trace;
+  f.hooks.fidelity=input=>{assert.equal(input.sourceTrace,sourceTrace);assert.ok(input.candidateTrace.rings.length);return {accepted:false,message:'图标和文字区域的轮廓变化过大。',metrics:{}};};
+  await c.cleanArtworkWithAI();assert.equal(f.$('aiLogoCompareDialog').open,true);assert.equal(c.aiLogoCandidate.fidelity.accepted,false);
+  assert.equal(f.$('aiLogoAdopt').hidden,true);assert.equal(f.$('aiLogoAdopt').disabled,true);assert.match(f.$('aiLogoCandidateState').textContent,/禁止采用/);
+  await c.adoptAILogoCandidate();assert.deepEqual(structuredClone(c.project),before);assert.equal(f.requests.length,1);
+  f.$('aiLogoKeepOriginal').onclick();assert.equal(c.aiLogoCandidate,null);assert.equal(f.$('aiLogoCompareDialog').open,false);assert.deepEqual(structuredClone(c.project),before);assert.equal(f.calls.filter(call=>call==='save').length,0);
+});
+
+test('keep-original, close, Escape and native close discard an acceptable candidate without editing the project',async()=>{
+  for(const mode of ['keep','close','escape','native']){
+    const f=fixture(),c=f.context,before=structuredClone(c.project);await c.cleanArtworkWithAI();
+    if(mode==='keep')f.$('aiLogoKeepOriginal').onclick();
+    else if(mode==='close')f.$('aiLogoCloseCompare').onclick();
+    else if(mode==='native')f.$('aiLogoCompareDialog').close();
+    else{let prevented=false;for(const callback of f.$('aiLogoCompareDialog').listeners.get('cancel'))callback({preventDefault(){prevented=true;}});assert.equal(prevented,true);}
+    assert.equal(c.aiLogoCandidate,null);assert.equal(f.$('aiLogoCompareDialog').open,false);assert.deepEqual(structuredClone(c.project),before);assert.equal(f.requests.length,1);
+    assert.equal(f.$('aiLogoOriginalCompare').src,undefined);assert.equal(f.$('aiLogoCandidateCompare').src,undefined);
+  }
+});
+
+test('previewed candidates expire on project, object, revision, source, options, crop or placement changes',async()=>{
+  for(const change of [
+    c=>{c.project=hydrateProject({...structuredClone(c.project),id:'another-project'});},c=>{c.project.id='renamed-project';},
+    c=>{c.project.revision++;},c=>{c.project.activeObjectId='logo-b';},c=>{c.project.logoData=uri('changed logo');},
+    c=>{c.project.traceOptions.threshold=150;},c=>{c.project.logoEdit={mode:'dark',threshold:180,crop:{x:1,y:1,width:5,height:5}};},
+    c=>{c.project.placement.widthMm=41;},c=>{c.productGeneration++;},
+  ]){
+    const f=fixture(),c=f.context;await c.cleanArtworkWithAI();assert.ok(c.aiLogoCandidate);change(c);const changed=structuredClone(c.project);await c.adoptAILogoCandidate();
+    assert.deepEqual(structuredClone(c.project),changed);assert.equal(c.aiLogoCandidate,null);assert.equal(f.$('aiLogoCompareDialog').open,false);assert.equal(f.requests.length,1);
+  }
+});
+
+test('adoption rechecks fidelity and combined production geometry before changing any content',async()=>{
+  for(const failure of ['fidelity','production']){
+    const f=fixture(),c=f.context,before=structuredClone(c.project);await c.cleanArtworkWithAI();assert.ok(c.aiLogoCandidate);
+    if(failure==='fidelity')f.hooks.fidelity=()=>({accepted:false,message:'再次检查发现差异过大。',metrics:{}});
+    else c.toHPGL=()=>{throw new Error('当前组合无法生产');};
+    await c.adoptAILogoCandidate();assert.deepEqual(structuredClone(c.project),before);assert.equal(f.requests.length,1);assert.ok(c.aiLogoCandidate);
+    if(failure==='fidelity')assert.equal(f.$('aiLogoAdopt').hidden,true);
+    else{assert.equal(f.$('aiLogoAdopt').disabled,true);assert.match(f.$('aiLogoCandidateState').textContent,/候选稿未采用/);assert.equal(f.errors.length,1);}
+  }
 });
 
 test('repeated cleanup preserves the earliest original and restore changes content without resetting later placement',async()=>{
   const f=fixture(),c=f.context,object=activeArtwork(c.project),original=structuredClone(object);
-  await c.cleanArtworkWithAI();const firstBackup=structuredClone(object.aiCleanup.original);await c.cleanArtworkWithAI();
+  await c.cleanArtworkWithAI();await c.adoptAILogoCandidate();const firstBackup=structuredClone(object.aiCleanup.original);await c.cleanArtworkWithAI();await c.adoptAILogoCandidate();
   assert.equal(f.requests.length,2);assert.deepEqual(structuredClone(object.aiCleanup.original),firstBackup);assert.equal(object.aiCleanup.original.aiCleanup,undefined);
   Object.assign(object.placement,{x:19,y:25,widthMm:62,heightMm:18,rotation:42});const placement=structuredClone(object.placement),beforeRevision=c.project.revision;
   await c.restoreAIOriginal();assert.equal(c.project.revision,beforeRevision+1);assert.equal(object.aiCleanup,undefined);assert.deepEqual(structuredClone(object.placement),placement);
@@ -109,7 +164,7 @@ test('legacy partial trace options survive AI, project serialization and restori
   const f=fixture(),c=f.context,object=activeArtwork(c.project);object.traceOptions={threshold:200};
   const sourceTrace=traceRaster(f.images.get(object.logoData),object.traceOptions);
   c.artworkTraces.set(object.id,{data:object.logoData,options:JSON.stringify(object.traceOptions),trace:sourceTrace});
-  await c.cleanArtworkWithAI();assert.equal(f.errors.length,0);assert.deepEqual(structuredClone(object.aiCleanup.original.traceOptions),{threshold:200});
+  await c.cleanArtworkWithAI();await c.adoptAILogoCandidate();assert.equal(f.errors.length,0);assert.deepEqual(structuredClone(object.aiCleanup.original.traceOptions),{threshold:200});
   const portable=hydrateProject(JSON.parse(JSON.stringify(c.project)));assert.doesNotThrow(()=>c.validateProject(portable));
   await c.restoreAIOriginal();assert.deepEqual(structuredClone(object.traceOptions),{threshold:200});assert.deepEqual(c.artworkTraces.get(object.id).trace,sourceTrace);
 });
@@ -184,7 +239,7 @@ test('a failed free health probe shows its cause, blocks generation and can be c
 });
 
 test('project validation rejects malformed AI backups rather than letting restore bypass image and trace checks',async()=>{
-  const f=fixture(),c=f.context;await c.cleanArtworkWithAI();const saved=structuredClone(c.project);assert.doesNotThrow(()=>c.validateProject(saved));
+  const f=fixture(),c=f.context;await c.cleanArtworkWithAI();await c.adoptAILogoCandidate();const saved=structuredClone(c.project);assert.doesNotThrow(()=>c.validateProject(saved));
   for(const corrupt of [
     a=>{a.version=2;},a=>{a.model=[];},a=>{a.at='not a date';},a=>{a.original.logoData='javascript:bad';},
     a=>{a.original.logoOriginalData='data:image/svg+xml;base64,PHN2Zy8+';},a=>{a.original.traceOptions.threshold=NaN;},

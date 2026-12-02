@@ -213,6 +213,15 @@ select { appearance: none; -webkit-appearance: none; background: #fff url("data:
 
 .confirmation-dialog { border: 1px solid #e0e4ed; border-radius: 17px; background: #fff; color: var(--ink); width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 28px 30px 24px; box-shadow: 0 22px 100px #10203d35; overflow-y: auto; }
 .confirmation-dialog::backdrop { background: #17234175; backdrop-filter: blur(4px); }
+.confirmation-dialog.ai-logo-compare-dialog { width: min(980px, calc(100vw - 32px)); }
+.ai-logo-compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.ai-logo-compare-grid figure { margin: 0; min-width: 0; }
+.ai-logo-compare-grid figcaption { margin-bottom: 10px; font-size: 16px; font-weight: 600; }
+.ai-logo-compare-image { display: grid; place-items: center; min-height: 220px; padding: 18px; border: 1px solid #e0e4ed; border-radius: 12px; background: repeating-conic-gradient(#eef0f3 0 25%, #fff 0 50%) 50% / 18px 18px; }
+.ai-logo-compare-image img { display: block; width: 100%; height: 250px; object-fit: contain; }
+.ai-logo-candidate-state { margin: 20px 0 10px; padding: 12px 14px; background: #f4f5f7; border-radius: 10px; color: #31343b; font-size: 16px; line-height: 1.6; }
+#downloadSvg { min-width: 0; white-space: normal; line-height: 1.35; }
+@media (max-width: 640px) { .ai-logo-compare-grid { grid-template-columns: 1fr; } .ai-logo-compare-image { min-height: 150px; } .ai-logo-compare-image img { height: 190px; } }
 .dialog-heading { position: relative; padding-top: 2px; }
 .dialog-heading .section-kicker { color: #929bb2; }
 .dialog-heading h2 { font-size: 1.25rem; line-height: 1.5; margin: 4px 0 11px; font-weight: 650; }
