@@ -13,12 +13,12 @@ import {getColorArtworkImage} from './color-artwork.js?v=f38131566019';
 import {cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing} from './preview-core.js?v=bad0e80b6a48';
 import {createTemporaryProductEditor} from './temporary-product-editor.js?v=62d21914cd90';
 import {createSurfaceEditor} from './surface-editor.js?v=95cb8f92bb48';
-import {createOrderTools} from './order-tools.js?v=5b011d45d93c';
+import {createOrderTools} from './order-tools.js?v=603f7fcea3d6';
 import {createProductFinder} from './product-finder.js?v=ac14b86a856f';
 import {buildCustomerRecord,exportCustomerWorkbook} from './customer-records-core.js?v=7277bf77f773';
 import {createCustomerRecordStore} from './customer-records-store.js?v=940640c5a294';
 import {createCustomerRecordsView} from './customer-records.js?v=7a54315ea8a1';
-import {orderFieldsFromRecognition,buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=1d732d9fbd20';
+import {orderFieldsFromRecognition,buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=d4ddfb10974b';
 
 import {curveTrace,validateArc,validateArcGlyphs,maxArcAngle} from './arc-core.js?v=61419bb55483';
 import {createArcEditor} from './arc-editor.js?v=56422a23aa67';

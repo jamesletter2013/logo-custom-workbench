@@ -114,16 +114,19 @@ function pltBasename(value, stripExtension) {
   return result.replace(/[. ]+$/g, '') || 'LOGO';
 }
 
-/** Name the single combined PLT from a canonical project (or a legacy image project). */
+/** Use the customer LOGO's name for the combined PLT, without order or layout suffixes. */
 export function logoPltFilename(project) {
   const objects = Array.isArray(project?.objects) ? project.objects : project ? [project] : [];
   const available = objects.filter(object => object && typeof object.logoData === 'string' && object.logoData.trim());
   const active = available.find(object => object.id === project?.activeObjectId);
-  const namedImage = object => (object?.logoSource || 'image') === 'image' && plain(object?.logoName);
+  const namedImage = object => (object?.logoSource || 'image') === 'image' && !object?.foodMotif && plain(object?.logoName);
   const image = namedImage(active) ? active : available.find(namedImage);
   const namedText = object => object?.logoSource === 'text' && plain(object.textLogo?.content);
   const text = namedText(active) ? active : available.find(namedText);
-  return pltBasename(image?.logoName ?? text?.textLogo?.content ?? 'LOGO', !!image) + '.plt';
+  const namedMotif = object => (object?.logoSource || 'image') === 'image' && !!object?.foodMotif && plain(object?.logoName);
+  const motif = namedMotif(active) ? active : available.find(namedMotif);
+  const source = image || text || motif, isText = source?.logoSource === 'text';
+  return pltBasename(isText ? source.textLogo.content : source?.logoName ?? 'LOGO', !isText) + '.plt';
 }
 
 export function prepareConfirmationDraft(project) {

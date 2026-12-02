@@ -160,20 +160,33 @@ test('the handoff packet retains exact editable order and recipient text indepen
   assert.doesNotMatch(packet.orderText,/确认经办人|确认时间|附件：|data:image|\.plt/);
 });
 
-test('the actual controller copies pure order text first and blocks uncalibrated attachments before connecting',async()=>{
+test('one handoff click carries full order text and both files without a prior browser text copy',async()=>{
   const f=fixture(),c=f.context;c.selectedProduct=f.temporary();const connections=[],packets=[],textCopies=[];
   c.navigator={clipboard:{writeText:async text=>{textCopies.push(text);}}};
-  c.connectOrderHelper=async options=>{connections.push(structuredClone(options));};c.copyOrderFiles=async packet=>{packets.push(structuredClone(packet));return {fileCount:2,textCopied:false,files:['效果确认.png',packet.pltFilename]};};
+  c.connectOrderHelper=async options=>{connections.push(structuredClone(options));};c.copyOrderFiles=async packet=>{packets.push(structuredClone(packet));return {fileCount:2,textCopied:true,files:['效果确认.png',packet.pltFilename]};};
   vm.runInContext(orderToolsSource,c);vm.runInContext(orderToolsInit,c);
-  assert.equal(f.$('copyHandoff').disabled,false);assert.equal(f.$('copyHandoffFiles').disabled,true);await f.$('copyHandoffFiles').onclick();
+  assert.equal(f.$('copyHandoff').disabled,true);await f.$('copyHandoff').onclick();
   assert.equal(connections.length,0);assert.equal(packets.length,0);assert.ok(f.calls.some(call=>Array.isArray(call)&&call[0]==='error'&&call[1].includes('未标定')));
-  await f.$('copyHandoff').onclick();assert.deepEqual(textCopies,[buildOrderText(c.project)]);
-  assert.equal(connections.length,0);assert.equal(packets.length,0);assert.equal(f.$('copyHandoffFiles').disabled,true);
-  c.selectedProduct=structuredClone(f.formal);c.orderTools.sync();assert.equal(f.$('copyHandoffFiles').disabled,false);
-  await f.$('copyHandoffFiles').onclick();assert.deepEqual(connections,[{forCopy:true}]);assert.equal(packets.length,1);
-  assert.equal(packets[0].pltFilename,'绿色贝壳.plt');assert.equal(packets[0].orderText,'','native clipboard contains files only after the separate text paste');
-  assert.match(packets[0].proof,/^data:image\/png/);assert.match(packets[0].plt,/^IN;/);assert.deepEqual(textCopies,[buildOrderText(c.project)]);
-  assert.match(f.$('handoffState').textContent,/效果图和PLT已复制/);assert.doesNotMatch(f.$('handoffState').textContent,/\.txt/i);
+  c.selectedProduct=structuredClone(f.formal);c.orderTools.sync();assert.equal(f.$('copyHandoff').disabled,false);
+  await f.$('copyHandoff').onclick();assert.deepEqual(connections,[{forCopy:true}]);assert.equal(packets.length,1);
+  assert.equal(packets[0].pltFilename,'绿色贝壳.plt');assert.equal(packets[0].orderText,'订单号：ORDER-1\n客户：客户');
+  assert.match(packets[0].proof,/^data:image\/png/);assert.match(packets[0].plt,/^IN;/);assert.deepEqual(textCopies,[],'native handoff owns the single combined clipboard write');
+  assert.match(f.$('handoffState').textContent,/订单文字、效果图和PLT/);assert.doesNotMatch(f.$('handoffState').textContent,/\.txt/i);
+});
+
+test('confirmation archive, handoff and direct PLT export use only the customer LOGO name',async()=>{
+  const f=fixture(),c=f.context;
+  c.project.logoName='杜阿姨美食铺.png';c.project.customerName='与标志名不同的客户';c.project.orderNo='0009876543210123456789';c.project.revision=47;c.project.confirmed=null;
+  c.project.objects.push(createArtwork({id:'greeting-text',logoData:uri('greeting'),logoSource:'text',logoName:'文字：欢迎光临',textLogo:{content:'欢迎光临'}}));
+  c.project.objects.push(createArtwork({id:'library-pattern',logoData:uri('pattern'),logoName:'筷挑长面',foodMotif:{id:'noodle-lift',version:1,trace:structuredClone(trace)}}));
+  c.project.activeObjectId='library-pattern';
+  await c.recordCustomerConfirmation();
+  const archived=f.writes.find(write=>write.action==='confirmation');assert.ok(archived,'the confirmed production file must be archived');
+  assert.equal(archived.plt.filename,'杜阿姨美食铺.plt');assert.equal(c.project.confirmed.revision,47);
+  const packet=await c.makeHandoffPacket();assert.equal(packet.pltFilename,'杜阿姨美食铺.plt');
+  c.exportPlt();assert.equal(f.downloads.length,1);assert.equal(f.downloads[0].name,'杜阿姨美食铺.plt');
+  assert.equal(packet.plt,archived.plt.text);assert.equal(f.downloads[0].data,archived.plt.text);
+  assert.doesNotMatch(packet.pltFilename,/订单|000987|V47|欢迎光临|筷挑长面|与标志名/);
 });
 
 test('handoff packets still reject missing or outdated customer confirmation before generating production files',async()=>{

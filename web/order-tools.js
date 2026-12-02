@@ -1,4 +1,4 @@
-import {parseOrderText, buildOrderText} from './order-core.js?v=1d732d9fbd20';
+import {parseOrderText, buildOrderText} from './order-core.js?v=d4ddfb10974b';
 import {connectOrderHelper, recognizeOrderScreenshot, copyOrderFiles} from './order-helper-client.js?v=5efb4cf41f12';
 
 const $ = id => document.getElementById(id);
@@ -10,7 +10,7 @@ const supportedImage = file => file && ['image/png', 'image/jpeg', 'image/webp']
 export function createOrderTools({getState, readImage, applyOrder, makePacket, onStateChange, onError, onNotice = () => {}}) {
   let recognizing = false, copying = false, copyingText = false;
   let seenProject = getState().project.id, seenVersion = versionSignature(getState().project), seenOrder = orderSignature(getState().project);
-  let copiedTextStamp = null, copiedOrderText = '', sourceEpoch = 0;
+  let sourceEpoch = 0;
   const panel = $('customerName').closest('.order-panel');
   const zone = $('orderPasteZone');
   function status(message, error = false) {
@@ -26,18 +26,13 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
     const currentVersion = versionSignature(project), currentOrder = orderSignature(project);
     if (seenVersion !== currentVersion || seenOrder !== currentOrder) {
       seenVersion = currentVersion; seenOrder = currentOrder; sourceEpoch++;
-      copiedTextStamp = null; copiedOrderText = '';
-      if (!copying && !copyingText) $('handoffState').textContent = '订单或确认版本已变化，请先复制当前订单文字。';
+      if (!copying && !copyingText) $('handoffState').textContent = '订单或确认版本已变化，请核对后重新复制。';
     }
     const text = buildOrderText(project), blocked = copying || copyingText || recognizing || busy;
-    const copiedCurrentText = copiedTextStamp === handoffSignature(project) && copiedOrderText === text;
-    $('copyHandoff').disabled = blocked || !text;
-    $('copyHandoff').textContent = copyingText ? '正在复制文字…' : '1 复制订单文字';
+    $('copyHandoff').disabled = blocked || !!issue || project.confirmed?.revision !== project.revision;
+    $('copyHandoff').textContent = copying ? '正在准备交接内容…' : '一键复制订单文字＋效果图＋PLT';
     $('copyOrderText').disabled = blocked || !text;
     $('copyOrderText').textContent = copyingText ? '正在复制…' : '复制订单文字';
-    $('copyHandoffFiles').disabled = blocked || !!issue || project.confirmed?.revision !== project.revision || (!!text && !copiedCurrentText);
-    $('copyHandoffFiles').textContent = copying ? '正在复制附件…' : '2 复制效果图＋PLT';
-    $('copyHandoffFiles').title = text && !copiedCurrentText ? '请先复制并粘贴当前版本的订单文字' : '';
     zone.disabled = blocked;
     zone.setAttribute('aria-busy', String(recognizing));
     $('chooseOrderScreenshot').disabled = blocked;
@@ -93,13 +88,12 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
     if (copying || copyingText || recognizing || busy) return;
     const text = buildOrderText(project), signature = handoffSignature(project), epoch = sourceEpoch;
     if (!text) return onError(new Error('请先识别或填写订单信息'));
-    copiedTextStamp = null; copiedOrderText = ''; copyingText = true; onStateChange();
+    copyingText = true; onStateChange();
     try {
       if (!globalThis.navigator?.clipboard?.writeText) throw new Error('浏览器暂时无法复制文字，请允许剪贴板访问后重试');
       await navigator.clipboard.writeText(text);
       if (signature === handoffSignature(getState().project) && epoch === sourceEpoch) {
-        copiedTextStamp = signature; copiedOrderText = text;
-        $('handoffState').textContent = '订单文字已复制，请先粘贴到聊天，再复制效果图和PLT';
+        $('handoffState').textContent = '订单文字已复制，可直接粘贴。';
       } else {
         $('handoffState').textContent = '订单信息或确认版本已变化，请重新复制当前订单文字。';
       }
@@ -108,33 +102,31 @@ export function createOrderTools({getState, readImage, applyOrder, makePacket, o
     finally { copyingText = false; onStateChange(); }
   }
   $('copyOrderText').onclick = copyText;
-  $('copyHandoff').onclick = copyText;
-  $('copyHandoffFiles').onclick = async () => {
+  $('copyHandoff').onclick = async () => {
     sync();
     if (copying || copyingText || recognizing) return;
     const initial = getState();
     if (initial.busy) return onError(new Error('正在处理当前项目，请稍后再复制'));
     if (initial.project.confirmed?.revision !== initial.project.revision || initial.issue) return onError(new Error(initial.issue || '请先记录当前版本的客户确认'));
     const signature = handoffSignature(initial.project), epoch = sourceEpoch, initialText = buildOrderText(initial.project);
-    if (initialText && (copiedTextStamp !== signature || copiedOrderText !== initialText)) return onError(new Error('请先复制并粘贴当前版本的订单文字'));
     function assertCurrent(message) {
       const current = getState();
       if (signature !== handoffSignature(current.project) || epoch !== sourceEpoch || current.project.confirmed?.revision !== current.project.revision || current.issue || current.busy) throw new Error(message);
       const text = buildOrderText(current.project);
-      if (text !== initialText || (text && (copiedTextStamp !== signature || copiedOrderText !== text))) throw new Error(message);
+      if (text !== initialText) throw new Error(message);
       return text;
     }
-    copying = true; onStateChange(); $('handoffState').textContent = '正在准备效果图和 PLT…';
+    copying = true; onStateChange(); $('handoffState').textContent = '正在准备订单文字、效果图和 PLT…';
     try {
       await connectOrderHelper({forCopy: true}); connected();
       assertCurrent('订单或确认版本已变化，请核对后重新复制');
       const packet = await makePacket();
       const currentText = assertCurrent('制作内容已变化，未复制旧版本，请重新确认');
-      if (packet.orderText !== currentText || (currentText && packet.orderText !== copiedOrderText)) throw new Error('订单文字与当前订单不一致，请重新复制订单文字');
-      const result = await copyOrderFiles({...packet, orderText: ''});
-      if (result.fileCount !== 2 || result.textCopied !== false) throw new Error('附件复制不完整，请重新复制');
+      if (packet.orderText !== currentText) throw new Error('订单文字与当前订单不一致，请核对后重新复制');
+      const result = await copyOrderFiles(packet);
+      if (result.fileCount !== 2 || result.textCopied !== !!currentText.trim()) throw new Error('订单文字或附件复制不完整，请重新复制');
       assertCurrent('订单或确认版本已变化，请核对后重新复制');
-      $('handoffState').textContent = '效果图和PLT已复制，请再次粘贴到聊天';
+      $('handoffState').textContent = currentText ? '已复制订单文字、效果图和PLT' : '已复制效果图和PLT';
       onNotice($('handoffState').textContent);
     } catch (error) { $('handoffState').textContent = error.message || String(error); failed(error); }
     finally { copying = false; onStateChange(); }

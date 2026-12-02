@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="./artwork-editor.css?v=6e5cd30ceb6d">
   <link rel="stylesheet" href="./arc-editor.css?v=2a70f5c752c9">
   <link rel="stylesheet" href="./preview-controls.css?v=a797fdcd4d7f">
-  <link rel="stylesheet" href="./order-handoff.css?v=a34440e7d1de">
+  <link rel="stylesheet" href="./order-handoff.css?v=d7abdfc8d4d4">
   <link rel="stylesheet" href="./workspace-layout.css?v=3a55c4417711">
   <link rel="stylesheet" href="./product-finder.css?v=e54afc7aac78">
   <link rel="stylesheet" href="./food-motif-picker.css?v=a114c4d62ff5">
@@ -176,10 +176,7 @@
               <div class="proof-confirm-actions"><button id="downloadProof" class="btn btn-secondary full-width" type="button" disabled>下载 PNG 效果图</button>
               <button id="openConfirm" class="btn btn-primary full-width" type="button" disabled><svg class="icon"><use href="#i-check"/></svg>记录客户确认</button></div>
               <div class="production-downloads"><button id="downloadPlt" class="btn btn-dark" type="button" disabled>下载 PLT</button><button id="downloadSvg" class="btn btn-secondary" type="button" disabled>下载 SVG</button></div>
-              <div class="handoff-copy-actions" role="group" aria-label="按顺序复制订单文字和附件">
-                <button id="copyHandoff" class="btn btn-primary full-width copy-handoff" type="button" disabled>1 复制订单文字</button>
-                <button id="copyHandoffFiles" class="btn btn-secondary full-width copy-handoff-files" type="button" disabled>2 复制效果图＋PLT</button>
-              </div>
+              <button id="copyHandoff" class="btn btn-primary full-width copy-handoff" type="button" disabled>一键复制订单文字＋效果图＋PLT</button>
               <p id="handoffState" class="sr-only" role="status" aria-live="polite"></p>
 
             </section>
@@ -208,6 +205,6 @@
   </div>
 
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=c407a94a9377"></script>
+  <script type="module" src="./app.js?v=0882e4f19bc7"></script>
 </body>
 </html>

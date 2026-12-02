@@ -15,8 +15,6 @@
 .output-panel .proof-confirm-actions .btn.full-width { margin-bottom: 0; padding: 8px; }
 .output-panel .production-downloads { margin-top: 8px; }
 .copy-handoff { margin-top: 10px; }
-.handoff-copy-actions { display: grid; gap: 8px; margin-top: 10px; }
-.output-panel .handoff-copy-actions .btn { margin: 0; }
 .handoff-state { margin: 7px 0 0; color: #636368; font-size: 14px; line-height: 1.5; }
 
 @media (min-width: 1181px) {

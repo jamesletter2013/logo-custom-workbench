@@ -142,6 +142,34 @@ test('只有文字时使用选中文字内容，兼容旧单图项目与无名LO
   for(const project of [undefined,null,{}, {objects:[image('a','')]}, {objects:[text('a','  ')]}])assert.equal(logoPltFilename(project),'LOGO.plt');
 });
 
+test('PLT严格使用LOGO原名，不附加订单、版本、客户名称或尺寸信息', () => {
+  const project={orderNo:'3317219292025014998',revision:522,customerName:'订单收件人',activeObjectId:'logo',objects:[image('logo','杜阿姨美食铺.png')]};
+  assert.equal(logoPltFilename(project),'杜阿姨美食铺.plt');
+  Object.assign(project,{orderNo:'另一个订单号',revision:523,customerName:'另一位客户',note:'文字或尺寸都不能成为文件后缀'});
+  Object.assign(project.objects[0],{placement:{widthMm:30,heightMm:4.59,rotation:27},logoEdit:{threshold:88}});
+  assert.equal(logoPltFilename(project),'杜阿姨美食铺.plt');
+  project.objects[0].logoName='杜阿姨美食铺.v2.png';assert.equal(logoPltFilename(project),'杜阿姨美食铺.v2.plt','用户原名里的版本属于LOGO名称');
+  const words=text('word','杜阿姨美食铺');words.logoName='文字：杜阿姨美食铺';
+  assert.equal(logoPltFilename({...project,activeObjectId:'word',objects:[words]}),'杜阿姨美食铺.plt','使用完整文字内容，不能带编辑器的文字标签');
+});
+
+test('餐饮素材与店名组合时，PLT优先使用客户LOGO或店名而非素材名称', () => {
+  const motif=(id,name)=>({...image(id,name),foodMotif:{id,version:1}});
+  const noodles=motif('noodle-lift','筷挑长面'),dumplings=motif('dumpling-crescent','半月水饺');
+  const words=text('shop','杜阿姨美食铺'),uploaded=image('customer','客户原标.v2.PNG');
+  const project={activeObjectId:noodles.id,objects:[noodles,words,dumplings]};
+  assert.equal(logoPltFilename(project),'杜阿姨美食铺.plt');
+  project.activeObjectId=dumplings.id;assert.equal(logoPltFilename(project),'杜阿姨美食铺.plt');
+  project.objects.push(uploaded);assert.equal(logoPltFilename(project),'客户原标.v2.plt');
+  project.activeObjectId='shop';assert.equal(logoPltFilename(project),'客户原标.v2.plt','客户上传原标仍优先于文字');
+  project.objects.push(image('second-upload','另一张原标.webp'));project.activeObjectId='second-upload';
+  assert.equal(logoPltFilename(project),'另一张原标.plt','选中的客户原标优先');
+  project.objects=project.objects.filter(object=>object.foodMotif);project.activeObjectId=dumplings.id;
+  assert.equal(logoPltFilename(project),'半月水饺.plt','仅有素材时可用选中素材本名');
+  project.activeObjectId='missing';assert.equal(logoPltFilename(project),'筷挑长面.plt');
+  project.objects.unshift(text('literal','门店.png'));assert.equal(logoPltFilename(project),'门店.png.plt','文字内容不因同时有素材而被去掉扩展名');
+});
+
 test('去除常见图片和设计文件扩展名，保留中文、emoji与普通版本后缀', () => {
   for(const extension of ['png','PNG','jpg','JPEG','webp','gif','bmp','tif','TIFF','svg','ico','avif','heic','psd','pdf','eps','ai','plt']){
     assert.equal(logoPltFilename({objects:[image('a',`仙味谷贝壳🌈.${extension}`)]}),'仙味谷贝壳🌈.plt',extension);

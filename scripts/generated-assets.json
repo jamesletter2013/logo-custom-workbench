@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "fcc75fdba890c891bd357e6272f8db15efc63dc14fd2a7b78515f16af9950e36",
+  "sourceSha256": "00b8baa04c3ad4efd7fa53cac27653e9ec5a29a8f6dd9cfb709ca6cf76be808f",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "c407a94a93774f5b0616ef2e4cb06d15907b6e2abd74792467e7ccfd4130306c",
+      "sha256": "0882e4f19bc7dc0ab6bc4de8baa8c13c2b485ddca83adee58940f6b1675891c0",
       "bytes": 100535,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 29316
+      "compressedBytes": 29317
     },
     {
       "logicalPath": "arc-core.js",
@@ -1640,10 +1640,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "97aed17551b310696aeb6dce68b2c53b786cea9a1b3a870cff6182023ee2e92c",
-      "bytes": 24167,
+      "sha256": "ad8521f415be0830469ad0fc52097ca95278a5b3a169ca692046dc8f82cdbb3a",
+      "bytes": 23896,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 6850
+      "compressedBytes": 6800
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1664,18 +1664,18 @@
     {
       "logicalPath": "order-core.js",
       "source": "order-core.js",
-      "sha256": "1d732d9fbd2038337afe28398e070b3987bc60f1cc85ba17b815297cbfdd7206",
-      "bytes": 11893,
+      "sha256": "d4ddfb10974b9a47f215290224d32dadf25565d425069888108bb08ce8acaaea",
+      "bytes": 12207,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 4666
+      "compressedBytes": 4716
     },
     {
       "logicalPath": "order-handoff.css",
       "source": "order-handoff.css",
-      "sha256": "a34440e7d1de9d4e0e062de42e31514d3c18139d8571d74fefe107b850c25b58",
-      "bytes": 2760,
+      "sha256": "d7abdfc8d4d45d25c6672b92288dcf6f6440dfb73735e64b591cad80f534f438",
+      "bytes": 2635,
       "contentType": "text/css; charset=utf-8",
-      "compressedBytes": 922
+      "compressedBytes": 903
     },
     {
       "logicalPath": "order-helper-client.js",
@@ -1688,10 +1688,10 @@
     {
       "logicalPath": "order-tools.js",
       "source": "order-tools.js",
-      "sha256": "5b011d45d93cd040b5bbecb1842fab636b15a36ee25f5b9c2c2da25e44657521",
-      "bytes": 10446,
+      "sha256": "603f7fcea3d6a5d346bafb352d183d7c3ba6c75a26b7557e76e5bf89ebc7358e",
+      "bytes": 9521,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 3287
+      "compressedBytes": 3112
     },
     {
       "logicalPath": "pick-handles.js",
