@@ -1,6 +1,8 @@
 import {traceRaster,toHPGL,toSVG} from './trace-core.js';
 import {AI_LOGO_TRACE_OPTIONS,fetchAILogoStatus,requestAILogoCleanup,prepareAILogoResult} from './ai-logo-client.js';
 import {compareAILogoFidelity} from './ai-logo-fidelity.js';
+import {compareLogoColors} from './logo-color-fidelity.js';
+import {toEditableSVG} from './original-svg.js';
 import {getFoodMotif,foodMotifSvg} from './food-motifs.js?v=b8cd51560230';
 import {createFoodMotifAsset,getFoodMotifAssetTrace} from './food-motif-artwork.js?v=03038c9d6d8a';
 import {createFoodMotifPicker} from './food-motif-picker.js?v=6f0d717cd415';
@@ -187,7 +189,7 @@ function validateAILogoMetadata(metadata){
   if(Object.keys(original).some(key=>!fields.includes(key))||!fields.every(key=>Object.hasOwn(original,key)))throw new Error('项目AI原图备份字段无效');
   const image=(value,pngOnly=false)=>typeof value==='string'&&value.length<=36*1024*1024&&(pngOnly?/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/:/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/).test(value);
   if(!image(original.logoData)||(original.logoOriginalData!=null&&!image(original.logoOriginalData))||(original.logoColorData!=null&&!image(original.logoColorData,true)))throw new Error('项目AI原图备份图片无效');
-  if(original.logoSource!=='image'||original.textLogo!=null||original.foodMotif!=null||original.appearanceMode!=='mono'||original.logoNeedsCleanup!==false)throw new Error('项目AI原图备份不是已整理的单色图案');
+  if(original.logoSource!=='image'||original.textLogo!=null||original.foodMotif!=null||!['mono','color'].includes(original.appearanceMode)||original.logoNeedsCleanup!==false||(original.appearanceMode==='color'&&!image(original.logoColorData,true)))throw new Error('项目AI原图备份不是已抠好的图案');
   const options=original.traceOptions;
   if(!record(options)||(options.threshold!==undefined&&(!Number.isFinite(options.threshold)||options.threshold<0||options.threshold>255))||(options.invert!==undefined&&typeof options.invert!=='boolean')||(options.speckle!==undefined&&(!Number.isInteger(options.speckle)||options.speckle<0||options.speckle>100000))||(options.maxSize!==undefined&&(!Number.isInteger(options.maxSize)||options.maxSize<1||options.maxSize>16384))||(options.subpixel!==undefined&&typeof options.subpixel!=='boolean')||(options.simplify!==undefined&&(!Number.isFinite(options.simplify)||options.simplify<0||options.simplify>1000)))throw new Error('项目AI原图备份的描摹设置无效');
   if(original.logoEdit!=null){try{extractLogoPixels({width:0,height:0,data:new Uint8ClampedArray(0)},original.logoEdit);}catch{throw new Error('项目AI原图备份的抠图设置无效');}}
@@ -197,10 +199,12 @@ function logoNameRecognitionPending(){
 }
 function aiLogoArtworkIssue(){
   if(loading||logoPending||tracePending||productViewPending||confirmationPending||drag||viewPan||arcTool?.dragging||surfaceTool?.dragging)return '请先等待当前操作完成';
+  if(typeof selectedArtworks==='function'&&selectedArtworks().length>1)return '请只选中一个LOGO再整理';
   const object=activeArtwork(project);
-  if(!objectSelected||!object?.logoData)return '请先选中一个已抠好的单色图案';
+  if(!objectSelected||!object?.logoData)return '请先选中一个已抠好的图案';
   if(object.logoSource==='text'||object.foodMotif)return 'AI整理用于上传的图片；文字和矢量图案可直接编辑';
-  if(object.appearanceMode!=='mono')return 'AI整理会生成单色稿，请先切换为单色标';
+  if(!['mono','color'].includes(object.appearanceMode))return '请先选择单色标或彩色标';
+  if(object.appearanceMode==='color'&&!object.logoColorData)return '彩色标缺少原色图，请先完成彩标抠图';
   if(object.logoNeedsCleanup||!sourceTracedArtwork(object))return '请先完成图案抠图并应用';
   if(logoNameRecognitionPending())return '正在识别LOGO名称，请稍候';
   if(![object.placement.widthMm,object.placement.heightMm].every(value=>Number.isFinite(value)&&value>0&&value<=1000))return '请先填写有效的图案毫米尺寸';
@@ -212,7 +216,7 @@ function syncAILogoControls(){
   const object=activeArtwork(project),busy=loading||logoPending||tracePending||productViewPending||confirmationPending;
   const available=!!aiLogoStatus?.configured&&!!aiLogoStatus.authorized&&!aiLogoStatus.requiresSignIn&&aiLogoStatus.available!==false;
   button.disabled=!!aiLogoJob||!!aiLogoCandidate||aiLogoStatusLoading||!available||!!aiLogoArtworkIssue();
-  button.textContent=aiLogoJob?'AI正在整理…':'AI一键整理（单色）';
+  button.textContent=aiLogoJob?'AI正在整理…':object?.appearanceMode==='color'?'AI清晰化（保留原色）':'AI整理（黑字白底）';
   $('aiLogoCancel').hidden=!aiLogoJob;$('aiLogoCancel').disabled=!aiLogoJob;
   $('aiLogoRestore').hidden=!object?.aiCleanup;$('aiLogoRestore').disabled=busy||!!aiLogoJob||!!aiLogoCandidate||!objectSelected;
   $('aiLogoSignIn').hidden=!aiLogoStatus?.requiresSignIn||!!aiLogoJob||!!aiLogoCandidate;
@@ -245,11 +249,11 @@ function cancelAILogoCleanup({quiet=false}={}){
   syncAILogoControls();
 }
 function aiLogoCandidateCurrent(candidate){
-  return !!candidate&&project===candidate.project&&project.id===candidate.projectId&&project.revision===candidate.revision&&project.activeObjectId===candidate.objectId&&candidate.object.id===candidate.objectId&&activeArtwork(project)===candidate.object&&candidate.object.logoData===candidate.sourceData&&JSON.stringify(candidate.object.placement)===candidate.placementKey&&JSON.stringify(candidate.object.traceOptions)===candidate.traceOptionsKey&&JSON.stringify(candidate.object.logoEdit)===candidate.logoEditKey&&candidate.object.logoSource==='image'&&candidate.object.appearanceMode==='mono'&&!candidate.object.logoNeedsCleanup&&!candidate.object.foodMotif&&logoUploadGeneration===candidate.generation&&productGeneration===candidate.productToken&&!loading&&!logoPending&&!tracePending&&!productViewPending&&!confirmationPending&&!drag&&!viewPan&&!aiLogoJob;
+  return !!candidate&&project===candidate.project&&project.id===candidate.projectId&&project.revision===candidate.revision&&project.activeObjectId===candidate.objectId&&candidate.object.id===candidate.objectId&&activeArtwork(project)===candidate.object&&candidate.object.logoData===candidate.sourceData&&candidate.object.logoColorData===candidate.colorSourceData&&JSON.stringify(candidate.object.placement)===candidate.placementKey&&JSON.stringify(candidate.object.traceOptions)===candidate.traceOptionsKey&&JSON.stringify(candidate.object.logoEdit)===candidate.logoEditKey&&candidate.object.logoSource==='image'&&candidate.object.appearanceMode===candidate.appearanceMode&&!candidate.object.logoNeedsCleanup&&!candidate.object.foodMotif&&logoUploadGeneration===candidate.generation&&productGeneration===candidate.productToken&&!loading&&!logoPending&&!tracePending&&!productViewPending&&!confirmationPending&&!drag&&!viewPan&&!aiLogoJob;
 }
 function syncAILogoCandidateDialog(){
   const candidate=aiLogoCandidate;if(!candidate)return;
-  $('aiLogoOriginalCompare').src=candidate.sourceData;$('aiLogoCandidateCompare').src=candidate.dataUrl;
+  $('aiLogoOriginalCompare').src=candidate.sourcePreviewData;$('aiLogoCandidateCompare').src=candidate.previewData;
   const rejected=candidate.fidelity.accepted!==true;
   $('aiLogoCandidateState').textContent=candidate.adoptionError||(rejected?`候选与原稿差异过大，禁止采用。${candidate.fidelity.message||''}`:`候选稿尚未采用。${candidate.fidelity.message||''}`);
   $('aiLogoAdopt').hidden=rejected;$('aiLogoAdopt').disabled=rejected||!!candidate.adoptionError||!aiLogoCandidateCurrent(candidate);
@@ -272,19 +276,20 @@ async function adoptAILogoCandidate(){
   const candidate=aiLogoCandidate;if(!candidate||candidate.fidelity.accepted!==true||candidate.adoptionError)return;
   if(!aiLogoCandidateCurrent(candidate)){dismissAILogoCandidate({quiet:true});return toast('当前项目或排版已变化，候选稿已失效，原LOGO未改动。','error');}
   try{
-    const object=candidate.object,fidelity=compareAILogoFidelity({sourceTrace:sourceTracedArtwork(object),candidateTrace:candidate.trace});candidate.fidelity=fidelity;
+    const object=candidate.object,fidelity=compareAILogoFidelity({sourceTrace:sourceTracedArtwork(object),candidateTrace:candidate.trace});
+    if(candidate.appearanceMode==='color'){const colors=compareLogoColors(candidate.sourceColorPixels,candidate.colorPixels);if(!colors.accepted){fidelity.accepted=false;fidelity.message=colors.message;}}
+    candidate.fidelity=fidelity;
     if(fidelity.accepted!==true){syncAILogoCandidateDialog();return;}
     const curved=curveTrace(candidate.trace,object.placement.arc,object.textLogo?.arcGlyphs);
-    const combined=composeArtwork(project.objects.filter(item=>item.logoData).map(item=>({trace:item===object?curved:tracedArtwork(item),placement:item.placement})));
-    toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,smallDetail:'auto'});
+    toEditableSVG(curved,{widthMm:object.placement.widthMm,heightMm:object.placement.heightMm,rotation:-object.placement.rotation});
     if(!aiLogoCandidateCurrent(candidate)){dismissAILogoCandidate({quiet:true});return;}
-    Object.assign(object,{logoData:candidate.dataUrl,logoOriginalData:candidate.dataUrl,logoEdit:null,logoColorData:null,logoSource:'image',textLogo:null,foodMotif:null,appearanceMode:'mono',logoNeedsCleanup:false,traceOptions:clone(AI_LOGO_TRACE_OPTIONS),aiCleanup:{version:1,model:candidate.model,at:now(),original:candidate.original}});
+    Object.assign(object,{logoData:candidate.dataUrl,logoOriginalData:candidate.colorDataUrl||candidate.dataUrl,logoEdit:null,logoColorData:candidate.colorDataUrl||null,logoSource:'image',textLogo:null,foodMotif:null,appearanceMode:candidate.appearanceMode,logoNeedsCleanup:false,traceOptions:clone(AI_LOGO_TRACE_OPTIONS),aiCleanup:{version:1,model:candidate.model,at:now(),original:candidate.original}});
     artworkTraces.set(object.id,{data:candidate.dataUrl,options:JSON.stringify(object.traceOptions),trace:candidate.trace});trace=curved;logoImage=candidate.maskImage;objectSelected=true;
     aiLogoCandidate=null;if($('aiLogoCompareDialog').open)$('aiLogoCompareDialog').close();
     for(const id of ['aiLogoOriginalCompare','aiLogoCandidateCompare'])$(id)?.removeAttribute?.('src');
     aiLogoNotice={projectId:project.id,objectId:object.id,message:'已采用你确认的整理结果，可恢复AI前原图；SVG矢量可供CorelDRAW导入。'};
     edited('已采用AI整理结果');syncArtworkPreview();syncInputs();syncStatus();renderStage();
-    toast('已采用整理结果。记录客户确认后可导出SVG矢量供CorelDRAW导入。');
+    toast('已采用整理结果，请核对后记录客户确认；PLT按生产精度检查。');
   }catch(error){
     if(aiLogoCandidate===candidate&&project===candidate.project){candidate.adoptionError=`候选稿未采用，原LOGO保留。${error.message||'当前尺寸检查未通过。'}`;syncAILogoCandidateDialog();errorToast(error);}
   }
@@ -293,26 +298,38 @@ async function cleanArtworkWithAI(){
   if(aiLogoCandidate)return toast('请先核对或关闭当前候选稿。','error');
   const issue=aiLogoArtworkIssue();if(issue)return toast(issue,'error');
   if(!aiLogoStatus?.configured||!aiLogoStatus.authorized||aiLogoStatus.requiresSignIn||aiLogoStatus.available===false||aiLogoJob)return toast('AI图片服务尚未就绪，请先检查服务状态或登录。','error');
-  const object=activeArtwork(project),target=project,projectId=project.id,objectId=object.id,revision=project.revision,sourceData=object.logoData,placementKey=JSON.stringify(object.placement),traceOptionsKey=JSON.stringify(object.traceOptions),logoEditKey=JSON.stringify(object.logoEdit),generation=++logoUploadGeneration,productToken=productGeneration;
+  const object=activeArtwork(project),target=project,projectId=project.id,objectId=object.id,revision=project.revision,sourceData=object.logoData,colorSourceData=object.logoColorData,appearanceMode=object.appearanceMode,inputData=appearanceMode==='color'?colorSourceData:sourceData,placementKey=JSON.stringify(object.placement),traceOptionsKey=JSON.stringify(object.traceOptions),logoEditKey=JSON.stringify(object.logoEdit),generation=++logoUploadGeneration,productToken=productGeneration;
   const original=object.aiCleanup?(validateAILogoMetadata(object.aiCleanup),clone(object.aiCleanup.original)):aiLogoContentBackup(object);
   const controller=new AbortController(),job={controller,project:target,object,generation};aiLogoJob=job;aiLogoNotice=null;
   let candidate=null;
-  const current=()=>aiLogoJob===job&&!controller.signal.aborted&&project===target&&project.id===projectId&&project.revision===revision&&project.activeObjectId===objectId&&object.id===objectId&&activeArtwork(project)===object&&object.logoData===sourceData&&JSON.stringify(object.placement)===placementKey&&JSON.stringify(object.traceOptions)===traceOptionsKey&&JSON.stringify(object.logoEdit)===logoEditKey&&object.logoSource==='image'&&object.appearanceMode==='mono'&&!object.logoNeedsCleanup&&!object.foodMotif&&logoUploadGeneration===generation&&productGeneration===productToken&&!loading&&!confirmationPending;
+  const current=()=>aiLogoJob===job&&!controller.signal.aborted&&project===target&&project.id===projectId&&project.revision===revision&&project.activeObjectId===objectId&&object.id===objectId&&activeArtwork(project)===object&&object.logoData===sourceData&&object.logoColorData===colorSourceData&&JSON.stringify(object.placement)===placementKey&&JSON.stringify(object.traceOptions)===traceOptionsKey&&JSON.stringify(object.logoEdit)===logoEditKey&&object.logoSource==='image'&&object.appearanceMode===appearanceMode&&!object.logoNeedsCleanup&&!object.foodMotif&&logoUploadGeneration===generation&&productGeneration===productToken&&!loading&&!confirmationPending;
   endDrag();clearTimeout(traceTimer);logoEditor?.close();textLogoEditor?.close();arcTool?.deactivate();surfaceTool?.deactivate();logoPending=true;syncStatus();
   try{
-    const result=await requestAILogoCleanup({imageDataUrl:sourceData,widthMm:object.placement.widthMm,heightMm:object.placement.heightMm,signal:controller.signal});if(!current())return;
+    let sourceColorPixels=null;
+    if(appearanceMode==='color'){
+      const sourceImage=await loadImage(inputData);if(!current())return;
+      const sw=sourceImage.naturalWidth,sh=sourceImage.naturalHeight;
+      if(!Number.isInteger(sw)||!Number.isInteger(sh)||sw<1||sh<1||sw>16384||sh>16384||sw*sh>16*1024*1024)throw new Error('彩标原图尺寸无效，原图已保留。');
+      const sc=document.createElement('canvas');sc.width=sw;sc.height=sh;const sx=sc.getContext('2d',{willReadFrequently:true});sx.drawImage(sourceImage,0,0);sourceColorPixels=sx.getImageData(0,0,sw,sh);
+    }
+    const result=await requestAILogoCleanup({imageDataUrl:inputData,widthMm:object.placement.widthMm,heightMm:object.placement.heightMm,appearanceMode,signal:controller.signal});if(!current())return;
+    if(result.appearanceMode&&result.appearanceMode!==appearanceMode)throw new Error('AI返回模式不匹配，原图已保留。');
     const image=await loadImage(result.imageDataUrl);if(!current())return;
-    const width=image.naturalWidth,height=image.naturalHeight;
-    if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>16384||height>16384||width*height>16*1024*1024)throw new Error('AI返回的图片尺寸无效，原图已保留。');
-    const c=document.createElement('canvas');c.width=width;c.height=height;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);
-    const prepared=prepareAILogoResult(ctx.getImageData(0,0,width,height),{widthMm:object.placement.widthMm,heightMm:object.placement.heightMm});
+    const rawWidth=image.naturalWidth,rawHeight=image.naturalHeight;
+    if(!Number.isInteger(rawWidth)||!Number.isInteger(rawHeight)||rawWidth<1||rawHeight<1||rawWidth>16384||rawHeight>16384||rawWidth*rawHeight>16*1024*1024)throw new Error('AI返回的图片尺寸无效，原图已保留。');
+    const imageRatio=appearanceMode==='color'?Math.min(1,2400/Math.max(rawWidth,rawHeight)):1,width=Math.max(1,Math.round(rawWidth*imageRatio)),height=Math.max(1,Math.round(rawHeight*imageRatio));
+    const c=document.createElement('canvas');c.width=width;c.height=height;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0,width,height);
+    const prepared=prepareAILogoResult(ctx.getImageData(0,0,width,height),{widthMm:object.placement.widthMm,heightMm:object.placement.heightMm,appearanceMode,checkProduction:false});
     const curved=curveTrace(prepared.trace,object.placement.arc,object.textLogo?.arcGlyphs);
-    const combined=composeArtwork(project.objects.filter(item=>item.logoData).map(item=>({trace:item===object?curved:tracedArtwork(item),placement:item.placement})));
-    toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,smallDetail:'auto'});
+    toEditableSVG(curved,{widthMm:object.placement.widthMm,heightMm:object.placement.heightMm,rotation:-object.placement.rotation});
     const mask=ctx.createImageData(prepared.imageData.width,prepared.imageData.height);mask.data.set(prepared.imageData.data);c.width=mask.width;c.height=mask.height;ctx.putImageData(mask,0,0);
     const dataUrl=c.toDataURL('image/png'),maskImage=await loadImage(dataUrl);if(!current())return;
+    let colorDataUrl=null,previewData;
+    if(appearanceMode==='mono'){const white=ctx.createImageData(width,height);for(let i=0;i<white.data.length;i+=4){white.data[i]=white.data[i+1]=white.data[i+2]=255-mask.data[i+3];white.data[i+3]=255;}ctx.putImageData(white,0,0);previewData=c.toDataURL('image/png');}
+    if(prepared.colorImageData){const color=ctx.createImageData(width,height);color.data.set(prepared.colorImageData.data);ctx.putImageData(color,0,0);colorDataUrl=c.toDataURL('image/png');await loadArtworkColor(colorDataUrl);if(!current())return;}
     const fidelity=compareAILogoFidelity({sourceTrace:sourceTracedArtwork(object),candidateTrace:prepared.trace});
-    candidate={project:target,projectId,object,objectId,revision,generation,sourceData,placementKey,traceOptionsKey,logoEditKey,productToken,original,model:result.model,dataUrl,maskImage,trace:prepared.trace,fidelity};
+    if(appearanceMode==='color'){const colors=compareLogoColors(sourceColorPixels,prepared.colorImageData);if(!colors.accepted){fidelity.accepted=false;fidelity.message=colors.message;}}
+    candidate={project:target,projectId,object,objectId,revision,generation,sourceData,colorSourceData,appearanceMode,sourceColorPixels,colorPixels:prepared.colorImageData,sourcePreviewData:inputData,previewData:appearanceMode==='mono'?previewData:colorDataUrl,colorDataUrl,placementKey,traceOptionsKey,logoEditKey,productToken,original,model:result.model,dataUrl,maskImage,trace:prepared.trace,fidelity};
   }catch(error){
     if(aiLogoJob!==job||project!==target||project.revision!==revision||project.activeObjectId!==object.id)return;
     if(controller.signal.aborted||error?.code==='AI_CANCELLED'){aiLogoNotice={projectId:target.id,objectId:object.id,message:'已取消等待，原图未改变。'};return;}
@@ -330,7 +347,7 @@ async function restoreAIOriginal(){
   const target=project,generation=++logoUploadGeneration,backup=clone(object.aiCleanup.original);clearTimeout(traceTimer);endDrag();logoEditor?.close();textLogoEditor?.close();arcTool?.deactivate();surfaceTool?.deactivate();logoPending=true;
   Object.assign(object,backup);delete object.aiCleanup;artworkTraces.delete(object.id);trace=null;logoImage=null;aiLogoNotice={projectId:project.id,objectId:object.id,message:'已恢复AI前原图，当前尺寸与排版保持不变。'};
   edited('已恢复AI前原图');syncArtworkPreview();syncInputs();renderStage();
-  try{await runTrace({preserveSize:true});}
+  try{if(object.appearanceMode==='color')await loadArtworkColor(object.logoColorData);if(project!==target||logoUploadGeneration!==generation||activeArtwork(project)!==object)return;await runTrace({preserveSize:true});}
   finally{if(project===target&&logoUploadGeneration===generation){logoPending=false;syncArtworkPreview();syncInputs();syncStatus();renderStage();}}
 }
 function openFoodMotifs(){

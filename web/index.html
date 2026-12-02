@@ -98,10 +98,10 @@
                 <span class="upload-placeholder"><strong>放入客户图案</strong><span>点击、拖拽或粘贴图片</span></span>
               </label>
               <div class="ai-logo-tools" role="group" aria-label="AI图案整理">
-                <button id="aiLogoClean" class="btn btn-secondary full-width" type="button" disabled>AI一键整理（单色）</button>
+                <button id="aiLogoClean" class="btn btn-secondary full-width" type="button" disabled>AI整理（黑字白底）</button>
                 <div class="card-actions"><button id="aiLogoCancel" class="btn btn-quiet" type="button" hidden>取消等待</button><button id="aiLogoRestore" class="btn btn-quiet" type="button" hidden>恢复AI前原图</button><button id="aiLogoRetry" class="btn btn-quiet" type="button" hidden>检查AI服务</button><a id="aiLogoSignIn" class="btn btn-secondary" href="/signin-with-chatgpt?return_to=%2F" target="_top" hidden>登录后使用AI整理</a></div>
                 <p id="aiLogoState" class="field-hint" role="status" aria-live="polite">正在检查AI图片服务…</p>
-                <details class="ai-logo-help"><summary>AI 整理说明</summary><p class="field-hint">保留原LOGO，仅清理边缘；不改中英文、图标和排版。生成后先对照核对，确认采用后可导出SVG矢量供CorelDRAW导入。</p></details>
+                <details class="ai-logo-help"><summary>固定整理规则</summary><p class="field-hint"><strong>单色标：</strong>主体内容不变，将LOGO和文字颜色调整黑色，白底。</p><p class="field-hint"><strong>彩色标：</strong>主体不变，只给logo和文字做清晰化处理，保留原有颜色。</p><p class="field-hint">清理毛边与锯齿，让现有轮廓和主体清楚。主体以外明确无关的AI生成标识、水印、署名、小角标和杂点清除；正式英文副标题和商标组成部分保留。不改主体的中英文、图标和排版；模糊或归属不明的细节保持原样，不猜字、不重画。结果先对照核对，再决定采用。</p></details>
               </div>
               <button id="clearAllArtwork" class="btn btn-secondary full-width clear-all-artwork" type="button" disabled title="清空当前产品上的全部文字和图案">一键清空</button>
               <div class="logo-panel-legacy" hidden inert aria-hidden="true">
@@ -219,7 +219,7 @@
   </div>
 
   <dialog id="aiLogoCompareDialog" class="confirmation-dialog ai-logo-compare-dialog" aria-labelledby="aiLogoCompareTitle" aria-describedby="aiLogoCandidateState aiLogoCompareHint">
-    <div class="dialog-head"><div><h2 id="aiLogoCompareTitle">原LOGO与候选稿对照</h2><p>原LOGO尚未改动。只清理边缘，不改变中英文、图标和排版。</p></div><button id="aiLogoCloseCompare" class="btn btn-quiet" type="button" aria-label="关闭对照并保留原LOGO">关闭</button></div>
+    <div class="dialog-head"><div><h2 id="aiLogoCompareTitle">原LOGO与候选稿对照</h2><p>原LOGO尚未改动。整理现有轮廓与主体，不改变中英文、图标和排版；彩色标保留原色。</p></div><button id="aiLogoCloseCompare" class="btn btn-quiet" type="button" aria-label="关闭对照并保留原LOGO">关闭</button></div>
     <div class="ai-logo-compare-grid"><figure><figcaption>当前原LOGO</figcaption><div class="ai-logo-compare-image"><img id="aiLogoOriginalCompare" alt="当前使用的原LOGO"></div></figure><figure><figcaption>AI候选稿 · 尚未采用</figcaption><div class="ai-logo-compare-image"><img id="aiLogoCandidateCompare" alt="AI整理候选稿，尚未替换原LOGO"></div></figure></div>
     <p id="aiLogoCandidateState" class="ai-logo-candidate-state" role="status" aria-live="polite"></p><p id="aiLogoCompareDimensions" class="field-hint"></p>
     <p id="aiLogoCompareHint" class="field-hint">轮廓差异检查不能判断文字是否正确，请逐字核对中英文。字、图标或排版有变化时，请保留原LOGO。采用后导出SVG矢量，CorelDRAW导入后可另存为CDR。</p>
@@ -264,6 +264,6 @@
   </dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
   <script type="module" src="./shortcut-help.js?v=33261d046527"></script>
-  <script type="module" src="./app-loader.js?v=2302d19a003f"></script>
+  <script type="module" src="./app-loader.js?v=8e3343556683"></script>
 </body>
 </html>

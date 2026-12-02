@@ -61,8 +61,28 @@ test('one cleanup sends only the selected image and dimensions and returns bound
     calls.push({url, init}); return reply({imageDataUrl: png, model: 'gpt-image-2.6-sunburst', requestId: 'request-1', usage: {unknown: true}});
   }});
   assert.equal(calls.length, 1); assert.equal(calls[0].url, '/api/ai-logo/clean'); assert.equal(calls[0].init.method, 'POST');
-  assert.equal(calls[0].init.credentials, 'same-origin'); assert.deepEqual(JSON.parse(calls[0].init.body), input);
-  assert.deepEqual(actual, {imageDataUrl: png, model: 'gpt-image-2.6-sunburst', requestId: 'request-1'});
+  assert.equal(calls[0].init.credentials, 'same-origin'); assert.deepEqual(JSON.parse(calls[0].init.body), {...input, appearanceMode:'mono'});
+  assert.deepEqual(actual, {imageDataUrl: png, model: 'gpt-image-2.6-sunburst', appearanceMode:'mono', requestId: 'request-1'});
+});
+
+test('color mode is explicit, cannot accept a mono response, and unknown modes never reach GPT', async () => {
+  const calls=[];
+  const fetchImpl=async(url,init)=>{calls.push(JSON.parse(init.body));return reply({imageDataUrl:png,model:'image-model',appearanceMode:'color'});};
+  assert.equal((await requestAILogoCleanup({...input,appearanceMode:'color'},{fetchImpl})).appearanceMode,'color');
+  assert.deepEqual(calls,[{...input,appearanceMode:'color'}]);
+  await assert.rejects(requestAILogoCleanup({...input,appearanceMode:'invented'},{fetchImpl}),e=>e.code==='INVALID_AI_MODE');
+  assert.equal(calls.length,1);
+  for(const mode of [undefined,'mono','invalid'])await assert.rejects(requestAILogoCleanup({...input,appearanceMode:'color'},{fetchImpl:async()=>reply({imageDataUrl:png,model:'image-model',appearanceMode:mode})}),e=>e.code==='INVALID_AI_MODE_RESPONSE');
+});
+
+test('color preparation keeps original returned RGB and white strokes while tracing alpha only', () => {
+  const original=image(12,12,(x,y)=>x>=1&&x<11&&y>=1&&y<11&&!(x>=4&&x<8&&y>=4&&y<8)?(x<5?[255,255,255,255]:[12,162,59,255]):[211,93,14,0]);
+  const before=original.data.slice(),result=prepareAILogoResult(original,{widthMm:40,heightMm:12,appearanceMode:'color'});
+  assert.deepEqual(original.data,before);assert.deepEqual(result.colorImageData.data,before);
+  assert.equal(result.imageData.data[(2*12+2)*4+3],255,'a real white stroke is foreground');
+  assert.equal(result.imageData.data[(5*12+5)*4+3],0,'true transparent counters stay open');
+  assert.equal(result.trace.stats.holes,1);
+  for(let i=0;i<result.imageData.data.length;i+=4)assert.deepEqual([...result.imageData.data.slice(i,i+3)],[0,0,0]);
 });
 
 test('bad dimensions, unsupported data and a disguised image cannot invoke the paid endpoint', async () => {
@@ -208,5 +228,7 @@ test('a long narrow surviving stroke cannot be silently deleted to make an AI re
   const source = image(100,100,(x,y) => (x >= 1 && x < 60 && y >= 1 && y < 60) || (x === 80 && y >= 10 && y < 30) ? [0,0,0,255] : [0,0,0,0]);
   const original = structuredClone(source);
   assert.throws(() => prepareAILogoResult(source, {widthMm: .32, heightMm: .236}), error => error.code === 'DETAIL_TOO_SMALL' && /原图已保留/.test(error.message));
+  const editing=prepareAILogoResult(source,{widthMm:.32,heightMm:.236,checkProduction:false});
+  assert.equal(editing.trace.stats.foregroundComponents,2);assert.equal(editing.production,undefined,'CDR editing retains fine ink independently of the PLT grid');
   assert.deepEqual(source, original);
 });

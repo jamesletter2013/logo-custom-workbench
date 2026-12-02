@@ -22,8 +22,9 @@ try{
     const url=new URL(request.url);
     if(request.method==='GET'&&url.pathname.startsWith('/v1/models/'))return Response.json({id:url.pathname.split('/').at(-1),object:'model'});
     if(request.method!=='POST'||url.pathname!=='/v1/images/edits')return new Response('unexpected request',{status:500});
-    if(++images===2)return new Response(null,{status:307,headers:{location:'https://unexpected.invalid/credential-must-not-follow'}});
+    if(++images===3)return new Response(null,{status:307,headers:{location:'https://unexpected.invalid/credential-must-not-follow'}});
     const form=await request.formData();if(!form.get('image')?.name)return new Response('missing image file',{status:400});
+    if(form.get('background')!==(images===1?'opaque':'transparent'))return new Response('incorrect mode background',{status:400});
     return Response.json({data:[{b64_json:${JSON.stringify(png)}}]},{headers:{'x-request-id':'workerd-fixture'}});
   }};`);
   await writeFile(path.join(directory,'config.capnp'),`using Workerd = import "/workerd/workerd.capnp";
@@ -50,7 +51,9 @@ const config :Workerd.Config = (
   assert.equal(anonymous.status,401);
   const body=JSON.stringify({imageDataUrl:`data:image/png;base64,${png}`,widthMm:50,heightMm:10});
   const first=await fetch(`${base}/api/ai-logo/clean`,{method:'POST',headers,body,signal:AbortSignal.timeout(10000)});
-  assert.equal(first.status,200,output);assert.equal((await first.json()).imageDataUrl,`data:image/png;base64,${png}`);
+  assert.equal(first.status,200,output);const mono=await first.json();assert.equal(mono.imageDataUrl,`data:image/png;base64,${png}`);assert.equal(mono.appearanceMode,'mono');
+  const color=await fetch(`${base}/api/ai-logo/clean`,{method:'POST',headers,body:JSON.stringify({imageDataUrl:`data:image/png;base64,${png}`,widthMm:50,heightMm:10,appearanceMode:'color'}),signal:AbortSignal.timeout(10000)});
+  assert.equal(color.status,200,output);assert.equal((await color.json()).appearanceMode,'color');
   const redirect=await fetch(`${base}/api/ai-logo/clean`,{method:'POST',headers,body,signal:AbortSignal.timeout(10000)});
   assert.equal(redirect.status,502,output);assert.equal((await redirect.json()).code,'AI_REDIRECT_REJECTED');
   console.log(JSON.stringify({runtime:'workerd',health:'passed',ownerGuard:'passed',multipartImage:'passed',redirectGuard:'passed',upstream:'fixture-worker'}));

@@ -147,12 +147,13 @@ export async function fetchAILogoStatus({fetchImpl = globalThis.fetch, signal, t
 }
 
 /** One explicit click makes one request. No automatic paid retry is performed. */
-export async function requestAILogoCleanup({imageDataUrl, widthMm, heightMm, signal} = {}, {fetchImpl = globalThis.fetch, timeoutMs = 180000} = {}) {
+export async function requestAILogoCleanup({imageDataUrl, widthMm, heightMm, appearanceMode = 'mono', signal} = {}, {fetchImpl = globalThis.fetch, timeoutMs = 180000} = {}) {
   checkedImageUrl(imageDataUrl);
   checkedSize(widthMm, heightMm);
+  if (!['mono', 'color'].includes(appearanceMode)) throw new AILogoError('请选择单色标或彩色标。', 'INVALID_AI_MODE');
   const {response, payload} = await jsonRequest('/api/ai-logo/clean', {
     method: 'POST', credentials: 'same-origin', headers: {'content-type': 'application/json'},
-    body: JSON.stringify({imageDataUrl, widthMm, heightMm}),
+    body: JSON.stringify({imageDataUrl, widthMm, heightMm, appearanceMode}),
   }, {fetchImpl, signal, timeoutMs});
   if (!response.ok) throw serverError(response.status, payload);
   if (!payload || typeof payload.model !== 'string' || !payload.model.trim() || payload.model.length > 128) {
@@ -160,21 +161,22 @@ export async function requestAILogoCleanup({imageDataUrl, widthMm, heightMm, sig
   }
   try { checkedImageUrl(payload.imageDataUrl, true); }
   catch { throw new AILogoError('AI图片服务未返回有效PNG图案，请稍后重试。', 'INVALID_AI_RESPONSE', response.status); }
+  if ((payload.appearanceMode ?? 'mono') !== appearanceMode) throw new AILogoError('AI返回的单色或彩色模式不匹配，原图已保留。', 'INVALID_AI_MODE_RESPONSE');
   return {
-    imageDataUrl: payload.imageDataUrl, model: payload.model,
+    imageDataUrl: payload.imageDataUrl, model: payload.model, appearanceMode,
     ...(typeof payload.requestId === 'string' && payload.requestId.length <= 256 ? {requestId: payload.requestId} : {}),
   };
 }
 
 /**
- * Convert a returned single-color raster into the exact black/alpha mask used
- * by preview and tracing. White background and alpha edges share the same
- * coverage equation. No opening, dilation or speck removal can erase a stroke.
- * A successful model call is not sufficient: current physical dimensions must
- * still pass the same production geometry checks as an ordinary artwork.
+ * Mono uses black coverage against white; color retains returned RGB and uses
+ * alpha alone for its separate shape mask, including real white strokes.
+ * The editable SVG workflow checks closed geometry without the PLT grid.
+ * Manufacturing callers can retain the default production precision check.
  */
-export function prepareAILogoResult(source, {widthMm, heightMm} = {}) {
+export function prepareAILogoResult(source, {widthMm, heightMm, appearanceMode = 'mono', checkProduction = true} = {}) {
   checkedSize(widthMm, heightMm);
+  if (!['mono', 'color'].includes(appearanceMode)) throw new AILogoError('请选择单色标或彩色标。', 'INVALID_AI_MODE');
   const width = source?.width, height = source?.height;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
       width * height > MAX_IMAGE_PIXELS || !source?.data || source.data.length !== width * height * 4) {
@@ -187,7 +189,7 @@ export function prepareAILogoResult(source, {widthMm, heightMm} = {}) {
       throw new AILogoError('AI返回的图片像素无效，请重新整理。', 'INVALID_AI_IMAGE');
     }
     const luminance = red * .299 + green * .587 + blue * .114;
-    data[i + 3] = Math.round(alpha * (255 - luminance) / 255);
+    data[i + 3] = appearanceMode === 'color' ? alpha : Math.round(alpha * (255 - luminance) / 255);
   }
   const imageData = {width, height, data};
   let trace;
@@ -196,14 +198,18 @@ export function prepareAILogoResult(source, {widthMm, heightMm} = {}) {
     if (error?.code === 'EMPTY_FOREGROUND') throw new AILogoError('AI整理结果没有可用的黑色笔画，原图已保留，请重新整理。', 'EMPTY_AI_LOGO');
     throw error;
   }
-  const combined = composeArtwork([{trace, placement: {widthMm, heightMm, x: 0, y: 0, rotation: 0}}]);
   let production;
-  try { production = toHPGL(combined, {widthMm: combined.bounds.width, heightMm: combined.bounds.height, smallDetail: 'auto'}); }
+  try {
+    if(checkProduction){
+      const combined = composeArtwork([{trace, placement: {widthMm, heightMm, x: 0, y: 0, rotation: 0}}]);
+      production = toHPGL(combined, {widthMm: combined.bounds.width, heightMm: combined.bounds.height, smallDetail: 'auto'});
+    }
+  }
   catch (error) {
     if (error?.code === 'DETAIL_TOO_SMALL') {
       throw new AILogoError(`AI整理结果仍有过细笔画，原图已保留。${error.message}`, 'DETAIL_TOO_SMALL');
     }
     throw error;
   }
-  return {imageData, trace, production};
+  return {imageData, trace, production, ...(appearanceMode === 'color' ? {colorImageData: {width, height, data: new Uint8ClampedArray(source.data)}} : {})};
 }
