@@ -1,4 +1,4 @@
-import {foodMotifTrace} from './food-motifs.js?v=c6181eaa3543';
+import {foodMotifTrace} from './food-motifs.js?v=2c321c39f9d7';
 
 const MAX_RINGS=512,MAX_POINTS=30000,MAX_COORDINATE=4096;
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);

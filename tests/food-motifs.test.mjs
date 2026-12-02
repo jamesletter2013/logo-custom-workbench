@@ -1,15 +1,17 @@
 import test from 'node:test';
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {FOOD_MOTIF_CATEGORIES,FOOD_MOTIFS,getFoodMotif,foodMotifTrace,foodMotifSvg} from '../web/food-motifs.js';
 import {toHPGL,toSVG} from '../web/trace-core.js';
 import {composeArtwork} from '../web/artwork-core.js';
 
 const area=ring=>ring.slice(1).reduce((sum,p,i)=>sum+ring[i][0]*p[1]-p[0]*ring[i][1],0)/2;
-test('restaurant library supplies three distinct original choices for every category',()=>{
-  assert.equal(FOOD_MOTIF_CATEGORIES.length,8);assert.equal(FOOD_MOTIFS.length,24);
-  assert.equal(new Set(FOOD_MOTIFS.map(m=>m.id)).size,24);
-  for(const category of FOOD_MOTIF_CATEGORIES){const choices=FOOD_MOTIFS.filter(m=>m.category===category.id);assert.equal(choices.length,3,category.name);for(const m of choices){assert.equal(getFoodMotif(m.id),m);assert.ok(m.name&&m.keywords.length);}}
-  const fingerprints=FOOD_MOTIFS.map(m=>JSON.stringify(foodMotifTrace(m.id).rings));assert.equal(new Set(fingerprints).size,24);
+test('restaurant library supplies100 distinct choices in12 restaurant categories',()=>{
+  assert.equal(FOOD_MOTIF_CATEGORIES.length,12);assert.equal(FOOD_MOTIFS.length,100);
+  assert.equal(new Set(FOOD_MOTIFS.map(m=>m.id)).size,100);
+  for(const category of FOOD_MOTIF_CATEGORIES){const choices=FOOD_MOTIFS.filter(m=>m.category===category.id);assert.ok(choices.length>=6,category.name);for(const m of choices){assert.equal(getFoodMotif(m.id),m);assert.ok(m.name&&m.keywords.length);}}
+  const fingerprints=FOOD_MOTIFS.map(m=>JSON.stringify(foodMotifTrace(m.id).rings));assert.equal(new Set(fingerprints).size,100);
 });
 for(const motif of FOOD_MOTIFS)test(`${motif.name}: closed vectors preserve fill and produce 20mm PLT`,()=>{
   const trace=foodMotifTrace(motif.id),b=trace.bounds;assert.equal(trace.stats.vector,true);assert.equal(trace.stats.motifId,motif.id);
@@ -35,4 +37,12 @@ test('unknown motifs and unsafe SVG color input fail rather than generating mark
   assert.equal(getFoodMotif('missing'),null);assert.throws(()=>foodMotifTrace('missing'),/没有找到/);
   assert.throws(()=>foodMotifSvg('noodle-lift',{color:'red" onload="alert(1)'}),/颜色无效/);
   assert.throws(()=>foodMotifSvg('noodle-lift',{color:'url(https://example.com)'}),/颜色无效/);
+});
+
+test('expanding the library retains the exact contours of all24 previously available motifs',async()=>{
+  const legacy=JSON.parse(await readFile(new URL('./fixtures/food-motifs-v1-hashes.json',import.meta.url),'utf8'));
+  for(const [id,expected] of Object.entries(legacy)){
+    assert.ok(getFoodMotif(id),id);
+    assert.equal(createHash('sha256').update(JSON.stringify(foodMotifTrace(id).rings)).digest('hex'),expected,id);
+  }
 });
