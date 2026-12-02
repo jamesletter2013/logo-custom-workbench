@@ -4,13 +4,13 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
 const source=(await readFile(new URL('../web/order-helper-client.js',import.meta.url),'utf8')).replace(/^export /gm,'');
-const capabilities=['order-text-and-files','logo-plt-filename'];
+const capabilities=['order-text-and-files','logo-plt-filename','rich-order-text-and-files'];
 const packet=()=>({orderNo:'6931234567890123456',revision:4,orderText:'订单号：6931234567890123456\n订单备注：保留绿色',pltFilename:'绿色贝壳.plt',proof:'data:image/png;base64,cHJvb2Y=',plt:'IN;PA0,0;'});
-const copied=p=>({fileCount:2,textCopied:!!p.orderText.trim(),files:['效果确认.png',p.pltFilename]});
+const copied=p=>({fileCount:2,textCopied:!!p.orderText.trim(),richTextCopied:!!p.orderText.trim(),files:['效果确认.png',p.pltFilename]});
 
 function fixture({health={},recognition={text:'订单编号：6931234567890123456'},copy,index,match,available,fetchHook,timers}={}){
   const calls=[];
-  const current={health:{name:'logo-studio-order-helper',protocol:1,version:'1.1.0',session:'fixture-session',capabilities,...health},recognition,copy,index,match,available};
+  const current={health:{name:'logo-studio-order-helper',protocol:1,version:'1.5.3',session:'fixture-session',capabilities,...health},recognition,copy,index,match,available};
   const context=vm.createContext({AbortController,setTimeout:(fn,delay)=>{timers?.push(delay);return setTimeout(fn,delay);},clearTimeout,
     fetch:async(url,options)=>{
       const path=new URL(url).pathname,body=options.body?JSON.parse(options.body):undefined;
@@ -37,17 +37,24 @@ test('legacy protocol-1 helpers still recognize screenshots without new clipboar
   assert.equal(request.method,'POST');assert.equal(request.credentials,'omit');
 });
 
-test('copy connections require both new capabilities while keeping protocol 1',async()=>{
-  for(const missing of [capabilities,capabilities.slice(0,1),capabilities.slice(1)]){
+test('copy requires the rich text capability and rejects helpers that only write separate items',async()=>{
+  for(const missing of [capabilities,...capabilities.map(item=>[item])]){
     const advertised=capabilities.filter(item=>!missing.includes(item)),f=fixture({health:{version:'1.0.0',capabilities:advertised}});
-    await assert.rejects(f.context.connectOrderHelper({forCopy:true}),/1\.1\.0/);assert.deepEqual(f.calls.map(call=>call.path),['/v1/health']);
+    await assert.rejects(f.context.connectOrderHelper({forCopy:true}),/1\.5\.3/);assert.deepEqual(f.calls.map(call=>call.path),['/v1/health']);
   }
-  const f=fixture();const health=await f.context.connectOrderHelper({forCopy:true});assert.equal(health.protocol,1);assert.equal(health.version,'1.1.0');
+  const f=fixture();const health=await f.context.connectOrderHelper({forCopy:true});assert.equal(health.protocol,1);assert.equal(health.version,'1.5.3');
 });
 
 test('direct copy after a legacy recognition connection rechecks capabilities instead of sending a new packet to the old helper',async()=>{
   const f=fixture({health:{version:'1.0.0',capabilities:[]}});await f.context.recognizeOrderScreenshot('data:image/png;base64,c2NyZWVu');
-  await assert.rejects(f.context.copyOrderFiles(packet()),/1\.1\.0/);
+  await assert.rejects(f.context.copyOrderFiles(packet()),/1\.5\.3/);
+  assert.deepEqual(f.calls.map(call=>call.path),['/v1/health','/v1/recognize','/v1/health']);
+});
+
+test('an otherwise copy-capable 1.5.2 helper without rich handoff support is rejected before clipboard submission',async()=>{
+  const f=fixture({health:{version:'1.5.2',capabilities:['order-text-and-files','logo-plt-filename']}});
+  await f.context.recognizeOrderScreenshot('data:image/png;base64,c2NyZWVu');
+  await assert.rejects(f.context.copyOrderFiles(packet()),/1\.5\.3/);
   assert.deepEqual(f.calls.map(call=>call.path),['/v1/health','/v1/recognize','/v1/health']);
 });
 
@@ -61,24 +68,27 @@ test('modern helper receives editable order text and two attachments under the L
 
 test('copy rejects incomplete text, old three-file results, wrong LOGO filenames, or missing PNG attachments',async()=>{
   const p=packet();
-  const results=[
+  const patches=[
     {fileCount:3,textCopied:true,files:['订单信息.txt','效果确认.png','生产轮廓.plt']},
     {fileCount:2,textCopied:false,files:['效果确认.png',p.pltFilename]},
-    {fileCount:2,files:['效果确认.png',p.pltFilename]},
+    {fileCount:2,textCopied:undefined,files:['效果确认.png',p.pltFilename]},
     {fileCount:2,textCopied:true,files:['效果确认.png','生产轮廓.plt']},
     {fileCount:2,textCopied:true,files:['订单信息.txt',p.pltFilename]},
     {fileCount:2,textCopied:true,files:['另一个效果.png',p.pltFilename]},
     {fileCount:2,textCopied:true,files:['效果确认.png','效果确认.png']},
     {fileCount:2,textCopied:true,files:['效果确认.png',p.pltFilename,'订单信息.txt']},
-    {fileCount:2,textCopied:true},null,
+    {richTextCopied:false},{richTextCopied:undefined},
+    {fileCount:2,textCopied:true,files:undefined},
   ];
-  for(const result of results){const f=fixture({copy:result});await assert.rejects(f.context.copyOrderFiles(p),/复制不完整/);}
+  for(const patch of patches){const f=fixture({copy:{...copied(p),...patch}});await assert.rejects(f.context.copyOrderFiles(p),/复制不完整/);}
+  const malformed=fixture({copy:null});await assert.rejects(malformed.context.copyOrderFiles(p),/复制不完整/);
 });
 
 test('empty editable fields permit two attachments without falsely requiring or reporting copied text',async()=>{
   const p={...packet(),orderText:''},f=fixture();const result=await f.context.copyOrderFiles(p);
-  assert.equal(result.textCopied,false);assert.equal(result.fileCount,2);
+  assert.equal(result.textCopied,false);assert.equal(result.richTextCopied,false);assert.equal(result.fileCount,2);
   const wrong=fixture({copy:{...copied(p),textCopied:true}});await assert.rejects(wrong.context.copyOrderFiles(p),/复制不完整/);
+  for(const richTextCopied of [true,undefined]){const wrongRich=fixture({copy:{...copied(p),richTextCopied}});await assert.rejects(wrongRich.context.copyOrderFiles(p),/复制不完整/);}
 });
 
 test('helper-reported clipboard errors propagate instead of returning an apparent copy result',async()=>{
@@ -88,9 +98,9 @@ test('helper-reported clipboard errors propagate instead of returning an apparen
 
 test('clipboard copying works without WeCom, accessibility, event-posting permissions or browser automation IDs',async()=>{
   for(const health of [
-    {version:'1.5.2',capabilities},
-    {version:'1.5.2',capabilities,accessibilityTrusted:false,eventPostingTrusted:false},
-    {version:'1.5.2',capabilities,accessibilityTrusted:undefined,eventPostingTrusted:undefined},
+    {version:'1.5.3',capabilities},
+    {version:'1.5.3',capabilities,accessibilityTrusted:false,eventPostingTrusted:false},
+    {version:'1.5.3',capabilities,accessibilityTrusted:undefined,eventPostingTrusted:undefined},
   ]){
     const f=fixture({health});const result=await f.context.copyOrderFiles(packet());
     assert.deepEqual(result,copied(packet()));assert.deepEqual(f.calls.map(call=>call.path),['/v1/health','/v1/copy']);
@@ -100,7 +110,7 @@ test('clipboard copying works without WeCom, accessibility, event-posting permis
 
 test('a clipboard failure does not activate an app, fill a draft, or attempt another helper action',async()=>{
   for(const error of ['剪贴板写入失败','文件保存失败']){
-    const f=fixture({health:{version:'1.5.2',capabilities},copy:{error}});
+    const f=fixture({health:{version:'1.5.3',capabilities},copy:{error}});
     await assert.rejects(f.context.copyOrderFiles(packet()),new RegExp(error));
     assert.deepEqual(f.calls.map(call=>call.path),['/v1/health','/v1/copy']);
   }
@@ -133,7 +143,7 @@ test('an unavailable product feature leaves existing screenshot OCR and clipboar
   assert.deepEqual(f.calls.slice(-2).map(call=>call.path),['/v1/health','/v1/recognize']);
   const searchOnly=fixture({health:{version:'1.2.0',capabilities:['product-image-search']}});
   await searchOnly.context.matchProductImage(picture,['bowl']);
-  await assert.rejects(searchOnly.context.copyOrderFiles(packet()),/1\.1\.0/);
+  await assert.rejects(searchOnly.context.copyOrderFiles(packet()),/1\.5\.3/);
 });
 
 test('product APIs send the exact authenticated local payload and allow 90 seconds for native image work',async()=>{

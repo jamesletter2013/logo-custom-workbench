@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "1008c95da2ba04fcffb2398c0999cf07b6a5834f34c382225a9835c31729d14e",
+  "sourceSha256": "e976f94e7b87aaa5a5d6b346bc7ecbc3042a0a86ad9491d14ce73d40f546b79c",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "9cce4fbdf14bf45ca438e00affb1793ec9cc15a6f3cd7dbe7462099de03c0fde",
+      "sha256": "4c5820fa252091cf20b221c0e24e8bff6ee0f216d2474e65fa878f4abe99babe",
       "bytes": 103892,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 30246
+      "compressedBytes": 30243
     },
     {
       "logicalPath": "arc-core.js",
@@ -1488,18 +1488,18 @@
     {
       "logicalPath": "customer-records-core.js",
       "source": "customer-records-core.js",
-      "sha256": "3c045a027b4971b8ce4927eeca4f05d4f50be25e2257b3ab278b9015d77c5f44",
+      "sha256": "470baaf6adb663c82be0530f35d8b9a1e4dbcf7393b284d11792b9081ae14c49",
       "bytes": 12529,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 4362
+      "compressedBytes": 4363
     },
     {
       "logicalPath": "customer-records-store.js",
       "source": "customer-records-store.js",
-      "sha256": "e78de209af08bd650b8dda414422436f8a9f4a52bbd72c7b7f6e2de795681afc",
+      "sha256": "9d0188359aa4c5cc43cadc447900b7841634884f6d379029bdc924783687a2e3",
       "bytes": 7534,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 2453
+      "compressedBytes": 2451
     },
     {
       "logicalPath": "customer-records.css",
@@ -1552,10 +1552,10 @@
     {
       "logicalPath": "downloads/order-helper-macos.zip",
       "source": "downloads/order-helper-macos.zip",
-      "sha256": "d0c3717065157015e896d1f288525cfb557fe1337ea8415fed216f770fb68d88",
-      "bytes": 297472,
+      "sha256": "daff3e7419a6e7d32ec5be55390609f5699859ac49b02b58285b8b0337c8ff62",
+      "bytes": 322552,
       "contentType": "application/octet-stream",
-      "compressedBytes": 293684
+      "compressedBytes": 319022
     },
     {
       "logicalPath": "font-catalog.js",
@@ -1656,10 +1656,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "fdcf7c8fc6de5b0e5751ba7e0d1564c8ee67b44fab018b65e926c1b1322fbfa7",
+      "sha256": "31cc4896e97ab1d75df3bed69e7e913ee7ae51b48d35cba863de40a9c59c33b1",
       "bytes": 25445,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 7270
+      "compressedBytes": 7271
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1680,34 +1680,34 @@
     {
       "logicalPath": "order-core.js",
       "source": "order-core.js",
-      "sha256": "1e7f322f13cfc19fc96e20865c1d9cdd0ebd5bed7bc4ebdd7109e6cb590f4e1c",
-      "bytes": 12869,
+      "sha256": "84588525f6c4aeeca16da16ee9a88ec62224cfdeedf7a01737bc0d3c7aa6630c",
+      "bytes": 13300,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 4965
+      "compressedBytes": 5116
     },
     {
       "logicalPath": "order-handoff.css",
       "source": "order-handoff.css",
-      "sha256": "587357e92e594f962459a3deeed02ae81474fffbd0786be822ed2a12a3a6741a",
-      "bytes": 4192,
+      "sha256": "d6044c3d6a62816292d262a935f83ec92df30d3dcd074461008ca0c1e8eb86cf",
+      "bytes": 4228,
       "contentType": "text/css; charset=utf-8",
-      "compressedBytes": 1236
+      "compressedBytes": 1245
     },
     {
       "logicalPath": "order-helper-client.js",
       "source": "order-helper-client.js",
-      "sha256": "f28de75da292b2bb0d9f9ae2879ca18a433d5e1a451b859728ff107a65326636",
-      "bytes": 10921,
+      "sha256": "eb719d33784b6bc8e6edd249b1a267fc88bdffc5377208bc9d0cbce5c187f30c",
+      "bytes": 11005,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 3328
+      "compressedBytes": 3346
     },
     {
       "logicalPath": "order-tools.js",
       "source": "order-tools.js",
-      "sha256": "a7ff0b166f5b1ac326c9b5be6368772dddb762b9e18defa249610e26c2ae0a37",
-      "bytes": 11804,
+      "sha256": "71d489bd762991a521e25301b88cded5e65ee5415888aafc203e4e4db1443832",
+      "bytes": 11952,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 3566
+      "compressedBytes": 3584
     },
     {
       "logicalPath": "pick-handles.js",
@@ -1744,10 +1744,10 @@
     {
       "logicalPath": "product-finder.js",
       "source": "product-finder.js",
-      "sha256": "1a9169f945ab88f9d60d4a2720cc56c78e72b63dd86d36b4ad8d5fa063b359fb",
+      "sha256": "8fcc31c1ae9c208fb03665a814487e6ab6fddf0dc9cd45b193b44dc2f9995e01",
       "bytes": 33157,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 10501
+      "compressedBytes": 10503
     },
     {
       "logicalPath": "product-match-core.js",

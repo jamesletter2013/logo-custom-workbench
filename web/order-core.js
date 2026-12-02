@@ -99,10 +99,16 @@ export function buildOrderText(project) {
 const IMAGE_EXTENSION = /\.(?:png|jpe?g|jpe|jfif|webp|gif|bmp|tiff?|svgz?|ico|avif|heic|heif|psd|pdf|eps|ai|plt)$/i;
 const RESERVED_FILENAME = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
 const GENERATED_PASTE_NAME = /^粘贴LOGO(?:-\d{10,17})?(?:\.(?:png|jpe?g|webp))?$/i;
+const GENERATED_IMAGE_ID = /^(?:[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{56}|[a-f0-9]{64}|[a-f0-9]{96}|[a-f0-9]{128}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i;
 
-/** Only the workbench's known clipboard labels are anonymous, not customer filenames. */
+/** Clipboard labels and opaque image IDs cannot supply the customer's LOGO name.
+ * Match the whole source basename so meaningful names containing an ID survive.
+ * A separately entered logoExportName remains an explicit operator choice.
+ */
 export function isGeneratedLogoName(value) {
-  return typeof value === 'string' && GENERATED_PASTE_NAME.test(plain(value));
+  if (typeof value !== 'string') return false;
+  const name = plain(value);
+  return GENERATED_PASTE_NAME.test(name) || GENERATED_IMAGE_ID.test(name.replace(IMAGE_EXTENSION, ''));
 }
 
 function pltBasename(value, stripExtension) {

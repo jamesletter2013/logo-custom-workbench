@@ -6,8 +6,8 @@ import {release} from 'node:os';
 import {fileURLToPath} from 'node:url';
 
 const run = promisify(execFile);
-const version = '1.5.2';
-const capabilities = ['order-text-and-files', 'logo-plt-filename', 'product-image-search', 'product-image-cache', 'product-image-subject'];
+const version = '1.5.3';
+const capabilities = ['order-text-and-files', 'logo-plt-filename', 'product-image-search', 'product-image-cache', 'product-image-subject', 'rich-order-text-and-files'];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, '.native-build');
 const bundle = path.join(output, '定制交接助手.app');
@@ -22,7 +22,7 @@ await writeFile(path.join(bundle, 'Contents/Info.plist'), `<?xml version="1.0" e
 <key>CFBundleExecutable</key><string>OrderHelper</string>
 <key>CFBundleIdentifier</key><string>local.logo-studio.order-helper</string>
 <key>CFBundleName</key><string>定制交接助手</string>
-<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleVersion</key><string>9</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -38,7 +38,7 @@ if (JSON.stringify(architectures) !== JSON.stringify(['arm64', 'x86_64'])) throw
 const {stdout: selfTestOutput} = await run(binary, ['--self-test']);
 const selfTest = JSON.parse(selfTestOutput);
 const expectedCapabilities = capabilities.filter(value => value !== 'product-image-subject' || Number(release().split('.')[0]) >= 23);
-if (!selfTest.ok || selfTest.version !== version || selfTest.fileItems !== 2 || !selfTest.orderTextItem || !selfTest.noTXT || !selfTest.emojiFilename || !selfTest.systemClipboardUnchanged || !expectedCapabilities.every(value => selfTest.capabilities?.includes(value))) throw new Error('原生助手的私有剪贴板自检未通过');
+if (!selfTest.ok || selfTest.version !== version || selfTest.fileItems !== 2 || !selfTest.orderTextItem || !selfTest.noTXT || !selfTest.emojiFilename || !selfTest.systemClipboardUnchanged || !selfTest.nativeRichReaderVerified || !selfTest.richAttachmentsExact || !selfTest.privatePasteboardsOnly || !selfTest.offscreenViewsOnly || !expectedCapabilities.every(value => selfTest.capabilities?.includes(value))) throw new Error('原生助手的私有剪贴板自检未通过');
 await mkdir(path.join(root, 'web/downloads'), {recursive: true});
 const archive = path.join(root, 'web/downloads/order-helper-macos.zip');
 await run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', bundle, archive]);

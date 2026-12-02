@@ -50,7 +50,7 @@ test('pasting a meaningful image filename retains the actual File name and objec
 });
 
 test('anonymous clipboard images use one stable label without a generated timestamp',()=>{
-  for(const name of ['', 'image.png','blob.png','clipboard.png','IMAGE.JPG','粘贴LOGO-1796177828886.png','粘贴LOGO.png']){
+  for(const name of ['', 'image.png','blob.png','clipboard.png','IMAGE.JPG','粘贴LOGO-1796177828886.png','粘贴LOGO.png','4ddf1d5ae340163afe94e8e5f1b98d5e.png','23b93be3-74a8-4359-b296-484755f7edca.png']){
     const f=fixture(),file=new File(['image'],name,{type:'image/png'});f.context.pasteLogo(f.event(file));
     assert.equal(f.uploads.length,1);assert.equal(f.uploads[0].name,'粘贴LOGO.png');assert.equal(f.uploads[0].type,'image/png');
     assert.doesNotMatch(f.uploads[0].name,/\d{10,}/);
@@ -65,7 +65,7 @@ test('logo paste preserves native input editing and ignores already handled or m
 });
 
 test('anonymous legacy and new pasted logos require a real name without guessing the recipient',()=>{
-  for(const name of ['粘贴LOGO-1796177828886.png','粘贴LOGO.png']){
+  for(const name of ['粘贴LOGO-1796177828886.png','粘贴LOGO.png','4ddf1d5ae340163afe94e8e5f1b98d5e.png','23b93be3-74a8-4359-b296-484755f7edca.png']){
     const f=fixture(),c=f.context;c.project.logoName=name;c.project.customerName='收货人姓名不可当LOGO名称';
     assert.match(c.productionIssue(),/请填写LOGO名称/);
     c.project.logoExportName='杜阿姨美食铺';assert.equal(c.productionIssue(),'');
@@ -73,6 +73,32 @@ test('anonymous legacy and new pasted logos require a real name without guessing
     assert.equal(c.productionIssue(),'','a meaningful shop text can supply an automatic name');
   }
   const normal=fixture();assert.equal(normal.context.productionIssue(),'');
+});
+
+test('restored uploaded hash filenames require a real LOGO name and keep saved artwork unchanged',()=>{
+  const f=fixture(),c=f.context;
+  c.project.logoName='4ddf1d5ae340163afe94e8e5f1b98d5e.png';
+  const saved=JSON.stringify(c.project),restored=hydrateProject(JSON.parse(saved));
+  c.validateProject(restored);c.project=restored;
+  assert.match(c.productionIssue(),/请填写LOGO名称/);
+  assert.equal(c.project.logoName,'4ddf1d5ae340163afe94e8e5f1b98d5e.png','the original upload metadata is retained');
+  f.$('logoExportName').value='520 Bar';c.updateLogoExportName();
+  assert.equal(c.productionIssue(),'');assert.equal(c.project.confirmed,null);
+  assert.equal(hydrateProject(JSON.parse(JSON.stringify(c.project))).logoExportName,'520 Bar');
+});
+
+test('the actual name input leaves an opaque source ID out of both its value and suggestion',()=>{
+  const f=fixture(),c=f.context;
+  Object.assign(c,{round:value=>value,displayPosition:()=>({x:0,y:0}),surfaceTool:null,setText:(id,value)=>{f.$(id).textContent=value;}});
+  vm.runInContext(appFunction('syncInputs'),c,{filename:'actual-sync-inputs.js'});
+  c.project.logoName='4ddf1d5ae340163afe94e8e5f1b98d5e.png';
+  c.syncInputs();
+  assert.equal(f.$('logoExportName').value,'','automatic filenames are suggestions, not stored manual names');
+  assert.equal(f.$('logoExportName').placeholder,'填写店名，用于PLT命名');
+  c.project.logoName='520 Bar.png';c.syncInputs();
+  assert.equal(f.$('logoExportName').placeholder,'520 Bar','meaningful original source names still supply the suggestion');
+  c.project.logoExportName='客户明确名称';c.syncInputs();
+  assert.equal(f.$('logoExportName').value,'客户明确名称','the actual manual value is never replaced');
 });
 
 test('editing the LOGO name immediately invalidates confirmation and schedules its saved draft',()=>{

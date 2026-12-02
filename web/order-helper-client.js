@@ -4,7 +4,7 @@ let copySupported = false;
 let productSearchSupported = false;
 let productCacheSupported = false;
 let productSubjectSupported = false;
-const COPY_CAPABILITIES = ['order-text-and-files', 'logo-plt-filename'];
+const COPY_CAPABILITIES = ['order-text-and-files', 'logo-plt-filename', 'rich-order-text-and-files'];
 
 function cancelled() {
   const error = new Error('操作已取消');
@@ -47,7 +47,7 @@ export async function connectOrderHelper({forCopy = false, forProductSearch = fa
   productSearchSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-search');
   productCacheSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-cache');
   productSubjectSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-subject');
-  if (forCopy && !copySupported) {session = null;throw new Error('请更新定制交接助手至 1.1.0 或更新版本：退出旧助手，下载并打开新版后再复制订单文字和附件。');}
+  if (forCopy && !copySupported) {session = null;throw new Error('请更新定制交接助手至 1.5.3 或更新版本：退出旧助手，下载并打开新版后再复制订单文字和附件。');}
   if (forProductCache && !productCacheSupported) throw new Error('大图库与产品图片缓存需要定制交接助手 1.3.0 或更新版本：请退出旧助手，下载并打开新版后重试。');
   if (forProductSearch && !productSearchSupported) throw new Error('产品图片识别需要定制交接助手 1.2.0 或更新版本：请退出旧助手，下载并打开新版后重试。');
   session = health.session;
@@ -73,7 +73,7 @@ export async function recognizeProductScreenshot(dataUrl, {signal} = {}) {
 export async function copyOrderFiles(packet) {
   if (!session || !copySupported) await connectOrderHelper({forCopy: true});
   const result = await request('/v1/copy', {body: packet});
-  if (result?.fileCount !== 2 || result.textCopied !== !!packet.orderText.trim() || !Array.isArray(result.files) || result.files.length !== 2 || !result.files.includes(packet.pltFilename) || !result.files.includes('效果确认.png')) throw new Error('订单文字或附件复制不完整，请更新本机助手后重试');
+  if (result?.fileCount !== 2 || result.textCopied !== !!packet.orderText.trim() || result.richTextCopied !== !!packet.orderText.trim() || !Array.isArray(result.files) || result.files.length !== 2 || !result.files.includes(packet.pltFilename) || !result.files.includes('效果确认.png')) throw new Error('订单文字或附件复制不完整，请更新本机助手后重试');
   return result;
 }
 

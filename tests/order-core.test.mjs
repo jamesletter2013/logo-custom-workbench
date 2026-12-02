@@ -178,6 +178,31 @@ test('历史粘贴时间戳和新匿名粘贴名不能当作LOGO名称导出', (
   }
 });
 
+test('聊天图片的摘要和UUID文件名不再当作店名，旧草稿同样使用真实文字或明确名称', () => {
+  const opaqueNames = [
+    '4ddf1d5ae340163afe94e8e5f1b98d5e.png',
+    '4DDF1D5AE340163AFE94E8E5F1B98D5E.JPG',
+    'a'.repeat(40)+'.webp', 'b'.repeat(56)+'.png', 'c'.repeat(64)+'.png',
+    'd'.repeat(96)+'.png', 'e'.repeat(128)+'.png',
+    '23b93be3-74a8-4359-b296-484755f7edca.png',
+  ];
+  for (const name of opaqueNames) {
+    const project={activeObjectId:'upload',objects:[image('upload',name)],customerName:'收件人并非店名'};
+    const before=structuredClone(project);
+    assert.equal(isGeneratedLogoName(name),true,name);
+    assert.equal(suggestedLogoName(project),'LOGO',name);
+    assert.equal(logoPltFilename(project),'LOGO.plt',name);
+    assert.deepEqual(project,before,'checking an old project must preserve its original file metadata');
+    assert.equal(logoPltFilename({logoData:'legacy-image',logoName:name}),'LOGO.plt','legacy single-artwork projects use the same rule');
+    project.objects.push(text('shop','520 Bar'));
+    assert.equal(logoPltFilename(project),'520 Bar.plt','an actual text artwork can supply the shop name');
+    project.logoExportName='520 Bar';
+    assert.equal(logoPltFilename(project),'520 Bar.plt','the operator-confirmed name takes priority');
+    project.logoExportName=name;
+    assert.equal(logoPltFilename(project),name.replace(/\.[^.]+$/, '')+'.plt','an explicitly entered filename remains the operator choice');
+  }
+});
+
 test('匿名粘贴对象优先使用真实上传名或店名文字，再回退餐饮素材', () => {
   const pasted=image('paste','粘贴LOGO-1796177828886.png'),words=text('shop','杜阿姨美食铺'),uploaded=image('real','门店原标.v2.png');
   const motif={...image('noodle','筷挑长面'),foodMotif:{id:'noodle-lift',version:1}};
@@ -188,8 +213,8 @@ test('匿名粘贴对象优先使用真实上传名或店名文字，再回退�
   project.objects=[pasted];assert.equal(logoPltFilename(project),'LOGO.plt');
 });
 
-test('匿名粘贴检测仅匹配程序已知格式，不猜测或破坏客户原文件名', () => {
-  for(const name of ['杜阿姨美食铺.png','粘贴LOGO-小面馆.png','粘贴LOGO-123.png','粘贴LOGO-1796177828886.v2.png','微信图片_20261202090000.png','image.png']){
+test('匿名图片检测不猜测或破坏有实际文字的客户原文件名', () => {
+  for(const name of ['杜阿姨美食铺.png','520 Bar.png','粘贴LOGO-小面馆.png','粘贴LOGO-123.png','粘贴LOGO-1796177828886.v2.png','微信图片_20261202090000.png','image.png','520 Bar-4ddf1d5ae340163afe94e8e5f1b98d5e.png','4ddf1d5ae340163afe94e8e5f1b98d5e-门店.png','deadbeef.png']){
     assert.equal(isGeneratedLogoName(name),false,name);assert.notEqual(logoPltFilename({objects:[image('real',name)]}),'LOGO.plt',name);
   }
   for(const value of [undefined,null,0,{}])assert.equal(isGeneratedLogoName(value),false);

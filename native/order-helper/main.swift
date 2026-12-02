@@ -12,8 +12,8 @@ let allowedOrigins: Set<String> = [
 ]
 let port: UInt16 = 47831
 let maximumBody = 24 * 1024 * 1024
-let helperVersion = "1.5.2"
-let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search", "product-image-cache"] + { () -> [String] in
+let helperVersion = "1.5.3"
+let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search", "product-image-cache", "rich-order-text-and-files"] + { () -> [String] in
     if #available(macOS 14.0, *) { return ["product-image-subject"] }
     return []
 }()
@@ -601,6 +601,8 @@ struct ValidatedHandoff {
     let pltFilename: String
     let png: Data
     let plt: Data
+    let imageWidth: Int
+    let imageHeight: Int
 }
 
 func validateHandoffPacket(_ packet: [String: Any]) throws -> ValidatedHandoff {
@@ -625,7 +627,7 @@ func validateHandoffPacket(_ packet: [String: Any]) throws -> ValidatedHandoff {
     let png = try dataFromImageURL(proof)
     let image = try imageFrom(png)
     guard image.width > 0 else { throw HelperError("效果图生成失败") }
-    return ValidatedHandoff(orderNo: orderNo, revision: revision, orderText: orderText, pltFilename: pltFilename, png: png, plt: Data(plt.utf8))
+    return ValidatedHandoff(orderNo: orderNo, revision: revision, orderText: orderText, pltFilename: pltFilename, png: png, plt: Data(plt.utf8), imageWidth: image.width, imageHeight: image.height)
 }
 
 struct PreparedHandoff {
@@ -656,14 +658,37 @@ func handoffFileItems(_ files: [URL]) -> [NSPasteboardItem] {
     }
 }
 
+// One rich document represents the complete selection, while the same first
+// item still offers the exact original plain text. Two separate fileURL items
+// remain available to applications that only accept file attachments. The RTFD
+// embeds the original file bytes; it is not an HTML hyperlink or extra file.
+func richHandoffData(_ packet: ValidatedHandoff) throws -> Data {
+    let rich = NSMutableAttributedString(string: packet.orderText + "\n", attributes: [.font: NSFont.systemFont(ofSize: 14)])
+    for (filename, data) in [("效果确认.png", packet.png), (packet.pltFilename, packet.plt)] {
+        let wrapper = FileWrapper(regularFileWithContents: data)
+        wrapper.preferredFilename = filename
+        let attachment = NSTextAttachment()
+        attachment.fileWrapper = wrapper
+        if filename == "效果确认.png" {
+            let scale = min(1, 600 / Double(packet.imageWidth), 600 / Double(packet.imageHeight))
+            attachment.bounds = NSRect(x: 0, y: 0, width: Double(packet.imageWidth) * scale, height: Double(packet.imageHeight) * scale)
+        }
+        rich.append(NSAttributedString(attachment: attachment))
+        rich.append(NSAttributedString(string: "\n"))
+    }
+    return try rich.data(from: NSRange(location: 0, length: rich.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtfd])
+}
+
 func copyPacket(_ packet: [String: Any], board: NSPasteboard = .general, root: URL? = nil) throws -> [String: Any] {
     let validated = try validateHandoffPacket(packet)
+    let richData = validated.orderText.isEmpty ? nil : try richHandoffData(validated)
     let prepared = try prepareHandoffFiles(validated, root: root)
     do {
         var items: [NSPasteboardItem] = []
         if !validated.orderText.isEmpty {
             let item = NSPasteboardItem()
             item.setString(validated.orderText, forType: .string)
+            if let richData { item.setData(richData, forType: .rtfd) }
             items.append(item)
         }
         items.append(contentsOf: handoffFileItems(prepared.files))
@@ -673,6 +698,7 @@ func copyPacket(_ packet: [String: Any], board: NSPasteboard = .general, root: U
         let storedFiles = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
         guard stored.count == (validated.orderText.isEmpty ? 2 : 3), storedFiles == prepared.files,
               board.string(forType: .string) == (validated.orderText.isEmpty ? nil : validated.orderText),
+              board.data(forType: .rtfd) == richData,
               stored.filter({ $0.string(forType: .fileURL) != nil }).allSatisfy({ $0.string(forType: .string) == nil }) else {
             throw HelperError("系统剪贴板核对失败，请重新复制")
         }
@@ -681,7 +707,7 @@ func copyPacket(_ packet: [String: Any], board: NSPasteboard = .general, root: U
         throw error
     }
     latestFolder = prepared.folder
-    return ["ok": true, "fileCount": prepared.files.count, "files": prepared.files.map { $0.lastPathComponent }, "textCopied": !validated.orderText.isEmpty, "folder": prepared.folder.path]
+    return ["ok": true, "fileCount": prepared.files.count, "files": prepared.files.map { $0.lastPathComponent }, "textCopied": !validated.orderText.isEmpty, "richTextCopied": richData != nil, "folder": prepared.folder.path]
 }
 
 final class HTTPPeer {
@@ -867,6 +893,24 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--product-se
         let orderText = "订单号：7010\n客户：测试门店\n商品：咖啡碗\n备注：原订单文字，不发送"
         let filename = "咖啡馆_中文门店标.plt"
         let packet: [String: Any] = ["orderNo": "../../订单测试", "revision": 3, "orderText": orderText, "pltFilename": filename, "summary": "不能代替订单原文的排版摘要", "proof": "data:image/png;base64," + png.base64EncodedString(), "plt": "IN;SP1;PU0,0;PD40,40;PU;SP0;"]
+        var baselinePreferredType = "", baselineContainsOrder = false, nativePreferredType = ""
+        var nativeRichReaderVerified = false
+        func richView(_ source: NSPasteboard) -> (NSTextView, String) {
+            let view = NSTextView(frame: .zero); view.isRichText = true; view.importsGraphics = true
+            let preferred = view.preferredPasteboardType(from: source.types ?? [], restrictedToTypesFrom: nil)?.rawValue ?? "none"
+            return (view, preferred)
+        }
+        func verifyRichAttachments(_ string: NSAttributedString, expectedText: String, filename: String, png: Data, plt: Data) throws {
+            var attachments: [(String, Data)] = []
+            string.enumerateAttribute(.attachment, in: NSRange(location: 0, length: string.length)) { value, _, _ in
+                guard let attachment = value as? NSTextAttachment, let file = attachment.fileWrapper,
+                      let name = file.preferredFilename ?? file.filename, let data = file.regularFileContents else { return }
+                attachments.append((name, data))
+            }
+            guard string.string == expectedText + "\n\u{fffc}\n\u{fffc}\n", attachments.count == 2,
+                  attachments[0].0 == "效果确认.png", attachments[0].1 == png,
+                  attachments[1].0 == filename, attachments[1].1 == plt else { throw HelperError("富文本接收器未保留完整订单文字及两个原名原字节附件") }
+        }
         func checkPacket(_ value: [String: Any], text: String, filename: String) throws {
             let result = try copyPacket(value, board: board, root: root)
             let items = board.pasteboardItems ?? []
@@ -875,17 +919,37 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--product-se
             guard result["fileCount"] as? Int == 2,
                   result["files"] as? [String] == ["效果确认.png", filename],
                   result["textCopied"] as? Bool == !text.isEmpty,
+                  result["richTextCopied"] as? Bool == !text.isEmpty,
                   items.count == (text.isEmpty ? 2 : 3), fileItems.count == 2,
                   textItems.count == (text.isEmpty ? 0 : 1),
                   board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])?.count == 2,
                   let folder = result["folder"] as? String, folder.hasPrefix(root.path + "/") else { throw HelperError("独立订单文字与两文件检查失败") }
             if text.isEmpty {
-                guard board.string(forType: .string) == nil else { throw HelperError("空订单不应复制摘要或文件路径为文字") }
+                guard board.string(forType: .string) == nil, board.data(forType: .rtfd) == nil else { throw HelperError("空订单不应复制摘要或文件路径为文字") }
             } else {
                 guard items.first?.string(forType: .string) == text,
                       items.first?.string(forType: .fileURL) == nil,
-                      items.first?.types == [.string],
-                      board.string(forType: .string) == text else { throw HelperError("订单文字必须是独立的纯文字项目") }
+                      Set(items.first?.types ?? []) == Set([NSPasteboard.PasteboardType.string, .rtfd]),
+                      board.string(forType: .string) == text,
+                      let rtfd = board.data(forType: .rtfd) else { throw HelperError("订单文字必须保留精确纯文本及完整富文本表示") }
+                let expectedPNG = try dataFromImageURL(value["proof"] as! String)
+                let expectedPLT = Data((value["plt"] as! String).utf8)
+                let roundTrip = try NSAttributedString(data: rtfd, options: [.documentType: NSAttributedString.DocumentType.rtfd], documentAttributes: nil)
+                try verifyRichAttachments(roundTrip, expectedText: text, filename: filename, png: expectedPNG, plt: expectedPLT)
+                let (view, preferred) = richView(board)
+                guard view.readSelection(from: board) else { throw HelperError("默认富文本接收器无法粘贴交接内容") }
+                try verifyRichAttachments(view.attributedString(), expectedText: text, filename: filename, png: expectedPNG, plt: expectedPLT)
+                nativeRichReaderVerified = true
+                if baselinePreferredType.isEmpty {
+                    let baseline = NSPasteboard.withUniqueName(); defer { baseline.releaseGlobally() }
+                    let oldText = NSPasteboardItem(); oldText.setString(text, forType: .string)
+                    let urls = [URL(fileURLWithPath: result["folder"] as! String).appendingPathComponent("效果确认.png"), URL(fileURLWithPath: result["folder"] as! String).appendingPathComponent(filename)]
+                    baseline.clearContents()
+                    guard baseline.writeObjects([oldText] + handoffFileItems(urls)) else { throw HelperError("默认粘贴前后对照准备失败") }
+                    let (oldView, oldPreferred) = richView(baseline)
+                    guard oldView.readSelection(from: baseline) else { throw HelperError("默认粘贴前后对照读取失败") }
+                    baselinePreferredType = oldPreferred; baselineContainsOrder = oldView.string.hasPrefix(text); nativePreferredType = preferred
+                }
             }
             let folderURL = URL(fileURLWithPath: folder, isDirectory: true).standardizedFileURL
             let names = try FileManager.default.contentsOfDirectory(atPath: folder)
@@ -924,7 +988,10 @@ if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--product-se
         var legacy = packet; legacy.removeValue(forKey: "orderText"); legacy.removeValue(forKey: "pltFilename"); legacy["summary"] = "旧网页兼容文字，同样不生成 TXT"
         try checkPacket(legacy, text: legacy["summary"] as! String, filename: "生产轮廓.plt")
         guard NSPasteboard.general.changeCount == generalChangeCount else { throw HelperError("系统剪贴板在自检期间发生变化") }
-        try printJSON(["ok": true, "version": helperVersion, "capabilities": helperCapabilities, "fileItems": 2, "orderTextItem": true, "noTXT": true, "emptyOrderText": true, "legacyWithoutTXT": true, "emojiFilename": true, "maliciousFilenamesRejected": maliciousNames.count, "systemClipboardUnchanged": true])
+        try printJSON(["ok": true, "version": helperVersion, "capabilities": helperCapabilities, "fileItems": 2, "orderTextItem": true, "noTXT": true, "emptyOrderText": true, "legacyWithoutTXT": true, "emojiFilename": true, "maliciousFilenamesRejected": maliciousNames.count, "systemClipboardUnchanged": true,
+                       "richTextCopied": true, "nativeRichReaderVerified": nativeRichReaderVerified, "richAttachmentsExact": true,
+                       "baselinePreferredType": baselinePreferredType, "baselineContainsOrder": baselineContainsOrder,
+                       "richPreferredType": nativePreferredType, "privatePasteboardsOnly": true, "offscreenViewsOnly": true])
     } catch { try? printJSON(["error": error.localizedDescription]); exit(1) }
 } else {
     let app = NSApplication.shared

@@ -1,15 +1,16 @@
 {
-  "version": "1.5.2",
+  "version": "1.5.3",
   "capabilities": [
     "order-text-and-files",
     "logo-plt-filename",
     "product-image-search",
     "product-image-cache",
-    "product-image-subject"
+    "product-image-subject",
+    "rich-order-text-and-files"
   ],
   "platforms": [
     "macOS 13+ arm64",
     "macOS 13+ x86_64"
   ],
-  "sha256": "d0c3717065157015e896d1f288525cfb557fe1337ea8415fed216f770fb68d88"
+  "sha256": "daff3e7419a6e7d32ec5be55390609f5699859ac49b02b58285b8b0337c8ff62"
 }

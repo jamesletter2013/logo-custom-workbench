@@ -192,6 +192,25 @@ test('saved screenshot restores its thumbnail, opens for inspection, and disappe
   assert.equal(f.$('clearOrderData').disabled,true);assert.equal(f.calls.filter(call=>call[0]==='clear').length,1);
 });
 
+test('screenshot inspection closes from the image, white space, heading, or backdrop without changing the saved order',()=>{
+  const f=fixture();f.state.project.orderScreenshot={data:previewData,name:'历史截图.png'};f.tools.sync();
+  const before=structuredClone(f.state.project),dialog=f.$('orderScreenshotDialog');
+  const dismiss=dialog.listeners.get('click');assert.equal(typeof dismiss,'function');
+  for(const [target,clientX,clientY] of [
+    [f.$('orderScreenshotLarge'),500,400],
+    [dialog,100,200],
+    [f.$('orderScreenshotTitle'),100,100],
+    [dialog,0,0],
+  ]){
+    f.$('orderScreenshotPreview').onclick();assert.equal(dialog.open,true);
+    let stopped=false;
+    dismiss({target,clientX,clientY,stopPropagation(){stopped=true;}});
+    assert.equal(dialog.open,false,target.id);assert.equal(stopped,true);
+    assert.deepEqual(structuredClone(f.state.project),before,'dismissal must preserve the screenshot, order, and confirmation');
+    assert.equal(f.$('orderScreenshotPreview').hidden,false);
+  }
+});
+
 test('clearing during OCR cancels the pending result and a later screenshot can still be recognized',async()=>{
   const f=fixture(),gate=deferred(),entered=deferred();f.hooks.recognize=()=>{entered.resolve();return gate.promise;};
   f.$('orderScreenshotInput').onchange({target:{files:[screenshot]}});await entered.promise;

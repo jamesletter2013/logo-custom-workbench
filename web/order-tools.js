@@ -1,5 +1,5 @@
-import {parseOrderText, buildOrderText} from './order-core.js?v=1e7f322f13cf';
-import {connectOrderHelper, recognizeOrderScreenshot, copyOrderFiles} from './order-helper-client.js?v=f28de75da292';
+import {parseOrderText, buildOrderText} from './order-core.js?v=84588525f6c4';
+import {connectOrderHelper, recognizeOrderScreenshot, copyOrderFiles} from './order-helper-client.js?v=eb719d33784b';
 
 const $ = id => document.getElementById(id);
 const orderSignature = p => JSON.stringify([p.id, p.orderNo, p.customerName, p.note, p.orderDetails || '']);
@@ -104,6 +104,10 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
     if (getState().project.orderScreenshot?.data && !screenshotDialog.open) screenshotDialog.showModal();
   };
   $('closeOrderScreenshot').onclick = () => screenshotDialog.close();
+  screenshotDialog.addEventListener('click', event => {
+    event.stopPropagation();
+    if (screenshotDialog.open) screenshotDialog.close();
+  });
   $('clearOrderData').onclick = () => {
     if (copying || copyingText || getState().busy) return;
     captureEpoch++; recognizing = false; $('orderScreenshotInput').value = '';
