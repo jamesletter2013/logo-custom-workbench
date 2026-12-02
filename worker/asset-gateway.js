@@ -1,6 +1,88 @@
 // This module is also embedded verbatim in the dependency-free Worker build.
 const MAX_ASSET_BYTES = 25 * 1024 * 1024;
 const UPLOAD_PREFIX = '/__asset-upload/';
+const AI_LOGO_PREFIX = '/api/ai-logo/';
+const AI_LOGO_IMAGE_LIMIT = 8 * 1024 * 1024;
+const AI_LOGO_JSON_LIMIT = 4 * Math.ceil(AI_LOGO_IMAGE_LIMIT / 3) + 65536;
+const AI_LOGO_MODELS = ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2'];
+const AI_LOGO_TIMEOUT = 150000;
+
+function aiReply(status, code, error, extra = {}) {
+  return jsonReply(status, { configured: false, authorized: false, requiresSignIn: false, available: false, code, error, ...extra });
+}
+
+async function aiLimitedBytes(body, maximum) {
+  if (!body) return new Uint8Array();
+  const reader = body.getReader(), chunks = [];
+  let length = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > maximum) {
+        await reader.cancel().catch(() => {});
+        const error = new Error('AI_BODY_TOO_LARGE'); error.aiBodyTooLarge = true; throw error;
+      }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  chunks.length = 0;
+  return bytes;
+}
+
+function aiImageBytes(base64, mime) {
+  if (typeof base64 !== 'string' || !base64.length || base64.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) return null;
+  const estimated = base64.length / 4 * 3 - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0);
+  if (estimated > AI_LOGO_IMAGE_LIMIT) return null;
+  let binary;
+  try { binary = atob(base64); } catch { return null; }
+  if (binary.length !== estimated || btoa(binary) !== base64) return null;
+  const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+  const ascii = (start, text) => [...text].every((character, i) => bytes[start + i] === character.charCodeAt(0));
+  if (mime === 'image/png') {
+    if (bytes.length < 24 || ![137,80,78,71,13,10,26,10].every((n, i) => bytes[i] === n) || !ascii(12, 'IHDR')) return null;
+    const view = new DataView(bytes.buffer);
+    const width = view.getUint32(16), height = view.getUint32(20);
+    if (view.getUint32(8) !== 13 || !width || !height || width > 16384 || height > 16384 || width * height > 16 * 1024 * 1024) return null;
+  } else if (mime === 'image/jpeg') {
+    if (bytes.length < 4 || bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255 || bytes[bytes.length - 2] !== 255 || bytes[bytes.length - 1] !== 217) return null;
+  } else if (mime === 'image/webp') {
+    if (bytes.length < 20 || !ascii(0, 'RIFF') || !ascii(8, 'WEBP') || !['VP8 ', 'VP8L', 'VP8X'].some(type => ascii(12, type)) || new DataView(bytes.buffer).getUint32(4, true) + 8 !== bytes.length) return null;
+  } else return null;
+  return bytes;
+}
+
+function aiConfiguration(env) {
+  const owner = typeof env?.AI_LOGO_OWNER_EMAIL === 'string' ? env.AI_LOGO_OWNER_EMAIL.trim().toLowerCase() : '';
+  const model = env?.OPENAI_LOGO_MODEL || AI_LOGO_MODELS[0];
+  if (!owner) return { problem: { code: 'AI_OWNER_NOT_CONFIGURED', error: 'AI功能尚未配置使用者。' } };
+  if (typeof env?.OPENAI_API_KEY !== 'string' || !env.OPENAI_API_KEY.trim()) return { owner, problem: { code: 'AI_KEY_NOT_CONFIGURED', error: 'AI功能尚未配置服务凭据。' } };
+  if (!AI_LOGO_MODELS.includes(model)) return { owner, problem: { code: 'AI_MODEL_NOT_CONFIGURED', error: 'AI功能的模型配置暂不可用。' } };
+  return { owner, model };
+}
+
+function aiAuthorization(request, configuration) {
+  // Sites injects this header after authentication. The public asset surface
+  // remains public; only these cost-incurring routes require the owner identity.
+  const identity = (request.headers.get('oai-authenticated-user-email') || '').trim().toLowerCase();
+  const state = { configured: !configuration.problem, authorized: false };
+  if (!identity) return aiReply(401, 'AI_SIGN_IN_REQUIRED', '请先使用站点所有者账号登录后使用AI整理。', { ...state, requiresSignIn: true });
+  if (configuration.owner && identity !== configuration.owner) return aiReply(403, 'AI_OWNER_REQUIRED', '当前账号无权使用此站点的AI整理功能。', state);
+  if (configuration.problem) return aiReply(503, configuration.problem.code, configuration.problem.error, { ...state, authorized: Boolean(configuration.owner) });
+  const origin = request.headers.get('origin'), site = request.headers.get('sec-fetch-site');
+  if ((origin && origin !== new URL(request.url).origin) || site === 'cross-site' || (request.method === 'POST' && !origin)) {
+    return aiReply(403, 'AI_ORIGIN_REQUIRED', '请从当前工作台页面发起AI整理。', { ...state, authorized: true });
+  }
+  return null;
+}
+
+function aiLogoPrompt(widthMm, heightMm) {
+  return `将用户提供的现有LOGO整理为可加工的单色图稿。必须保留原有汉字、字形辨识、文字顺序、主体图案与整体构图，不增加、替换或猜写任何文字，不增加新图案。最终加工尺寸为宽${widthMm}毫米、高${heightMm}毫米。清除背景与孤立杂点，适度简化山纹、飞白及无法加工的细碎纹理；避免小于0.1毫米的孤立纹理、狭窄细线和微孔，保留主要笔画、真实字孔与主体形状。输出纯黑色实心图形、透明背景、清晰闭合边缘；不添加灰色、阴影、渐变、描边装饰、产品照片或展示场景。`;
+}
 
 function jsonReply(status, value, method = 'GET', extra = {}) {
   return new Response(method === 'HEAD' ? null : JSON.stringify(value), {
@@ -53,10 +135,98 @@ function resourceHeaders(asset, object, compressed = false) {
 }
 
 /** config contains public resources and a compile-time upload allowlist only. */
-export function createAssetGateway(config) {
+export function createAssetGateway(config, options = {}) {
   const assets = config.assets || {};
   const blobs = config.blobs || {};
   const decoded = new Map();
+  const upstreamFetch = options.fetch || globalThis.fetch;
+  const scheduleTimeout = options.setTimeout || setTimeout;
+  const cancelTimeout = options.clearTimeout || clearTimeout;
+  let aiBusy = false;
+
+  async function aiLogo(request, env, pathname) {
+    const expectedMethod = pathname === `${AI_LOGO_PREFIX}status` ? 'GET' : pathname === `${AI_LOGO_PREFIX}clean` ? 'POST' : null;
+    if (!expectedMethod) return jsonReply(404, { error: '未找到接口' }, request.method);
+    const configuration = aiConfiguration(env), denied = aiAuthorization(request, configuration);
+    if (denied) return denied;
+    const state = { configured: true, authorized: true, requiresSignIn: false };
+    const reply = (status, code, error) => aiReply(status, code, error, state);
+    if (request.method !== expectedMethod) return jsonReply(405, { ...state, available: false, code: 'AI_METHOD_NOT_ALLOWED', error: '此AI接口的请求方法不支持。' }, request.method, { allow: expectedMethod });
+    if (expectedMethod === 'GET') return jsonReply(200, { ...state, available: true, model: configuration.model });
+    if (aiBusy) return reply(429, 'AI_BUSY', '已有AI整理正在进行，请等待完成后再试。');
+    // Lock before buffering the image as well as before the paid request.
+    aiBusy = true;
+    try { return await aiClean(request, env, configuration, state); }
+    finally { aiBusy = false; }
+  }
+
+  async function aiClean(request, env, configuration, state) {
+    const reply = (status, code, error) => aiReply(status, code, error, state);
+    if (request.signal.aborted) return reply(408, 'AI_CANCELLED', 'AI整理请求已取消。');
+    if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get('content-type') || '')) return reply(415, 'AI_JSON_REQUIRED', 'AI整理仅接受JSON图片请求。');
+    const declaredLength = request.headers.get('content-length');
+    if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > AI_LOGO_JSON_LIMIT)) return reply(413, 'AI_INPUT_TOO_LARGE', '图片请求过大，请使用8MiB以内的图片。');
+    let input;
+    try { input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await aiLimitedBytes(request.body, AI_LOGO_JSON_LIMIT))); }
+    catch (error) { return error.aiBodyTooLarge ? reply(413, 'AI_INPUT_TOO_LARGE', '图片请求过大，请使用8MiB以内的图片。') : reply(400, 'AI_INVALID_JSON', '图片请求格式无效。'); }
+    if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['imageDataUrl', 'widthMm', 'heightMm'].includes(key))) return reply(400, 'AI_INVALID_INPUT', 'AI整理只接受图片及当前毫米宽高。');
+    if (![input.widthMm, input.heightMm].every(value => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1000)) return reply(400, 'AI_INVALID_SIZE', '图案宽高必须是大于0且不超过1000的毫米数值。');
+    let match = typeof input.imageDataUrl === 'string' ? /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(input.imageDataUrl) : null;
+    if (match && match[2].length / 4 * 3 - (match[2].endsWith('==') ? 2 : match[2].endsWith('=') ? 1 : 0) > AI_LOGO_IMAGE_LIMIT) return reply(413, 'AI_INPUT_TOO_LARGE', '图片请求过大，请使用8MiB以内的图片。');
+    const image = match ? aiImageBytes(match[2], match[1]) : null;
+    if (!image) return reply(400, 'AI_INVALID_IMAGE', '请使用8MiB以内、内容有效的PNG、JPG或WebP图片。');
+    const mime = match[1], widthMm = input.widthMm, heightMm = input.heightMm;
+    // The decoded bytes are sufficient for multipart; release the much larger
+    // input JSON/base64 references while waiting for the upstream image.
+    input = null; match = null;
+    if (request.signal.aborted) return reply(408, 'AI_CANCELLED', 'AI整理请求已取消。');
+    const controller = new AbortController();
+    let timer, timedOut = false, cancelled = false, rejectDeadline;
+    const deadline = new Promise((_, reject) => { rejectDeadline = reject; });
+    const abortRequest = () => { cancelled = true; controller.abort(); rejectDeadline(new Error('AI_CANCELLED')); };
+    request.signal.addEventListener('abort', abortRequest, { once: true });
+    timer = scheduleTimeout(() => { timedOut = true; controller.abort(); rejectDeadline(new Error('AI_TIMEOUT')); }, AI_LOGO_TIMEOUT);
+    try {
+      const work = async () => {
+        const form = new FormData();
+        form.set('model', configuration.model); form.set('quality', 'medium'); form.set('output_format', 'png'); form.set('background', 'transparent'); form.set('n', '1');
+        if (configuration.model.startsWith('gpt-image-2.6-')) form.set('complexity', 'low');
+        form.set('prompt', aiLogoPrompt(widthMm, heightMm));
+        form.set('image', new Blob([image], { type: mime }), `logo.${mime === 'image/jpeg' ? 'jpg' : mime.slice(6)}`);
+        const response = await upstreamFetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` }, body: form, signal: controller.signal, redirect: 'error' });
+        if (!response.ok) {
+          // Only whitelisted machine-readable labels influence classification.
+          // Upstream messages may contain private request/configuration details.
+          let labels = [];
+          try {
+            const failure = JSON.parse(new TextDecoder().decode(await aiLimitedBytes(response.body, 64 * 1024)));
+            labels = [failure?.error?.code, failure?.error?.type].filter(value => typeof value === 'string');
+          } catch {}
+          if (response.status === 401) return reply(503, 'AI_AUTH_UNAVAILABLE', 'AI服务授权暂不可用，请检查服务配置。');
+          if (labels.some(value => ['insufficient_quota', 'billing_hard_limit_reached', 'billing_limit_reached', 'quota_exceeded'].includes(value))) return reply(429, 'AI_QUOTA_EXCEEDED', 'AI服务额度不足或已达到计费上限，请补充额度或检查计费设置后再试。');
+          if (labels.some(value => ['rate_limit_exceeded', 'rate_limit_error'].includes(value))) return reply(429, 'AI_RATE_LIMITED', 'AI服务请求频率受限，请稍后手动重试。');
+          if (response.status === 403 || labels.some(value => ['model_not_found', 'permission_denied'].includes(value))) return reply(503, 'AI_MODEL_ACCESS', '当前AI模型的访问权限暂不可用，请检查模型与项目权限。');
+          if (response.status === 429) return reply(429, 'AI_QUOTA_OR_RATE_LIMIT', 'AI服务额度或请求频率受限，请检查额度后再试。');
+          if ([400, 422].includes(response.status)) return reply(422, 'AI_IMAGE_REJECTED', 'AI服务未能处理这张图片，请调整原图后再试。');
+          return reply(502, 'AI_UPSTREAM_UNAVAILABLE', 'AI服务暂时不可用，请稍后手动重试。');
+        }
+        let output;
+        try { output = JSON.parse(new TextDecoder().decode(await aiLimitedBytes(response.body, AI_LOGO_JSON_LIMIT))); }
+        catch { return reply(502, 'AI_INVALID_OUTPUT', 'AI返回的图片格式或大小不符合要求。'); }
+        const base64 = output?.data?.length === 1 ? output.data[0]?.b64_json : null;
+        if (!aiImageBytes(base64, 'image/png')) return reply(502, 'AI_INVALID_OUTPUT', 'AI返回的图片格式或大小不符合要求。');
+        const requestId = response.headers.get('x-request-id');
+        return jsonReply(200, { imageDataUrl: `data:image/png;base64,${base64}`, model: configuration.model, ...(/^[A-Za-z0-9_-]{1,128}$/.test(requestId || '') ? { requestId } : {}) });
+      };
+      return await Promise.race([work(), deadline]);
+    } catch {
+      if (timedOut) return reply(504, 'AI_TIMEOUT', 'AI整理超过150秒，已停止等待，请稍后手动重试。');
+      if (cancelled) return reply(408, 'AI_CANCELLED', 'AI整理请求已取消。');
+      return reply(502, 'AI_NETWORK_ERROR', 'AI服务连接失败，请稍后手动重试。');
+    } finally {
+      cancelTimeout(timer); request.signal.removeEventListener('abort', abortRequest);
+    }
+  }
 
   async function serveSlice(request, env, asset) {
     if (!env?.BUCKET) return jsonReply(503, { error: '资源存储暂未就绪' }, request.method);
@@ -132,6 +302,7 @@ export function createAssetGateway(config) {
     let pathname;
     try { pathname = decodeURIComponent(new URL(request.url).pathname); }
     catch { return jsonReply(400, { error: '资源路径无效' }, request.method); }
+    if (pathname.startsWith(AI_LOGO_PREFIX)) return aiLogo(request, env, pathname);
     if (pathname.startsWith(UPLOAD_PREFIX)) return upload(request, env, pathname);
     if (!['GET', 'HEAD'].includes(request.method)) return jsonReply(405, { error: '此资源仅支持GET或HEAD' }, request.method, { allow: 'GET, HEAD' });
     const asset = assets[pathname === '/' ? '/index.html' : pathname];

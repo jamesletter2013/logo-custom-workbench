@@ -96,6 +96,12 @@
                 <img id="logoPreview" class="logo-preview" alt="当前选中的文字或图案预览" hidden>
                 <span class="upload-placeholder"><strong>放入客户图案</strong><span>点击、拖拽或粘贴图片</span></span>
               </label>
+              <div class="ai-logo-tools" role="group" aria-label="AI图案整理">
+                <button id="aiLogoClean" class="btn btn-secondary full-width" type="button" disabled>AI一键整理（单色）</button>
+                <div class="card-actions"><button id="aiLogoCancel" class="btn btn-quiet" type="button" hidden>取消等待</button><button id="aiLogoRestore" class="btn btn-quiet" type="button" hidden>恢复AI前原图</button><button id="aiLogoRetry" class="btn btn-quiet" type="button" hidden>检查AI服务</button><a id="aiLogoSignIn" class="btn btn-secondary" href="/signin-with-chatgpt?return_to=%2F" target="_top" hidden>登录后使用AI整理</a></div>
+                <p id="aiLogoState" class="field-hint" role="status" aria-live="polite">正在检查AI图片服务…</p>
+                <p class="field-hint">AI会简化过细纹理，也可能调整字形。结果请核对，可恢复原图。</p>
+              </div>
               <button id="clearAllArtwork" class="btn btn-secondary full-width clear-all-artwork" type="button" disabled title="清空当前产品上的全部文字和图案">一键清空</button>
               <div class="logo-panel-legacy" hidden inert aria-hidden="true">
               <div class="artwork-starter-row"><button id="addDumpling" class="btn btn-secondary" type="button" title="添加通用饺子起始线稿，可单独移动和缩放">加饺子线稿</button><span class="artwork-starter-note">通用起始图案</span></div>
@@ -212,6 +218,6 @@
 
   <dialog id="orderScreenshotDialog" class="order-screenshot-dialog" aria-labelledby="orderScreenshotTitle"><div class="dialog-head"><h2 id="orderScreenshotTitle">订单截图</h2><button id="closeOrderScreenshot" class="btn btn-quiet" type="button">关闭</button></div><img id="orderScreenshotLarge" alt="订单截图放大预览"></dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=4c5820fa2520"></script>
+  <script type="module" src="./app.js?v=c7e2f960acf4"></script>
 </body>
 </html>
