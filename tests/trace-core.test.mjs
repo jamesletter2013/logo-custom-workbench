@@ -282,6 +282,21 @@ test('SVG respects unlocked 50 by 10 mm dimensions', () => {
   assert.match(svg,/viewBox="0 0 2000 400"/);
 });
 
+test('CorelDRAW handoff contains closed vector logo components and counters without raster or font dependencies', () => {
+  const trace=traceRaster(image(80,40,(x,y)=>{
+    const icon=x>=2&&x<14&&y>=3&&y<25;
+    const letter=x>=22&&x<58&&y>=3&&y<25&&!(x>=28&&x<52&&y>=9&&y<19);
+    const smallLine=y>=31&&y<36&&x>=22&&x<72&&Math.floor((x-22)/7)%2===0;
+    return icon||letter||smallLine?black:white;
+  }));
+  const svg=toSVG(trace,{widthMm:70,heightMm:33,fill:'#000000'});
+  assert.equal(trace.stats.holes,1);
+  assert.match(svg,/width="70mm" height="33mm"/);
+  assert.match(svg,/fill="#000000" fill-rule="evenodd"/);
+  assert.equal((svg.match(/ Z/g)||[]).length,trace.rings.length,'icon, small line and letter counter remain closed paths');
+  assert.doesNotMatch(svg,/<(?:image|text|foreignObject|use)\b|data:|font-family|href=/i);
+});
+
 test('SVG nonzero rotation has exactly the HPGL geometry after its y-axis flip', () => {
   const trace=traceRaster(image(15,9,(x,y)=>(x<4&&y<8)||(x<13&&y>4)?black:white));
   for(const rotation of [30,-45,90]){

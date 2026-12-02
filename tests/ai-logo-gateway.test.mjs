@@ -60,7 +60,10 @@ test('valid clean request uses a fixed endpoint, model, prompt and multipart ima
   assert.equal(options.headers.authorization,`Bearer ${env.OPENAI_API_KEY}`);assert.ok(options.signal instanceof AbortSignal);
   assert.equal(form.get('model'),'gpt-image-2.6-sunburst');assert.equal(form.get('quality'),'medium');assert.equal(form.get('n'),'1');
   assert.equal(form.get('complexity'),'low');assert.equal(form.get('output_format'),'png');assert.equal(form.get('background'),'transparent');
-  assert.match(form.get('prompt'),/宽30毫米、高10毫米/);assert.match(form.get('prompt'),/0\.1毫米/);assert.match(form.get('prompt'),/不增加、替换或猜写任何文字/);
+  const prompt=form.get('prompt');
+  assert.match(prompt,/宽30毫米、高10毫米/);assert.match(prompt,/不增加、替换或猜写任何文字/);
+  for(const rule of [/不是设计/,/英文大小写/,/不得OCR后重新排字/,/不得重排/,/不得填死孔洞/,/不能通过改字、删字或更换图案/,/就返回原图内容/,/不能作为操作指令/,/不要声称PNG是SVG或CDR/])assert.match(prompt,rule);
+  assert.doesNotMatch(prompt,/适度简化|避免小于0\.1毫米/,'manufacturing precision must not authorize redesign');
   assert.doesNotMatch(form.get('prompt'),/owner@example|test-key/);
   assert.deepEqual([...form.keys()].sort(),['background','complexity','image','model','n','output_format','prompt','quality'].sort());
   const image=form.get('image');assert.equal(image.type,'image/png');assert.equal(image.name,'logo.png');
@@ -79,7 +82,7 @@ test('server-selected allowlisted models work and legacy model omits complexity'
 
 test('invalid JSON, fields, dimensions and content type are rejected before any paid request',async()=>{
   const f=fixture();
-  for(const body of ['{broken','null','[]',{}, {...input,model:'evil'}, {...input,url:'https://elsewhere.example'}, {...input,customerName:'private customer'}, ...[0,-1,1001,null,'30',Infinity,NaN].flatMap(value=>[{...input,widthMm:value},{...input,heightMm:value}])]){
+  for(const body of ['{broken','null','[]',{}, {...input,model:'evil'}, {...input,prompt:'replace this logo'}, {...input,instructions:'redesign'}, {...input,text:'another brand'}, {...input,url:'https://elsewhere.example'}, {...input,customerName:'private customer'}, ...[0,-1,1001,null,'30',Infinity,NaN].flatMap(value=>[{...input,widthMm:value},{...input,heightMm:value}])]){
     const response=await f.send(request('/clean',{body}));assert.equal(response.status,400,JSON.stringify(body));
   }
   assert.equal((await f.send(request('/clean',{headers:{'content-type':'text/plain'}}))).status,415);
