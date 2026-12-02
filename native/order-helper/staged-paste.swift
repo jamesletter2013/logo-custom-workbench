@@ -3,10 +3,108 @@ import ApplicationServices
 import Foundation
 
 enum StagedPasteError: Error { case permissionRequired, unavailable, invalidPacket }
+enum StagedEnabledRead: Equatable {
+    case enabled, disabled, unsupported, noValue, failed
+    var diagnosticName: String {
+        switch self {
+        case .enabled: return "AXEN_TRUE"
+        case .disabled: return "AXEN_FALSE"
+        case .unsupported: return "AXEN_UNSUPPORTED"
+        case .noValue: return "AXEN_NO_VALUE"
+        case .failed: return "AXEN_ERROR"
+        }
+    }
+}
+enum StagedChildrenRead: Equatable {
+    case count(Int), unsupported, noValue, failed
+    var diagnosticName: String {
+        switch self { case .count: return "readable"; case .unsupported: return "unsupported"; case .noValue: return "no-value"; case .failed: return "failed" }
+    }
+}
+struct StagedWecomHeaderFact {
+    let role: String
+    let value: String?
+    let labels: [String]
+}
+struct StagedWecomHeaderSelection {
+    let index: Int
+    let title: String
+    let kind: String
+}
 
 // Pure predicates are also exercised without opening General, an event tap,
 // an accessibility application, or another application's UI.
 struct StagedPasteRules {
+    static func primaryConversationScrollIndices(_ roles: [String], branchIndex: Int) -> [Int]? {
+        guard branchIndex > 0, branchIndex <= roles.count,
+              let separator = (0..<branchIndex).last(where: { roles[$0] == kAXSplitterRole }) else { return nil }
+        return (0..<separator).filter { roles[$0] == kAXScrollAreaRole }
+    }
+    static func legacyWecomHeader(_ nodes: [StagedWecomHeaderFact], branchIndex: Int) -> StagedWecomHeaderSelection? {
+        guard branchIndex > 0, branchIndex < nodes.count else { return nil }
+        for index in (0..<branchIndex).reversed() {
+            let node = nodes[index]
+            if node.role == kAXStaticTextRole && node.labels.contains("文件传输助手") {
+                return StagedWecomHeaderSelection(index: index, title: "文件传输助手", kind: "self")
+            }
+            if node.role == kAXTextFieldRole, let title = node.value, !title.isEmpty, title.count <= 200, index > 0,
+               nodes[index - 1].role == kAXButtonRole, nodes[index - 1].labels.contains("添加群成员") {
+                return StagedWecomHeaderSelection(index: index, title: title, kind: "group")
+            }
+        }
+        return nil
+    }
+    static func selectedChatMatches(_ labels: [String], title: String) -> Bool {
+        guard !title.isEmpty else { return false }
+        return labels.contains { label in
+            if label == title { return true }
+            guard label.hasPrefix(title), label.count > title.count else { return false }
+            return label.dropFirst(title.count).first?.isWhitespace == true
+        }
+    }
+    static func wecomHeader(_ nodes: [StagedWecomHeaderFact], branchIndex: Int, selectedLabels: [String]) -> StagedWecomHeaderSelection? {
+        guard branchIndex > 0, branchIndex < nodes.count else { return nil }
+        var matches: [StagedWecomHeaderSelection] = []
+        for index in 0..<branchIndex {
+            let node = nodes[index]
+            let hasMembersBefore = index > 0 && nodes[index - 1].role == kAXButtonRole && nodes[index - 1].labels.contains("添加群成员")
+            var title: String?, kind = ""
+            if node.role == kAXStaticTextRole && node.labels.contains("文件传输助手") {
+                title = "文件传输助手"; kind = "self"
+            } else if hasMembersBefore && node.role == kAXTextFieldRole {
+                title = node.value; kind = "group"
+            } else if hasMembersBefore && node.role == kAXStaticTextRole {
+                title = ([node.value].compactMap { $0 } + node.labels).first(where: { !$0.isEmpty }); kind = "direct"
+            }
+            guard let title, !title.isEmpty, title.count <= 200, !title.contains("\n"), !title.contains("\r"),
+                  selectedChatMatches(selectedLabels, title: title) else { continue }
+            matches.append(StagedWecomHeaderSelection(index: index, title: title, kind: kind))
+        }
+        return matches.count == 1 ? matches[0] : nil
+    }
+    static func wecomEnabledCompatibility(role: String, verifiedComposer: Bool, writable: Bool, value: String?, count: Int?, range: CFRange?) -> Bool {
+        role == kAXTextAreaRole && verifiedComposer && writable && value == "" && count == 0 && range?.location == 0 && range?.length == 0
+    }
+    static func acceptsEnabled(_ read: StagedEnabledRead, verifiedWecomCompatibility: Bool, writable: Bool) -> Bool {
+        guard writable else { return false }
+        switch read {
+        case .enabled: return true
+        case .disabled, .unsupported, .noValue: return verifiedWecomCompatibility
+        case .failed: return false
+        }
+    }
+    static func freshSample(completedAt: Double, now: Double) -> Bool { now >= completedAt && now - completedAt < 0.4 }
+    static func emptyChildren(_ read: StagedChildrenRead, verifiedWecomComposer: Bool, value: String?, count: Int?, range: CFRange?) -> Bool {
+        switch read {
+        case .count(let children): return children == 0
+        case .unsupported, .noValue:
+            // This exception relies on the observed WeCom composer exposing
+            // every attachment in its value/character count. Never infer an
+            // empty draft from a failed AX call, absent value, or absent count.
+            return verifiedWecomComposer && value == "" && count == 0 && range?.location == 0 && range?.length == 0
+        case .failed: return false
+        }
+    }
     static func chord(key: Int64, command: Bool, shift: Bool, option: Bool, control: Bool) -> Bool {
         key == 9 && command && !shift && !option && !control
     }
@@ -44,6 +142,34 @@ private func stagedAXEqual(_ a: AXUIElement?, _ b: AXUIElement?) -> Bool {
 private func stagedAXChildren(_ element: AXUIElement) -> [AXUIElement]? {
     stagedAXValue(element, kAXChildrenAttribute) as? [AXUIElement]
 }
+private func stagedAXChildrenRead(_ element: AXUIElement) -> StagedChildrenRead {
+    var value: CFTypeRef?
+    let error = AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value)
+    switch error {
+    case .success: return (value as? [AXUIElement]).map { .count($0.count) } ?? .failed
+    case .attributeUnsupported: return .unsupported
+    case .noValue: return .noValue
+    default: return .failed
+    }
+}
+private func stagedAXEnabledRead(_ element: AXUIElement) -> StagedEnabledRead {
+    var raw: CFTypeRef?
+    let error = AXUIElementCopyAttributeValue(element, kAXEnabledAttribute as CFString, &raw)
+    switch error {
+    case .attributeUnsupported: return .unsupported
+    case .noValue: return .noValue
+    case .success:
+        guard let raw, [CFBooleanGetTypeID(), CFNumberGetTypeID()].contains(CFGetTypeID(raw)), let number = raw as? NSNumber,
+              number.doubleValue == 0 || number.doubleValue == 1 else { return .failed }
+        return number.boolValue ? .enabled : .disabled
+    default: return .failed
+    }
+}
+private func stagedAXCharacterCount(_ element: AXUIElement) -> Int? {
+    guard let raw = stagedAXValue(element, kAXNumberOfCharactersAttribute), CFGetTypeID(raw) == CFNumberGetTypeID(),
+          let number = raw as? NSNumber, number.intValue >= 0, number.doubleValue == Double(number.intValue) else { return nil }
+    return number.intValue
+}
 private func stagedAXRange(_ element: AXUIElement) -> CFRange? {
     guard let raw = stagedAXValue(element, kAXSelectedTextRangeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
     let value = raw as! AXValue
@@ -58,11 +184,130 @@ private func stagedLabels(_ node: AXUIElement) -> [String] {
     [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXIdentifierAttribute].compactMap { stagedAXString(node, $0) }
 }
 
+private struct StagedSelectedRowsRead {
+    let rows: [AXUIElement]
+    let direct: Bool
+}
+private func stagedSelectedRows(_ table: AXUIElement) -> StagedSelectedRowsRead? {
+    var raw: CFTypeRef?
+    let result = AXUIElementCopyAttributeValue(table, kAXSelectedRowsAttribute as CFString, &raw)
+    if result == .success {
+        guard let rows = raw as? [AXUIElement], rows.count <= 512,
+              rows.allSatisfy({ stagedAXString($0, kAXRoleAttribute) == kAXRowRole }) else { return nil }
+        return StagedSelectedRowsRead(rows: rows, direct: true)
+    }
+    guard result == .attributeUnsupported || result == .noValue,
+          let rows = stagedAXChildren(table), rows.count <= 512 else { return nil }
+    // Qt may omit AXSelectedRows. Read only the table's direct row flags,
+    // never the descendants of the chat history or the contents of all rows.
+    return StagedSelectedRowsRead(rows: rows.filter { stagedAXString($0, kAXRoleAttribute) == kAXRowRole &&
+        (stagedAXValue($0, kAXSelectedAttribute) as? NSNumber)?.boolValue == true }, direct: false)
+}
+private func stagedSelectedRowLabels(_ row: AXUIElement) -> [String] {
+    var primaryText: [String]?, cellLabels: [String] = [], visited = 0
+    func collect(_ node: AXUIElement, _ depth: Int) {
+        visited += 1; guard primaryText == nil, depth <= 4, visited <= 64 else { return }
+        let role = stagedAXString(node, kAXRoleAttribute)
+        if role == kAXCellRole { cellLabels.append(contentsOf: stagedLabels(node)) }
+        if [kAXStaticTextRole, kAXTextFieldRole].contains(role ?? "") {
+            let labels = stagedLabels(node).filter { !$0.isEmpty }
+            if !labels.isEmpty { primaryText = labels; return }
+        }
+        for child in stagedAXChildren(node) ?? [] { collect(child, depth + 1) }
+    }
+    collect(row, 0)
+    // The observed row exposes title+preview in its first accessible text,
+    // with time separately. Do not match a later preview/time/avatar label.
+    return primaryText ?? (stagedLabels(row) + cellLabels)
+}
+private struct StagedConversationSelection {
+    let table: AXUIElement
+    let row: AXUIElement
+    let sidebar: AXUIElement
+    let parent: AXUIElement
+    let rowParent: AXUIElement
+    let tableParent: AXUIElement
+    let direct: Bool
+    func matches(_ title: String) -> Bool {
+        guard stagedAXEqual(stagedAXElement(sidebar, kAXParentAttribute), parent),
+              stagedAXEqual(stagedAXElement(table, kAXParentAttribute), tableParent),
+              stagedAXEqual(stagedAXElement(row, kAXParentAttribute), rowParent) else { return false }
+        if direct {
+            guard let selected = stagedSelectedRows(table), selected.direct, selected.rows.count == 1,
+                  stagedAXEqual(selected.rows[0], row) else { return false }
+        } else {
+            // The initial bounded snapshot established one selected primary
+            // conversation row. Recheck its identity/selection, not every row.
+            guard (stagedAXValue(row, kAXSelectedAttribute) as? NSNumber)?.boolValue == true else { return false }
+        }
+        return StagedPasteRules.selectedChatMatches(stagedSelectedRowLabels(row), title: title)
+    }
+}
+private func stagedConversationSelection(headerContainer: AXUIElement, branchIndex: Int, window: AXUIElement,
+                                          diagnostics: inout [String: Any]) -> StagedConversationSelection? {
+    func proofs(_ table: AXUIElement, sidebar: AXUIElement, parent: AXUIElement) -> [StagedConversationSelection]? {
+        guard let read = stagedSelectedRows(table), let tableParent = stagedAXElement(table, kAXParentAttribute) else { return nil }
+        var result: [StagedConversationSelection] = []
+        for row in read.rows {
+            guard let rowParent = stagedAXElement(row, kAXParentAttribute) else { return nil }
+            for retained in [table, row, sidebar, parent, rowParent, tableParent] { AXUIElementSetMessagingTimeout(retained, 0.06) }
+            result.append(StagedConversationSelection(table: table, row: row, sidebar: sidebar, parent: parent,
+                                                       rowParent: rowParent, tableParent: tableParent, direct: read.direct))
+        }
+        return result
+    }
+    // In the observed raw layout the primary list is inside the same split
+    // group: scroll/table, then pane separator/image/header, then composer.
+    if let children = stagedAXChildren(headerContainer),
+       let scrollIndices = StagedPasteRules.primaryConversationScrollIndices(children.map { stagedAXString($0, kAXRoleAttribute) ?? "" }, branchIndex: branchIndex) {
+        var found: [StagedConversationSelection] = [], tables = 0
+        for scrollIndex in scrollIndices {
+            let scroll = children[scrollIndex]
+            for table in stagedAXChildren(scroll) ?? [] where stagedAXString(table, kAXRoleAttribute) == kAXTableRole {
+                tables += 1
+                guard let selected = proofs(table, sidebar: scroll, parent: headerContainer) else { return nil }
+                found.append(contentsOf: selected)
+            }
+        }
+        diagnostics["selectionSource"] = "header-container-primary-table"
+        diagnostics["selectedConversationCount"] = found.count; diagnostics["primaryTableCount"] = tables
+        if tables > 0 { return tables == 1 && found.count == 1 ? found[0] : nil }
+    }
+    var branch = headerContainer, visited = 0
+    for _ in 0..<4 {
+        guard let parent = stagedAXElement(branch, kAXParentAttribute), let siblings = stagedAXChildren(parent),
+              let index = siblings.firstIndex(where: { stagedAXEqual($0, branch) }) else { break }
+        var found: [StagedConversationSelection] = [], failed = false
+        func inspect(_ node: AXUIElement, sidebar: AXUIElement, depth: Int) {
+            visited += 1; guard visited <= 256, depth <= 6 else { failed = true; return }
+            if stagedAXString(node, kAXRoleAttribute) == kAXTableRole {
+                guard let selected = proofs(node, sidebar: sidebar, parent: parent) else { failed = true; return }
+                found.append(contentsOf: selected)
+                return
+            }
+            for child in stagedAXChildren(node) ?? [] { inspect(child, sidebar: sidebar, depth: depth + 1) }
+        }
+        // The observed primary conversation list is left of the chat detail.
+        // Excluding the detail branch prevents scanning its history AXTable.
+        for sibling in siblings[..<index] where stagedAXString(sibling, kAXRoleAttribute) == kAXScrollAreaRole {
+            inspect(sibling, sidebar: sibling, depth: 0)
+        }
+        diagnostics["selectionSource"] = "preceding-scroll-sibling"
+        diagnostics["selectedConversationCount"] = found.count; diagnostics["selectionSearchNodes"] = visited
+        if failed { diagnostics["selectionSearchWithinBounds"] = false; return nil }
+        if !found.isEmpty { return found.count == 1 ? found[0] : nil }
+        if stagedAXEqual(parent, window) { break }; branch = parent
+    }
+    return nil
+}
+
 private struct StagedPasteContext {
     let pid: pid_t
     let app: AXUIElement
     let window: AXUIElement
     let editor: AXUIElement
+    let editorRole: String
+    let wecomEnabledCompatibility: Bool
     let windowTitle: String?
     // WeCom reuses an editor between chats. Its observed stable header is
     // guarded in addition to the native window/editor identity.
@@ -70,19 +315,30 @@ private struct StagedPasteContext {
     let chatTitle: String?
     let chatBranch: AXUIElement?
     let chatContainer: AXUIElement?
+    let chatSelection: StagedConversationSelection?
 
     static func captureEmpty() -> StagedPasteContext? {
-        guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid() else { return nil }
+        var diagnostics: [String: Any] = [:]
+        return captureEmpty(diagnostics: &diagnostics)
+    }
+    static func captureEmpty(diagnostics: inout [String: Any]) -> StagedPasteContext? {
+        diagnostics = ["stage": "capture-started", "accepted": false]
+        func reject(_ stage: String) -> StagedPasteContext? { diagnostics["stage"] = stage; return nil }
+        guard let front = NSWorkspace.shared.frontmostApplication else { return reject("no-front-application") }
+        guard front.processIdentifier != getpid() else { return reject("target-is-helper") }
+        diagnostics["wecom"] = front.bundleIdentifier == "com.tencent.WeWorkMac"
         let app = AXUIElementCreateApplication(front.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.06)
-        guard let window = stagedAXElement(app, kAXFocusedWindowAttribute),
-              stagedAXString(window, kAXSubroleAttribute) == kAXStandardWindowSubrole,
-              (stagedAXValue(window, "AXSheets") as? [AXUIElement] ?? []).isEmpty,
-              let editor = stagedAXElement(app, kAXFocusedUIElementAttribute) else { return nil }
+        guard let window = stagedAXElement(app, kAXFocusedWindowAttribute) else { return reject("focused-window-unreadable") }
+        guard stagedAXString(window, kAXSubroleAttribute) == kAXStandardWindowSubrole else { return reject("window-not-standard") }
+        guard (stagedAXValue(window, "AXSheets") as? [AXUIElement] ?? []).isEmpty else { return reject("window-has-sheet") }
+        guard let editor = stagedAXElement(app, kAXFocusedUIElementAttribute) else { return reject("focused-editor-unreadable") }
         AXUIElementSetMessagingTimeout(editor, 0.06)
-        guard [kAXTextAreaRole, kAXTextFieldRole].contains(stagedAXString(editor, kAXRoleAttribute) ?? ""),
-              stagedAXString(editor, kAXSubroleAttribute) != kAXSecureTextFieldSubrole,
-              (stagedAXValue(editor, "AXProtectedContent") as? NSNumber)?.boolValue != true else { return nil }
+        let editorRole = stagedAXString(editor, kAXRoleAttribute) ?? ""
+        diagnostics["editorRole"] = [kAXTextAreaRole, kAXTextFieldRole].contains(editorRole) ? editorRole : "other"
+        guard [kAXTextAreaRole, kAXTextFieldRole].contains(editorRole) else { return reject("focused-element-not-editor") }
+        guard stagedAXString(editor, kAXSubroleAttribute) != kAXSecureTextFieldSubrole,
+              (stagedAXValue(editor, "AXProtectedContent") as? NSNumber)?.boolValue != true else { return reject("secure-editor") }
         var parent: AXUIElement? = editor, reachedWindow = false, modal = false
         for _ in 0..<24 {
             guard let node = parent else { break }
@@ -91,14 +347,24 @@ private struct StagedPasteContext {
             if stagedAXEqual(node, window) { reachedWindow = true; break }
             parent = stagedAXElement(node, kAXParentAttribute)
         }
-        guard reachedWindow,
-              StagedPasteRules.safeEditor(role: stagedAXString(editor, kAXRoleAttribute) ?? "", subrole: stagedAXString(editor, kAXSubroleAttribute) ?? "",
-                                         enabled: (stagedAXValue(editor, kAXEnabledAttribute) as? NSNumber)?.boolValue == true,
-                                         writable: stagedAXWritable(editor),
-                                         value: stagedAXString(editor, kAXValueAttribute), childCount: stagedAXChildren(editor)?.count,
-                                         range: stagedAXRange(editor), count: (stagedAXValue(editor, kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue, modal: modal),
-              (stagedAXValue(editor, "AXProtectedContent") as? NSNumber)?.boolValue != true else { return nil }
-        var header: AXUIElement?, title: String?, branch: AXUIElement?, container: AXUIElement?
+        guard reachedWindow else { return reject("editor-window-ancestry-unverified") }
+        guard !modal else { return reject("modal-ancestor") }
+        let enabled = stagedAXEnabledRead(editor)
+        let writable = stagedAXWritable(editor), value = stagedAXString(editor, kAXValueAttribute), range = stagedAXRange(editor)
+        let count = stagedAXCharacterCount(editor)
+        let childrenRead = stagedAXChildrenRead(editor)
+        diagnostics["enabled"] = enabled == .enabled; diagnostics["enabledState"] = enabled.diagnosticName; diagnostics["writable"] = writable
+        diagnostics["valueReadable"] = value != nil; diagnostics["valueEmpty"] = value == ""
+        diagnostics["characterCountReadable"] = count != nil; diagnostics["characterCountZero"] = count == 0
+        diagnostics["selectionReadable"] = range != nil; diagnostics["selectionZero"] = range?.location == 0 && range?.length == 0
+        diagnostics["childrenState"] = childrenRead.diagnosticName
+        if case .count(let children) = childrenRead { diagnostics["childCount"] = children }
+        guard writable else { return reject("editor-not-writable") }
+        guard value != nil else { return reject("editor-value-unreadable") }
+        guard value == "" else { return reject("draft-not-empty") }
+        guard let range, range.location == 0, range.length == 0 else { return reject("selection-not-empty-origin") }
+        guard count == nil || count == 0 else { return reject("character-count-not-zero") }
+        var header: AXUIElement?, title: String?, branch: AXUIElement?, container: AXUIElement?, selection: StagedConversationSelection?
         if front.bundleIdentifier == "com.tencent.WeWorkMac" {
             // Only the two raw AX wrapper layouts observed on WeCom 5.0.13
             // are accepted; a note, member sidebar or dialog is not a composer.
@@ -111,49 +377,84 @@ private struct StagedPasteContext {
                   siblings[..<index].contains(where: { node in stagedAXString(node, kAXRoleAttribute) == kAXScrollAreaRole && stagedAXChildren(node)?.contains(where: { stagedAXString($0, kAXRoleAttribute) == kAXTableRole }) == true }),
                   siblings.contains(where: { stagedAXString($0, kAXRoleAttribute) == kAXButtonRole && stagedLabels($0).contains("查找聊天记录") }),
                   var outer = stagedAXElement(group, kAXParentAttribute), let immediate = stagedAXChildren(outer),
-                  let immediateIndex = immediate.firstIndex(where: { stagedAXEqual($0, group) }) else { return nil }
+                  let immediateIndex = immediate.firstIndex(where: { stagedAXEqual($0, group) }) else { return reject("wecom-composer-layout-unverified") }
             var currentBranch = group
             if immediateIndex == 0 {
                 let roles = immediate.map { stagedAXString($0, kAXRoleAttribute) ?? "" }
                 guard roles == [kAXSplitGroupRole] || roles == [kAXSplitGroupRole, kAXSplitterRole, kAXScrollAreaRole],
-                      let next = stagedAXElement(outer, kAXParentAttribute) else { return nil }
+                      let next = stagedAXElement(outer, kAXParentAttribute) else { return reject("wecom-wrapper-unverified") }
                 currentBranch = outer; outer = next
             }
-            guard let children = stagedAXChildren(outer), let groupIndex = children.firstIndex(where: { stagedAXEqual($0, currentBranch) }), groupIndex > 0 else { return nil }
-            for i in (0..<groupIndex).reversed() {
-                let candidate = children[i], role = stagedAXString(candidate, kAXRoleAttribute), value = stagedAXString(candidate, kAXValueAttribute)
-                if role == kAXStaticTextRole && stagedLabels(candidate).contains("文件传输助手") {
-                    header = candidate; title = "文件传输助手"; break
-                }
-                if role == kAXTextFieldRole, let value, !value.isEmpty, value.count <= 200, i > 0,
-                   stagedAXString(children[i - 1], kAXRoleAttribute) == kAXButtonRole,
-                   stagedLabels(children[i - 1]).contains("添加群成员") {
-                    header = candidate; title = value; break
-                }
+            guard let children = stagedAXChildren(outer), let groupIndex = children.firstIndex(where: { stagedAXEqual($0, currentBranch) }), groupIndex > 0 else { return reject("wecom-header-container-unverified") }
+            let facts = children.map { node -> StagedWecomHeaderFact in
+                let role = stagedAXString(node, kAXRoleAttribute) ?? ""
+                let semantic = [kAXStaticTextRole, kAXTextFieldRole, kAXButtonRole].contains(role)
+                return StagedWecomHeaderFact(role: role, value: semantic ? stagedAXString(node, kAXValueAttribute) : nil,
+                                             labels: semantic ? stagedLabels(node) : [])
             }
-            guard header != nil else { return nil }
+            if let legacy = StagedPasteRules.legacyWecomHeader(facts, branchIndex: groupIndex) {
+                // Preserve the self/group routes already observed to work.
+                // The new direct-chat selection proof must not gate these.
+                header = children[legacy.index]; title = legacy.title
+                diagnostics["headerKind"] = legacy.kind; diagnostics["selectedChatProofRequired"] = false
+            } else {
+                guard let selected = stagedConversationSelection(headerContainer: outer, branchIndex: groupIndex, window: window, diagnostics: &diagnostics) else {
+                    return reject("wecom-selected-conversation-unverified")
+                }
+                guard let match = StagedPasteRules.wecomHeader(facts, branchIndex: groupIndex, selectedLabels: stagedSelectedRowLabels(selected.row)), match.kind == "direct" else {
+                    return reject("wecom-header-selection-mismatch")
+                }
+                header = children[match.index]; title = match.title; selection = selected
+                diagnostics["headerKind"] = match.kind; diagnostics["selectedHeaderMatched"] = true
+                diagnostics["selectedChatProofRequired"] = true
+            }
             branch = currentBranch; container = outer
+            if selection != nil {
+                for retained in [header, branch, container].compactMap({ $0 }) { AXUIElementSetMessagingTimeout(retained, 0.06) }
+            }
+        }
+        diagnostics["verifiedWecomComposer"] = header != nil
+        guard StagedPasteRules.emptyChildren(childrenRead, verifiedWecomComposer: header != nil, value: value, count: count, range: range) else {
+            return reject("draft-children-unverified")
+        }
+        // WeCom's observed writable, focused composer may report AXEnabled
+        // false or explicitly omit the attribute. Establish this exception
+        // only after the exact composer/header and exact empty draft checks.
+        let enabledCompatibility = StagedPasteRules.wecomEnabledCompatibility(role: editorRole, verifiedComposer: header != nil,
+                                                                              writable: writable, value: value, count: count, range: range)
+        diagnostics["wecomEnabledCompatibility"] = enabledCompatibility
+        diagnostics["enabledCompatibilityUsed"] = enabledCompatibility && enabled != .enabled
+        guard StagedPasteRules.acceptsEnabled(enabled, verifiedWecomCompatibility: enabledCompatibility, writable: writable) else {
+            return reject(enabled == .disabled ? "editor-disabled" : "editor-enabled-unverified")
         }
         let result = StagedPasteContext(pid: front.processIdentifier, app: app, window: window, editor: editor,
+                                        editorRole: editorRole, wecomEnabledCompatibility: enabledCompatibility,
                                         windowTitle: stagedAXString(window, kAXTitleAttribute), chatHeader: header, chatTitle: title,
-                                        chatBranch: branch, chatContainer: container)
-        return result.sameFocus() ? result : nil
+                                        chatBranch: branch, chatContainer: container, chatSelection: selection)
+        guard result.sameFocus() else { return reject("focus-changed-during-capture") }
+        diagnostics["stage"] = "safe-empty-editor"; diagnostics["accepted"] = true
+        return result
     }
     func sameFocus() -> Bool {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               stagedAXEqual(stagedAXElement(app, kAXFocusedWindowAttribute), window),
               stagedAXEqual(stagedAXElement(app, kAXFocusedUIElementAttribute), editor),
+              stagedAXString(editor, kAXRoleAttribute) == editorRole,
               stagedAXString(editor, kAXSubroleAttribute) != kAXSecureTextFieldSubrole,
               (stagedAXValue(editor, "AXProtectedContent") as? NSNumber)?.boolValue != true,
-              (stagedAXValue(editor, kAXEnabledAttribute) as? NSNumber)?.boolValue == true,
+              stagedAXString(window, kAXSubroleAttribute) == kAXStandardWindowSubrole,
+              stagedAXWritable(editor),
               stagedAXString(window, kAXTitleAttribute) == windowTitle,
               (stagedAXValue(window, "AXSheets") as? [AXUIElement] ?? []).isEmpty else { return false }
         if let chatHeader, let chatTitle, let chatBranch, let chatContainer {
             guard stagedAXEqual(stagedAXElement(chatBranch, kAXParentAttribute), chatContainer),
                   stagedAXChildren(chatContainer)?.contains(where: { stagedAXEqual($0, chatHeader) }) == true,
                   stagedLabels(chatHeader).contains(chatTitle) else { return false }
+            if let chatSelection, !chatSelection.matches(chatTitle) { return false }
         }
-        return true
+        return StagedPasteRules.acceptsEnabled(stagedAXEnabledRead(editor),
+                                               verifiedWecomCompatibility: wecomEnabledCompatibility && chatHeader != nil,
+                                               writable: true)
     }
     func textValue() -> String? {
         guard sameFocus(), let value = stagedAXString(editor, kAXValueAttribute) else { return nil }
@@ -163,9 +464,27 @@ private struct StagedPasteContext {
         return value
     }
     func stillEmpty() -> Bool {
-        guard sameFocus(), stagedAXString(editor, kAXValueAttribute) == "", stagedAXChildren(editor)?.isEmpty == true,
-              let range = stagedAXRange(editor), range.location == 0, range.length == 0 else { return false }
-        return ((stagedAXValue(editor, kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue ?? 0) == 0
+        var diagnostics: [String: Any] = [:]
+        return stillEmpty(diagnostics: &diagnostics)
+    }
+    func stillEmpty(diagnostics: inout [String: Any]) -> Bool {
+        diagnostics = ["accepted": false]
+        diagnostics["enabledState"] = stagedAXEnabledRead(editor).diagnosticName
+        diagnostics["wecomEnabledCompatibility"] = wecomEnabledCompatibility
+        guard sameFocus() else { diagnostics["stage"] = "focus-changed"; return false }
+        let value = stagedAXString(editor, kAXValueAttribute), range = stagedAXRange(editor)
+        let count = stagedAXCharacterCount(editor)
+        let children = stagedAXChildrenRead(editor)
+        diagnostics["childrenState"] = children.diagnosticName
+        diagnostics["characterCountReadable"] = count != nil; diagnostics["characterCountZero"] = count == 0
+        guard value == "" else { diagnostics["stage"] = value == nil ? "editor-value-unreadable" : "draft-not-empty"; return false }
+        guard let range, range.location == 0, range.length == 0 else { diagnostics["stage"] = "selection-not-empty-origin"; return false }
+        guard count == nil || count == 0 else { diagnostics["stage"] = "character-count-not-zero"; return false }
+        guard StagedPasteRules.emptyChildren(children, verifiedWecomComposer: chatHeader != nil, value: value, count: count, range: range) else {
+            diagnostics["stage"] = "draft-children-unverified"; return false
+        }
+        diagnostics["stage"] = "safe-empty-editor"; diagnostics["accepted"] = true
+        return true
     }
     func selectionAtEnd(_ text: String) -> Bool {
         guard let range = stagedAXRange(editor) else { return false }
@@ -209,6 +528,7 @@ final class StagedPasteController {
     private var lastReason = "none"
     private var firstConfirmedMS: Double?
     private var fileGapMS: Double?
+    private var lastFocusCheck: [String: Any] = ["stage": "not-sampled", "accepted": false]
 
     func status() -> [String: Any] {
         var result: [String: Any] = ["state": lastState, "reason": lastReason,
@@ -216,6 +536,10 @@ final class StagedPasteController {
                                    "armed": active != nil, "sent": false]
         if let firstConfirmedMS { result["firstTextConfirmedMs"] = firstConfirmedMS }
         if let fileGapMS { result["confirmedToFilesMs"] = fileGapMS }
+        var focusCheck = lastFocusCheck
+        focusCheck["cacheAvailable"] = cached != nil
+        if let (_, completedAt, _) = cached { focusCheck["cacheAgeMs"] = max(0, ProcessInfo.processInfo.systemUptime - completedAt) * 1000 }
+        result["focusCheck"] = focusCheck
         return result
     }
     func requestPermissions() {
@@ -241,6 +565,7 @@ final class StagedPasteController {
         guard !isSecure else { result["stage"] = "secure-editor-rejected"; return result }
         let text = stagedAXString(editor, kAXValueAttribute), range = stagedAXRange(editor), children = stagedAXChildren(editor)
         result["editorRole"] = role(editor); result["editorEnabled"] = (stagedAXValue(editor, kAXEnabledAttribute) as? NSNumber)?.boolValue == true
+        result["editorEnabledState"] = stagedAXEnabledRead(editor).diagnosticName
         result["valueWritable"] = stagedAXWritable(editor)
         result["valueReadable"] = text != nil; result["valueEmpty"] = text?.isEmpty == true
         result["childrenReadable"] = children != nil; result["childCount"] = children?.count ?? -1
@@ -261,7 +586,9 @@ final class StagedPasteController {
             if stagedAXEqual(parent, window) { break }; current = parent
         }
         result["layers"] = layers
-        result["safeEmptyEditor"] = StagedPasteContext.captureEmpty() != nil
+        var focusCheck: [String: Any] = [:]
+        result["safeEmptyEditor"] = StagedPasteContext.captureEmpty(diagnostics: &focusCheck) != nil
+        result["focusCheck"] = focusCheck
         result["stage"] = result["safeEmptyEditor"] as? Bool == true ? "layout-ok" : "empty-safe-editor-unverified"
         return result
     }
@@ -292,6 +619,7 @@ final class StagedPasteController {
         tap = created; source = runSource
         active = StagedPasteSession(text: orderText, files: files, board: clipboard, original: snapshot)
         firstConfirmedMS = nil; fileGapMS = nil; lastState = "armed"; lastReason = "waiting-for-user-paste"
+        lastFocusCheck = ["stage": "not-sampled", "accepted": false]
         CFRunLoopAddSource(CFRunLoopGetMain(), runSource, .commonModes)
         CGEvent.tapEnable(tap: created, enable: true)
         timer = Timer(timeInterval: 0.005, repeats: true) { [weak self] _ in self?.tick() }
@@ -306,12 +634,20 @@ final class StagedPasteController {
         sampling = true
         let id = active.id, epoch = focusEpoch, began = ProcessInfo.processInfo.systemUptime
         focusQueue.async { [weak self] in
-            let target = StagedPasteContext.captureEmpty()
+            var diagnostics: [String: Any] = [:]
+            let target = StagedPasteContext.captureEmpty(diagnostics: &diagnostics)
+            let completed = ProcessInfo.processInfo.systemUptime
+            diagnostics["durationMs"] = (completed - began) * 1000
+            let completedDiagnostics = diagnostics
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.sampling = false
                 guard self.active?.id == id, self.active?.started == nil, self.focusEpoch == epoch else { return }
-                self.cached = target.map { ($0, began, epoch) }
+                // Capture itself may take longer than the cache lifetime.
+                // Its final sameFocus check establishes identity at completion;
+                // the user's key still rechecks focus and the exact empty draft.
+                self.cached = target.map { ($0, completed, epoch) }
+                self.lastFocusCheck = completedDiagnostics
             }
         }
     }
@@ -357,10 +693,24 @@ final class StagedPasteController {
         }
         // The expensive structural walk runs outside the event tap. At the
         // actual user key we recheck the same editor's identity and empty value.
-        guard let (context, sampledAt, epoch) = cached, epoch == focusEpoch,
-              ProcessInfo.processInfo.systemUptime - sampledAt < 0.4, context.stillEmpty() else {
+        guard let (context, sampledAt, epoch) = cached else {
+            lastFocusCheck["pasteGate"] = "focus-cache-missing"
             stop(state: "standard-paste", reason: "empty-safe-editor-unverified", restore: false); return Unmanaged.passUnretained(event)
         }
+        let now = ProcessInfo.processInfo.systemUptime
+        lastFocusCheck["pasteCacheAgeMs"] = max(0, now - sampledAt) * 1000
+        guard epoch == focusEpoch, StagedPasteRules.freshSample(completedAt: sampledAt, now: now) else {
+            lastFocusCheck["pasteGate"] = epoch == focusEpoch ? "focus-cache-expired" : "focus-cache-invalidated"
+            stop(state: "standard-paste", reason: "empty-safe-editor-unverified", restore: false); return Unmanaged.passUnretained(event)
+        }
+        var recheck: [String: Any] = [:]
+        let empty = context.stillEmpty(diagnostics: &recheck)
+        lastFocusCheck["pasteRecheck"] = recheck
+        guard empty else {
+            lastFocusCheck["pasteGate"] = "empty-editor-recheck-failed"
+            stop(state: "standard-paste", reason: "empty-safe-editor-unverified", restore: false); return Unmanaged.passUnretained(event)
+        }
+        lastFocusCheck["pasteGate"] = "accepted"
         guard session.board.changeCount == session.count, context.sameFocus() else {
             stop(state: "stopped", reason: "focus-or-copy-changed", restore: false); return Unmanaged.passUnretained(event)
         }
@@ -432,6 +782,76 @@ final class StagedPasteController {
         try require(!StagedPasteRules.chord(key: 36, command: true, shift: false, option: false, control: false), "Return accepted")
         try require(!StagedPasteRules.chord(key: 9, command: true, shift: true, option: false, control: false), "alternate chord accepted")
         let zero = CFRange(location: 0, length: 0)
+        func headerFact(_ role: String, _ value: String? = nil, _ labels: [String] = []) -> StagedWecomHeaderFact {
+            StagedWecomHeaderFact(role: role, value: value, labels: labels.isEmpty ? value.map { [$0] } ?? [] : labels)
+        }
+        // Fixtures mirror the observed self/group/direct header roles. Names
+        // are synthetic and the selector must accept any matching chat title.
+        let directFixture = [headerFact(kAXSplitterRole), headerFact(kAXImageRole), headerFact(kAXButtonRole, nil, ["添加群成员"]),
+                             headerFact(kAXStaticTextRole, "示例联系人"), headerFact(kAXButtonRole, nil, ["问大圆"]), headerFact(kAXSplitGroupRole)]
+        let directRawFixture = [headerFact(kAXButtonRole), headerFact(kAXTextFieldRole, ""), headerFact(kAXScrollAreaRole),
+                                headerFact(kAXSplitterRole), headerFact(kAXImageRole), headerFact(kAXButtonRole, nil, ["添加群成员"]),
+                                headerFact(kAXStaticTextRole, "另一个示例联系人"), headerFact(kAXButtonRole, nil, ["问大圆"]), headerFact(kAXSplitGroupRole)]
+        let groupFixture = [headerFact(kAXImageRole), headerFact(kAXButtonRole, nil, ["添加群成员"]),
+                            headerFact(kAXTextFieldRole, "示例工作群"), headerFact(kAXButtonRole), headerFact(kAXSplitGroupRole)]
+        let selfFixture = [headerFact(kAXButtonRole), headerFact(kAXTextFieldRole, ""), headerFact(kAXScrollAreaRole),
+                           headerFact(kAXSplitterRole), headerFact(kAXImageRole), headerFact(kAXStaticTextRole, "文件传输助手"), headerFact(kAXSplitGroupRole)]
+        try require(StagedPasteRules.wecomHeader(directFixture, branchIndex: 5, selectedLabels: ["示例联系人 预览甲", "12:00"])?.kind == "direct", "direct header fixture rejected")
+        try require(StagedPasteRules.wecomHeader(directRawFixture, branchIndex: 8, selectedLabels: ["另一个示例联系人 预览甲"])?.index == 6 &&
+                    StagedPasteRules.primaryConversationScrollIndices(directRawFixture.map { $0.role }, branchIndex: 8) == [2], "in-container primary conversation fixture rejected")
+        try require(StagedPasteRules.primaryConversationScrollIndices([kAXButtonRole, kAXScrollAreaRole, kAXSplitterRole, kAXScrollAreaRole, kAXSplitGroupRole], branchIndex: 4) == [1] &&
+                    StagedPasteRules.primaryConversationScrollIndices([kAXScrollAreaRole, kAXSplitGroupRole], branchIndex: 1) == nil,
+                    "unrelated navigation or detail scroll included in primary list")
+        try require(StagedPasteRules.wecomHeader(groupFixture, branchIndex: 4, selectedLabels: ["示例工作群\n预览甲"])?.kind == "group", "group header fixture rejected")
+        try require(StagedPasteRules.wecomHeader(selfFixture, branchIndex: 6, selectedLabels: ["文件传输助手 预览甲"])?.kind == "self", "self header fixture rejected")
+        try require(StagedPasteRules.legacyWecomHeader(selfFixture, branchIndex: 6)?.kind == "self" &&
+                    StagedPasteRules.legacyWecomHeader(groupFixture, branchIndex: 4)?.kind == "group" &&
+                    StagedPasteRules.legacyWecomHeader(directFixture, branchIndex: 5) == nil, "verified legacy route changed or direct bypassed selection")
+        try require(StagedPasteRules.wecomHeader(directFixture, branchIndex: 5, selectedLabels: ["示例联系人 变化后的预览", "13:00"])?.index == 3,
+                    "dynamic preview changed chat identity")
+        try require(StagedPasteRules.wecomHeader(directFixture, branchIndex: 5, selectedLabels: ["示例联系人甲 预览"]) == nil &&
+                    StagedPasteRules.wecomHeader(directFixture, branchIndex: 5, selectedLabels: ["其他联系人 示例联系人"]) == nil &&
+                    StagedPasteRules.wecomHeader(directFixture, branchIndex: 5, selectedLabels: []) == nil, "wrong or absent selected chat accepted")
+        let noteFixture = [headerFact(kAXTextAreaRole, "示例联系人"), headerFact(kAXStaticTextRole, "示例联系人"), headerFact(kAXSplitGroupRole)]
+        try require(StagedPasteRules.wecomHeader(noteFixture, branchIndex: 2, selectedLabels: ["示例联系人 预览"]) == nil, "unbounded static/note title accepted")
+        let ambiguousFixture = [headerFact(kAXButtonRole, nil, ["添加群成员"]), headerFact(kAXStaticTextRole, "同名示例"),
+                                headerFact(kAXButtonRole, nil, ["添加群成员"]), headerFact(kAXTextFieldRole, "同名示例"), headerFact(kAXSplitGroupRole)]
+        try require(StagedPasteRules.wecomHeader(ambiguousFixture, branchIndex: 4, selectedLabels: ["同名示例 预览"]) == nil, "ambiguous headers accepted")
+        let verifiedWecom = StagedPasteRules.wecomEnabledCompatibility(role: kAXTextAreaRole, verifiedComposer: true,
+                                                                      writable: true, value: "", count: 0, range: zero)
+        try require(verifiedWecom, "verified WeCom enabled compatibility rejected")
+        for enabled in [StagedEnabledRead.disabled, .unsupported, .noValue] {
+            try require(StagedPasteRules.acceptsEnabled(enabled, verifiedWecomCompatibility: verifiedWecom, writable: true), "known WeCom enabled representation rejected")
+            try require(!StagedPasteRules.acceptsEnabled(enabled, verifiedWecomCompatibility: false, writable: true) &&
+                        !StagedPasteRules.acceptsEnabled(enabled, verifiedWecomCompatibility: true, writable: false), "non-WeCom or read-only enabled exception accepted")
+        }
+        try require(!StagedPasteRules.acceptsEnabled(.failed, verifiedWecomCompatibility: true, writable: true) &&
+                    StagedPasteRules.acceptsEnabled(.enabled, verifiedWecomCompatibility: false, writable: true), "enabled errors or ordinary true handled incorrectly")
+        try require(!StagedPasteRules.wecomEnabledCompatibility(role: kAXTextFieldRole, verifiedComposer: true, writable: true, value: "", count: 0, range: zero) &&
+                    !StagedPasteRules.wecomEnabledCompatibility(role: kAXTextAreaRole, verifiedComposer: false, writable: true, value: "", count: 0, range: zero) &&
+                    !StagedPasteRules.wecomEnabledCompatibility(role: kAXTextAreaRole, verifiedComposer: true, writable: false, value: "", count: 0, range: zero) &&
+                    !StagedPasteRules.wecomEnabledCompatibility(role: kAXTextAreaRole, verifiedComposer: true, writable: true, value: "draft", count: 0, range: zero) &&
+                    !StagedPasteRules.wecomEnabledCompatibility(role: kAXTextAreaRole, verifiedComposer: true, writable: true, value: "", count: nil, range: zero) &&
+                    !StagedPasteRules.wecomEnabledCompatibility(role: kAXTextAreaRole, verifiedComposer: true, writable: true, value: "", count: 1, range: zero) &&
+                    !StagedPasteRules.wecomEnabledCompatibility(role: kAXTextAreaRole, verifiedComposer: true, writable: true, value: "", count: 0, range: nil), "unverified composer enabled exception accepted")
+        // A slow structural capture still yields a fresh observation when it
+        // completes; queue delay after completion must continue to expire it.
+        try require(StagedPasteRules.freshSample(completedAt: 11, now: 11.1) &&
+                    !StagedPasteRules.freshSample(completedAt: 10, now: 11.1) &&
+                    !StagedPasteRules.freshSample(completedAt: 11, now: 11.5), "completion freshness invalid")
+        for children in [StagedChildrenRead.unsupported, .noValue] {
+            try require(StagedPasteRules.emptyChildren(children, verifiedWecomComposer: true, value: "", count: 0, range: zero), "verified WeCom leaf rejected")
+            try require(!StagedPasteRules.emptyChildren(children, verifiedWecomComposer: false, value: "", count: 0, range: zero), "unknown ordinary leaf accepted")
+            try require(!StagedPasteRules.emptyChildren(children, verifiedWecomComposer: true, value: "", count: nil, range: zero) &&
+                        !StagedPasteRules.emptyChildren(children, verifiedWecomComposer: true, value: nil, count: 0, range: zero) &&
+                        !StagedPasteRules.emptyChildren(children, verifiedWecomComposer: true, value: " ", count: 0, range: zero) &&
+                        !StagedPasteRules.emptyChildren(children, verifiedWecomComposer: true, value: "", count: 1, range: zero) &&
+                        !StagedPasteRules.emptyChildren(children, verifiedWecomComposer: true, value: "", count: 0, range: nil) &&
+                        !StagedPasteRules.emptyChildren(children, verifiedWecomComposer: true, value: "", count: 0, range: CFRange(location: 1, length: 0)), "unverified WeCom draft accepted")
+        }
+        try require(!StagedPasteRules.emptyChildren(.failed, verifiedWecomComposer: true, value: "", count: 0, range: zero) &&
+                    !StagedPasteRules.emptyChildren(.count(1), verifiedWecomComposer: true, value: "", count: 0, range: zero) &&
+                    StagedPasteRules.emptyChildren(.count(0), verifiedWecomComposer: false, value: "", count: nil, range: zero), "children error handling invalid")
         func safe(_ value: String?, _ children: Int?, _ secure: Bool = false, _ modal: Bool = false) -> Bool {
             StagedPasteRules.safeEditor(role: kAXTextAreaRole, subrole: secure ? kAXSecureTextFieldSubrole : "", enabled: true, writable: true,
                                        value: value, childCount: children, range: zero, count: nil, modal: modal)
@@ -453,6 +873,9 @@ final class StagedPasteController {
             let flags = (0..<6).map { $0 != bad }
             try require(!StagedPasteRules.mayPostFiles(confirmed: flags[0], vUp: flags[1], commandUp: flags[2], sameFocus: flags[3], ownsClipboard: flags[4], interrupted: !flags[5]), "unsafe stage accepted")
         }
-        return ["ok": true, "pureStateTests": true, "systemClipboardUnchanged": true, "eventTapCreated": false, "targetApplicationAccessed": false, "sent": false]
+        return ["ok": true, "pureStateTests": true, "samplingCompletionFreshness": true, "wecomLeafToleranceBounded": true,
+                "wecomEnabledCompatibilityBounded": true,
+                "wecomHeaderFixtures": true,
+                "systemClipboardUnchanged": true, "eventTapCreated": false, "targetApplicationAccessed": false, "sent": false]
     }
 }

@@ -13,7 +13,7 @@ let allowedOrigins: Set<String> = [
 ]
 let port: UInt16 = 47831
 let maximumBody = 24 * 1024 * 1024
-let helperVersion = "1.5.4"
+let helperVersion = "1.5.7"
 let helperCapabilities = ["order-text-and-files", "logo-plt-filename", "product-image-search", "product-image-cache", "rich-order-text-and-files", "user-staged-paste"] + { () -> [String] in
     if #available(macOS 14.0, *) { return ["product-image-subject"] }
     return []
