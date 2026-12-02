@@ -82,7 +82,7 @@
             </section>
 
             <section class="panel logo-panel" aria-labelledby="logo-heading">
-              <div class="panel-heading"><div><span class="section-kicker">素材</span><h2 id="logo-heading">文字与 LOGO</h2></div><button id="clearLogo" class="text-button subtle" type="button" disabled title="删除选中文字或图案（Delete / Backspace）">删除选中</button></div>
+              <div class="panel-heading"><div><span class="section-kicker">素材</span><h2 id="logo-heading">文字与 LOGO</h2></div><button id="clearLogo" class="text-button subtle" type="button" disabled title="删除选中的文字或图案，可同时删除多个（Delete / Backspace）">删除选中</button></div>
               <div class="logo-source-switch" role="group" aria-label="添加文字或图案"><button id="addImageLogo" class="logo-source-button" type="button">加图案</button><button id="addTextLogo" class="logo-source-button" type="button">加文字</button></div>
               <button id="addFoodMotif" class="btn btn-secondary full-width food-motif-entry" type="button">餐饮小图案 · 200款</button>
               <div class="logo-appearance-controls" role="group" aria-label="标识效果与颜色">
@@ -124,11 +124,11 @@
             <div id="previewPanel" class="panel canvas-panel">
               <div class="canvas-header"><div><span class="section-kicker">效果预览</span><h2 id="preview-heading"><span id="selectedProductName">选择一款产品</span></h2></div><select id="productViewSelect" class="product-view-select" aria-label="切换产品照片或加工面" hidden></select></div>
               <div id="printAreaInfo" class="print-area-info" hidden>实际尺寸与可加工区域以产品模板为准。</div>
-              <div class="editor-tools" role="group" aria-label="对象编辑工具"><button id="toolSelect" class="editor-tool-button" type="button" aria-pressed="true">选择 / 移动</button><button id="toolPlace" class="editor-tool-button" type="button" aria-pressed="false">点放置</button><button id="toolPan" class="editor-tool-button" type="button" aria-pressed="false" title="拖动产品或空白处查看；也可按住空格拖动">拖动产品</button><button id="fitProductView" class="editor-tool-button" type="button" title="缩回整张产品图">完整产品</button><button id="transformMode" class="editor-tool-button" type="button" title="再次点击选中对象切换旋转">缩放模式</button><label class="editor-outline-toggle"><input id="outlineView" type="checkbox">轮廓查看</label><button id="deleteSelectedArtwork" class="editor-tool-button" type="button" disabled title="只删除选中的文字或图案（Delete / Backspace）">删除选中</button><button id="bowlSurfacePreview" class="editor-tool-button" type="button" disabled aria-pressed="false">碗内贴合</button><span class="editor-tool-help">拖产品查看 · 拖 LOGO 移动 · 滚轮缩放</span></div>
+              <div class="editor-tools" role="group" aria-label="对象编辑工具"><button id="toolSelect" class="editor-tool-button" type="button" aria-pressed="true">选择 / 移动</button><button id="selectAllArtwork" class="editor-tool-button" type="button" disabled title="全选文字和图案后一起移动（Ctrl+A / ⌘A）">全选 LOGO</button><button id="toolPlace" class="editor-tool-button" type="button" aria-pressed="false">点放置</button><button id="toolPan" class="editor-tool-button" type="button" aria-pressed="false" title="拖动产品或空白处查看；也可按住空格拖动">拖动产品</button><button id="fitProductView" class="editor-tool-button" type="button" title="缩回整张产品图">完整产品</button><button id="transformMode" class="editor-tool-button" type="button" title="再次点击选中对象切换旋转">缩放模式</button><label class="editor-outline-toggle"><input id="outlineView" type="checkbox">轮廓查看</label><button id="deleteSelectedArtwork" class="editor-tool-button" type="button" disabled title="删除选中的文字或图案，可同时删除多个（Delete / Backspace）">删除选中</button><button id="bowlSurfacePreview" class="editor-tool-button" type="button" disabled aria-pressed="false">碗内贴合</button><span class="editor-tool-help">拖产品查看 · 全选后一起移动 · Shift 点选 · 滚轮缩放</span></div>
 
               <div class="stage-viewport">
                 <div class="stage-board stage-shell">
-                  <canvas id="stageCanvas" width="1200" height="900" tabindex="0" aria-label="产品与 LOGO 效果编辑画布，拖动产品查看，拖动 LOGO 移动图案"></canvas>
+                  <canvas id="stageCanvas" width="1200" height="900" tabindex="0" aria-label="产品与 LOGO 效果编辑画布，拖动产品查看，全选后一起移动，Shift 点选，滚轮缩放"></canvas>
                   <div id="stageEmpty" class="stage-empty"><span class="stage-empty-icon"><svg class="icon"><use href="#i-image"/></svg></span><h3>从一款产品开始</h3><p>选择产品，放入客户 LOGO，<br>在这里调整大小与位置。</p></div>
                 </div>
               </div>
@@ -225,6 +225,6 @@
   </dialog>
   <dialog id="orderScreenshotDialog" class="order-screenshot-dialog" aria-labelledby="orderScreenshotTitle"><div class="dialog-head"><h2 id="orderScreenshotTitle">订单截图</h2><button id="closeOrderScreenshot" class="btn btn-quiet" type="button">关闭</button></div><img id="orderScreenshotLarge" alt="订单截图放大预览"></dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app-loader.js?v=cc7e9c74d5a7"></script>
+  <script type="module" src="./app-loader.js?v=baf8e4dd1cdb"></script>
 </body>
 </html>

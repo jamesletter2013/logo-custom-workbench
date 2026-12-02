@@ -9,7 +9,15 @@ const source = await readFile(new URL('../web/app.js', import.meta.url), 'utf8')
 // Exercise the app's actual handlers with browser services replaced at their
 // boundary; the tests do not duplicate the deletion or keyboard logic.
 const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+function appFunction(name) {
+  const start = new RegExp(`^(?:async )?function ${name}\\(`, 'm').exec(source);
+  assert.ok(start, `missing app function ${name}`);
+  const tail = source.slice(start.index), next = /\n(?:(?:async )?function |canvas\.addEventListener\()/g;
+  next.lastIndex = 1; const end = next.exec(tail);
+  return tail.slice(0, end ? end.index : tail.length);
+}
 const handlers = [
+  appFunction('selectedArtworks'),
   section('async function saveProject(', 'function sourceTracedArtwork('),
   section('function sourceTracedArtwork(', 'function artworkEntries('),
   section('function syncArtworkPreview(', 'function renderArtworkList('),
@@ -37,7 +45,7 @@ function fixture({ ids = ['a', 'b', 'c'], active = ids[1] || ids[0] } = {}) {
     clone: structuredClone, now: () => '2026-12-01T01:00:00.000Z',
     $: element, document: { querySelector: () => dialogOpen ? {} : null }, canvas,
     loading: false, confirmationPending: false, logoPending: false, tracePending: false, productViewPending: false,
-    objectSelected: true, objectTransformMode: 'rotate', editorTool: 'select',
+    objectSelected: true, selectedArtworkIds: new Set(), objectTransformMode: 'rotate', editorTool: 'select',
     logoUploadGeneration: 5, traceGeneration: 12, logoImage: {}, traceTimer: 88, saveTimer: null,
     storageErrorShown: false, trace: rawTrace,
     drag: { moved: true, mode: 'move', wasSelected: true },
@@ -199,4 +207,42 @@ test('a stale active ID or empty active object cannot delete a fallback object',
     assert.deepEqual(structuredClone(c.project), before);
     assert.equal(f.calls.length, 0);
   }
+});
+
+test('Delete removes every selected artwork in one revision and saves only the untouched survivor', async () => {
+  const f = fixture(), { context: c } = f;
+  c.selectedArtworkIds = new Set(['a', 'b']);
+  const survivor = structuredClone(c.project.objects.find(object => object.id === 'c'));
+  const event = f.event();
+  assert.equal(c.deleteArtworkOnKey(event), true);
+  assert.equal(event.defaultPrevented, true);
+  assert.deepEqual(structuredClone(c.project.objects), [survivor]);
+  assert.equal(c.project.activeObjectId, 'c');
+  assert.equal(c.project.revision, 10);
+  assert.equal(c.project.confirmed, null);
+  assert.equal(c.artworkTraces.has('a'), false);
+  assert.equal(c.artworkTraces.has('b'), false);
+  assert.equal(c.artworkTraces.has('c'), true);
+  assert.deepEqual(Array.from(c.selectedArtworks(), object => object.id), ['c']);
+  await f.save();
+  assert.deepEqual(f.writes.find(write => write.store === 'projects').value.objects, [survivor]);
+  assert.deepEqual(f.errors, []);
+});
+
+test('deleting a full multi-selection leaves an empty reusable object and clears the export name', async () => {
+  const f = fixture(), { context: c } = f;
+  c.selectedArtworkIds = new Set(c.project.objects.map(object => object.id));
+  c.project.logoExportName = '旧店名';
+  assert.equal(c.deleteArtworkOnKey(f.event('Backspace')), true);
+  assert.equal(c.project.objects.length, 1);
+  assert.equal(c.project.logoData, null);
+  assert.equal(c.project.logoExportName, '');
+  assert.equal(c.objectSelected, false);
+  assert.equal(c.project.revision, 10);
+  assert.equal(c.artworkTraces.size, 0);
+  assert.deepEqual(Array.from(c.selectedArtworks()), []);
+  assert.equal(c.appendArtwork(), c.project.objects[0]);
+  await f.save();
+  assert.equal(hydrateProject(f.writes.find(write => write.store === 'projects').value).logoData, null);
+  assert.deepEqual(f.errors, []);
 });

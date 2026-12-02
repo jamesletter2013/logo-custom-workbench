@@ -15,12 +15,12 @@ function appFunction(name){
   return tail.slice(0,end?end.index:tail.length);
 }
 const names=['geometry','photoPositionFrame','displayPosition','moveLogoTo','setDisplayPosition','pickGeometry','updateCamera','zoomPreview','fitProductPreview','focusLogoPreview','setSurfacePreview','toggleSurfaceEditing','prepareSurfaceEditing',
-  'scenePoint','hitArtwork','selectionHandles','handleAt','startViewPan'];
+  'scenePoint','hitArtwork','selectionHandles','handleAt','startViewPan','corners','selectedArtworks','selectArtwork','selectAllArtwork','selectAllArtworkOnKey','selectionGeometry'];
 const pointerStart=source.search(/canvas\.addEventListener\('pointer(?:enter|down)'/);
 const pointerEnd=source.indexOf('async function proofBlob(',pointerStart);
 assert.ok(pointerStart>=0&&pointerEnd>pointerStart);
 const controllerSource=names.map(appFunction).join('\n')+'\n'+source.slice(pointerStart,pointerEnd);
-const controlsSource=source.split('\n').filter(line=>line.includes("$('bowlSurfacePreview').onclick=")||line.includes("for(const [id,tool]of [['toolSelect'")||line.trim().startsWith("$('resetPlacement').onclick=")||line.trim().startsWith("$('zoomProduct').onclick=")||line.trim().startsWith("window.addEventListener('keydown'")||line.trim().startsWith("window.addEventListener('keyup'")).join('\n');
+const controlsSource=source.split('\n').filter(line=>line.includes("$('bowlSurfacePreview').onclick=")||line.includes("$('selectAllArtwork').onclick=")||line.includes("for(const [id,tool]of [['toolSelect'")||line.trim().startsWith("$('resetPlacement').onclick=")||line.trim().startsWith("$('zoomProduct').onclick=")||line.trim().startsWith("window.addEventListener('keydown'")||line.trim().startsWith("window.addEventListener('keyup'")).join('\n');
 const zoomDisabledSource=source.split('\n').find(line=>line.includes("$('zoomLogo').disabled="));
 const rawTrace={rings:[[[0,0],[100,0],[100,40],[0,40],[0,0]]],bounds:{minX:0,minY:0,maxX:100,maxY:40,width:100,height:40}};
 const viewport={width:1100,height:700},photo={width:2000,height:1600};
@@ -38,12 +38,13 @@ function fixture(){
   const context=vm.createContext({canvas,window:{addEventListener(type,fn){if(!windowHandlers.has(type))windowHandlers.set(type,[]);windowHandlers.get(type).push(fn);}},document:documentStub,
     project,activeArtwork,trace:rawTrace,selectedProduct:{area:{x:.2,y:.25,width:.6,height:.5,rotationDeg:20},maxWidthMm:120,maxHeightMm:80},
     productImage:{naturalWidth:photo.width,naturalHeight:photo.height},zoom:1,viewCenter:null,viewPan:null,spacePanning:false,previewExpanded:false,previewPointerInside:false,
-    scene:cameraScene(viewport,photo),drag:null,loading:false,logoPending:false,tracePending:false,productViewPending:false,objectSelected:true,objectTransformMode:'scale',editorTool:'select',
+    scene:cameraScene(viewport,photo),drag:null,loading:false,logoPending:false,tracePending:false,productViewPending:false,confirmationPending:false,objectSelected:true,selectedArtworkIds:new Set(),objectTransformMode:'scale',editorTool:'select',
     surfaceTool,arcTool:{active:false,dragging:false,deactivate(){this.active=false;calls.push('arc-deactivate');}},
     cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing,pickHandles,resizePickBox,
     clone:structuredClone,clamp:(n,a,b)=>Math.max(a,Math.min(b,n)),$:element,setText:(id,value)=>{element(id).textContent=value;},
     artworkEntries:()=>context.project.objects.filter(object=>object.logoData).map(object=>({object,trace:rawTrace})),
-    selectArtwork:async id=>{selectionCalls.push(id);context.project.activeObjectId=id;context.trace=context.project.logoData?rawTrace:null;context.objectSelected=true;context.objectTransformMode='scale';},
+    traceTimer:null,traceGeneration:0,logoUploadGeneration:0,clearTimeout(){},tracedArtwork:object=>object.logoData?rawTrace:null,
+    syncArtworkPreview:()=>calls.push('artwork-preview'),runTrace:async()=>calls.push('trace'),
     syncInputs:()=>calls.push('inputs'),syncStatus:()=>calls.push('status'),scheduleSave:()=>calls.push('save'),
     edited:reason=>{context.project.revision++;context.project.confirmed=null;calls.push(['edited',reason]);},
     errorToast:error=>errors.push(error),toast:message=>calls.push(['toast',message]),deleteArtworkOnKey:()=>false,
@@ -52,6 +53,7 @@ function fixture(){
     endViewGesture(){},toggleLargePreview(){},
   });
   vm.runInContext(controllerSource+'\n'+controlsSource,context,{filename:'actual-preview-app-controller.js'});
+  const selectArtwork=context.selectArtwork;context.selectArtwork=(...args)=>{selectionCalls.push(args[0]);return selectArtwork(...args);};
   const event=(type,values={})=>({type,button:0,pointerId:1,target:canvas,currentTarget:canvas,clientX:400,clientY:300,defaultPrevented:false,
     preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation(){this.stopped=true;},...values});
   const fire=(type,values={})=>{const e=event(type,values);for(const {fn}of [...(handlers.get(type)||[])].sort((a,b)=>Number(b.capture)-Number(a.capture))){fn(e);if(e.stopped)break;}return e;};
@@ -243,4 +245,172 @@ test('ordinary selection still supports its existing click-to-rotate behavior ou
   f.fire('pointerdown',point);f.fire('pointerup',point);assert.equal(c.objectTransformMode,'rotate');
   f.fire('pointerdown',point);f.fire('pointerup',point);assert.equal(c.objectTransformMode,'scale');
   assert.deepEqual(structuredClone(c.project),before);
+});
+
+test('the select-all button selects only artwork and exits shape tools without editing the design',()=>{
+  const f=fixture(),c=f.context;
+  c.project.objects.push(createArtwork({id:'empty'}));
+  c.editorTool='pan';c.arcTool.active=true;c.surfaceTool.active=true;
+  const before=structuredClone(c.project);
+  f.element('selectAllArtwork').onclick();
+  assert.deepEqual(Array.from(c.selectedArtworks(),object=>object.id),['a','b']);
+  assert.equal(c.objectSelected,true);assert.equal(c.editorTool,'select');
+  assert.equal(c.arcTool.active,false);assert.equal(c.surfaceTool.active,false);
+  assert.equal(c.document.activeElement,f.canvas);
+  assert.deepEqual(structuredClone(c.project),before);
+  assert.equal(f.calls.some(call=>Array.isArray(call)&&call[0]==='edited'),false);
+});
+
+test('Ctrl+A and Cmd+A select all from the canvas while inputs and dialogs retain normal select-all',()=>{
+  for(const modifier of ['ctrlKey','metaKey']){
+    const f=fixture(),c=f.context,before=structuredClone(c.project);
+    const event=f.fire('keydown',{key:'a',code:'KeyA',[modifier]:true});
+    assert.equal(event.defaultPrevented,true);
+    assert.deepEqual(Array.from(c.selectedArtworks(),object=>object.id),['a','b']);
+    assert.deepEqual(structuredClone(c.project),before);
+  }
+  const rowFixture=fixture(),row={closest:selector=>selector==='#artworkList'?row:null};
+  const rowEvent={key:'A',metaKey:true,target:row,preventDefault(){this.defaultPrevented=true;}};
+  assert.equal(rowFixture.context.selectAllArtworkOnKey(rowEvent),true);
+  assert.equal(rowEvent.defaultPrevented,true);
+  assert.deepEqual(Array.from(rowFixture.context.selectedArtworks(),object=>object.id),['a','b']);
+  for(const kind of ['input','textarea','contenteditable','button','dialog','hidden','busy']){
+    const f=fixture(),c=f.context,before=structuredClone(c.project);
+    const input=f.element(kind);input.editable=true;
+    if(kind==='dialog')c.document.querySelector=()=>({open:true});
+    if(kind==='hidden')f.element('workspaceView').hidden=true;
+    if(kind==='busy')c.logoPending=true;
+    const target=['dialog','hidden','busy'].includes(kind)?f.canvas:input;
+    c.document.activeElement=target;
+    const event=f.fire('keydown',{key:'a',code:'KeyA',ctrlKey:true,target});
+    assert.equal(event.defaultPrevented,false,kind);
+    assert.deepEqual(Array.from(c.selectedArtworks(),object=>object.id),['a'],kind);
+    assert.deepEqual(structuredClone(c.project),before);
+  }
+});
+
+test('Shift clicks add and remove artwork and the final removal clears selection without editing placements',()=>{
+  const f=fixture(),c=f.context,placements=c.project.objects.map(object=>structuredClone(object.placement));
+  const click=object=>{const g=c.geometry(object.placement,rawTrace),point=f.client(g.cx,g.cy);f.fire('pointerdown',{...point,shiftKey:true});f.fire('pointerup',{...point,shiftKey:true});};
+  click(c.project.objects[1]);
+  assert.deepEqual(Array.from(c.selectedArtworks(),object=>object.id),['a','b']);
+  click(c.project.objects[1]);
+  assert.deepEqual(Array.from(c.selectedArtworks(),object=>object.id),['a']);
+  click(c.project.objects[0]);
+  assert.equal(c.objectSelected,false);
+  assert.deepEqual(Array.from(c.selectedArtworks()),[]);
+  assert.deepEqual(c.project.objects.map(object=>structuredClone(object.placement)),placements);
+  assert.equal(c.project.revision,12);assert.equal(c.project.confirmed.revision,12);
+  assert.deepEqual(f.errors,[]);
+});
+
+test('dragging either selected LOGO translates the selected pair exactly at any zoom and preserves their shapes',()=>{
+  for(const zoom of [.5,2,12])for(const hitId of ['a','b']){
+    const f=fixture(),c=f.context;
+    c.project.objects[0].placement.surfacePreview={...SURFACE_DEFAULTS,curve:.2};
+    c.selectAllArtwork();
+    c.project.objects.push(createArtwork({id:'unselected',logoData:'data:image/png;base64,Yw==',placement:{...createArtwork().placement,x:-100,y:80}}));
+    f.setCamera(zoom,{x:1120,y:730});
+    const before=c.project.objects.map(object=>structuredClone(object.placement));
+    const object=c.project.objects.find(object=>object.id===hitId),g=c.geometry(object.placement,rawTrace),start=f.client(g.cx,g.cy),scale=c.scene.scale;
+    const dxCss=42,dyCss=-27,dx=dxCss/scale,dy=dyCss/scale,a=g.area;
+    const deltaX=(dx*Math.cos(a.angle)+dy*Math.sin(a.angle))/a.width*c.selectedProduct.maxWidthMm;
+    const deltaY=(-dx*Math.sin(a.angle)+dy*Math.cos(a.angle))/a.height*c.selectedProduct.maxHeightMm;
+    f.fire('pointerdown',start);assert.ok(c.drag);assert.equal(c.drag.mode,'move');
+    assert.deepEqual(Array.from(c.selectedArtworks(),item=>item.id),['a','b']);
+    f.fire('pointermove',{clientX:start.clientX+dxCss/2,clientY:start.clientY+dyCss/2});
+    f.fire('pointermove',{clientX:start.clientX+dxCss,clientY:start.clientY+dyCss});
+    f.fire('pointerup',{clientX:start.clientX+dxCss,clientY:start.clientY+dyCss});
+    for(let index=0;index<2;index++){
+      const placement=c.project.objects[index].placement;
+      near(placement.x,before[index].x+deltaX);near(placement.y,before[index].y+deltaY);
+      assert.deepEqual({...structuredClone(placement),x:before[index].x,y:before[index].y},before[index]);
+    }
+    assert.deepEqual(structuredClone(c.project.objects[2].placement),before[2]);
+    near(c.project.objects[1].placement.x-c.project.objects[0].placement.x,before[1].x-before[0].x);
+    near(c.project.objects[1].placement.y-c.project.objects[0].placement.y,before[1].y-before[0].y);
+    assert.equal(c.project.revision,13);assert.equal(c.project.confirmed,null);assert.equal(c.drag,null);
+    assert.deepEqual(f.errors,[]);
+  }
+});
+
+test('the joint selection bounds contain rotated and curved artwork and expose no resize or rotation handle',()=>{
+  const f=fixture(),c=f.context;c.project.objects[0].placement.surfacePreview={...SURFACE_DEFAULTS,curve:.35};
+  c.selectAllArtwork();const joint=c.selectionGeometry();assert.ok(joint);assert.equal(joint.angle,0);
+  for(const object of c.selectedArtworks()){
+    const g=surfaceBounds(c.geometry(object.placement,rawTrace),object.placement.surfacePreview);
+    for(const point of c.corners(g)){
+      assert.ok(Math.abs(point.x-joint.cx)<=joint.width/2+1e-7);
+      assert.ok(Math.abs(point.y-joint.cy)<=joint.height/2+1e-7);
+    }
+  }
+  for(const mode of ['scale','rotate']){
+    c.objectTransformMode=mode;
+    for(const handle of c.selectionHandles(joint))assert.equal(c.handleAt(joint,handle),null);
+  }
+});
+
+test('arrow keys nudge every selected LOGO together in image coordinates without changing their spacing',()=>{
+  for(const largeStep of [false,true]){
+    const f=fixture(),c=f.context;c.selectAllArtwork();
+    const frame=c.photoPositionFrame(),before=c.project.objects.map(object=>c.geometry(object.placement,rawTrace));
+    const event=f.fire('keydown',{key:'ArrowRight',shiftKey:largeStep});assert.equal(event.defaultPrevented,true);
+    c.project.objects.forEach((object,index)=>{const after=c.geometry(object.placement,rawTrace);near(after.cx,before[index].cx+(largeStep?1:.1)*frame.scaleX);near(after.cy,before[index].cy);near(after.width,before[index].width);near(after.height,before[index].height);near(after.angle,before[index].angle);});
+    assert.equal(c.project.revision,13);assert.equal(c.project.confirmed,null);
+  }
+});
+
+test('product panning preserves a multiple selection and a background click clears every selection',()=>{
+  const f=fixture(),c=f.context;c.selectAllArtwork();f.setCamera(2.82);
+  const before=structuredClone(c.project),point=f.client(1500,1300);
+  assert.equal(c.hitArtwork(c.scenePoint(point)),undefined);
+  f.fire('pointerdown',point);f.fire('pointermove',{clientX:point.clientX+100,clientY:point.clientY-60});f.fire('pointerup',{clientX:point.clientX+100,clientY:point.clientY-60});
+  assert.deepEqual(Array.from(c.selectedArtworks(),object=>object.id),['a','b']);
+  assert.deepEqual(structuredClone(c.project),before);
+  const blank=f.client(1500,1300);f.fire('pointerdown',blank);f.fire('pointerup',blank);
+  assert.equal(c.objectSelected,false);assert.deepEqual(Array.from(c.selectedArtworks()),[]);
+  assert.deepEqual(structuredClone(c.project),before);
+});
+
+test('an ordinary click in a multiple selection returns to editing that single object without altering its design',()=>{
+  const f=fixture(),c=f.context;c.selectAllArtwork();
+  const placements=c.project.objects.map(object=>structuredClone(object.placement)),object=c.project.objects[1],g=c.geometry(object.placement,rawTrace),point=f.client(g.cx,g.cy);
+  f.fire('pointerdown',point);assert.deepEqual(Array.from(c.selectedArtworks(),object=>object.id),['a','b']);
+  f.fire('pointerup',point);
+  assert.deepEqual(Array.from(c.selectedArtworks(),object=>object.id),['b']);
+  assert.equal(c.project.activeObjectId,'b');assert.equal(c.objectTransformMode,'scale');
+  assert.deepEqual(c.project.objects.map(object=>structuredClone(object.placement)),placements);
+  assert.equal(c.project.revision,12);assert.equal(c.project.confirmed.revision,12);
+});
+
+test('a multiple drag that returns to its origin restores both objects exactly and records just one edit',()=>{
+  const f=fixture(),c=f.context;c.selectAllArtwork();
+  const before=c.project.objects.map(object=>structuredClone(object.placement)),g=c.geometry(),point=f.client(g.cx,g.cy);
+  f.fire('pointerdown',point);f.fire('pointermove',{clientX:point.clientX+60,clientY:point.clientY+30});
+  f.fire('pointermove',point);f.fire('pointerup',point);
+  c.project.objects.forEach((object,index)=>{near(object.placement.x,before[index].x);near(object.placement.y,before[index].y);});
+  assert.deepEqual(Array.from(c.selectedArtworks(),object=>object.id),['a','b']);
+  assert.equal(c.project.revision,13);assert.equal(c.project.confirmed,null);
+});
+
+test('canceling an unmoved group gesture preserves the multiple selection and all design fields',()=>{
+  for(const finish of ['pointercancel','lostpointercapture']){
+    const f=fixture(),c=f.context;c.selectAllArtwork();const before=structuredClone(c.project),g=c.geometry(),point=f.client(g.cx,g.cy);
+    f.fire('pointerdown',point);f.fire(finish,point);
+    assert.equal(c.drag,null);
+    assert.deepEqual(Array.from(c.selectedArtworks(),object=>object.id),['a','b'],finish);
+    assert.deepEqual(structuredClone(c.project),before);
+  }
+});
+
+test('Shift on an existing resize handle still scales from the center instead of changing the selection',()=>{
+  const f=fixture(),c=f.context,g=c.pickGeometry(),handle=c.selectionHandles(g)[0],start=f.client(handle.x,handle.y),other=structuredClone(c.project.objects[1]);
+  f.fire('pointerdown',{...start,shiftKey:true});
+  assert.ok(c.drag);assert.equal(c.drag.mode,'resize');assert.deepEqual(Array.from(c.selectedArtworks(),object=>object.id),['a']);
+  const end=f.client(handle.x-35*Math.cos(g.angle)+25*Math.sin(g.angle),handle.y-35*Math.sin(g.angle)-25*Math.cos(g.angle));
+  f.fire('pointermove',{...end,shiftKey:true});f.fire('pointerup',{...end,shiftKey:true});
+  const after=c.pickGeometry();near(after.cx,g.cx);near(after.cy,g.cy);
+  assert.ok(after.width>g.width);assert.ok(after.height>g.height);
+  assert.deepEqual(structuredClone(c.project.objects[1]),other);
+  assert.equal(c.project.revision,13);assert.equal(c.project.confirmed,null);
 });
