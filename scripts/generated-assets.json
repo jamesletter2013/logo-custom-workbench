@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "e647479ed771d918b0b025e11c5950513d9120b540679a374ba6bd179663ab28",
+  "sourceSha256": "771d3766f93a45e46327e52e9bc5fed84f07e9c60159cc05df48bb2e7de2ffc3",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "d26e75778b4a0b4b273df8e0660d336bc7467a1971ddb91bcaf06f7e35c607bf",
+      "sha256": "e4783e3cdc6021c81a209484a065275c5a445729304f0db557a64eddf9a5aa72",
       "bytes": 103084,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 29981
+      "compressedBytes": 29978
     },
     {
       "logicalPath": "arc-core.js",
@@ -1640,10 +1640,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "7ffd5ce4ac8d6f807782bb33f8b428461f5935037d700c2eb62129ba32bd86d3",
+      "sha256": "e068cf231c35fe8c0391765e7f8ce9dd35e289158ebd4295d2c51a55461b8050",
       "bytes": 25303,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 7184
+      "compressedBytes": 7183
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1728,10 +1728,10 @@
     {
       "logicalPath": "product-finder.js",
       "source": "product-finder.js",
-      "sha256": "d6227e61ce845730b554759d6f2cf0b2e22df00a6a7c3e14a6d9d7250e333bd8",
-      "bytes": 30766,
+      "sha256": "badad1fb2281d84c28a904ed181c1f25b618ee3a0b6bd7de6988b5745a78b9fa",
+      "bytes": 30826,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 9949
+      "compressedBytes": 9969
     },
     {
       "logicalPath": "product-match-core.js",
@@ -1792,10 +1792,10 @@
     {
       "logicalPath": "subject-search-core.js",
       "source": "subject-search-core.js",
-      "sha256": "d98a170899363baf431ef09d8f4ca19ab0e03911f86eaac998f7c21a2535ac7f",
-      "bytes": 7366,
+      "sha256": "aa34aaf7555b06da2ef61416d8553cef6dea25b0aeda6aff41d58fa452407f86",
+      "bytes": 9005,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 2781
+      "compressedBytes": 3341
     },
     {
       "logicalPath": "surface-editor.js",

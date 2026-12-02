@@ -5,7 +5,7 @@ import {webcrypto} from 'node:crypto';
 import vm from 'node:vm';
 import {catalogueReferences,rankProductMatches,normalizeProductCrop} from '../web/product-match-core.js';
 import {decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary,skuMatchLabel,skuSearchStatus} from '../web/sku-search-core.js';
-import {detectSkuFrame,detectSkuSubject,subjectDescriptor} from '../web/subject-search-core.js';
+import {detectSkuFrame,detectSkuSubject,refineSkuSubject,subjectDescriptor} from '../web/subject-search-core.js';
 
 const source=(await readFile(new URL('../web/product-finder.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replace('export function createProductFinder','function createProductFinder');
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{promise,resolve,reject};};
@@ -91,7 +91,7 @@ function fixture({products=[product('bowl'),product('spoon')],sku=null}={}){
   const context=vm.createContext({document,window,requestAnimationFrame:fn=>setImmediate(fn),cancelAnimationFrame:clearImmediate,setTimeout,clearTimeout,crypto:webcrypto,TextEncoder,AbortController,DOMException,
     btoa:binary=>Buffer.from(binary,'binary').toString('base64'),
     atob:encoded=>Buffer.from(encoded,'base64').toString('binary'),
-    catalogueReferences,rankProductMatches,normalizeProductCrop,decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary,skuMatchLabel,skuSearchStatus,detectSkuFrame,detectSkuSubject,subjectDescriptor});
+    catalogueReferences,rankProductMatches,normalizeProductCrop,decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary,skuMatchLabel,skuSearchStatus,detectSkuFrame,detectSkuSubject,refineSkuSubject,subjectDescriptor});
   vm.runInContext(source,context,{filename:'actual-product-finder.js'});
   const finder=context.createProductFinder({anchor,getProducts:()=>products,getState:()=>state,
     readImage:async(upload,maxSize)=>{calls.push({kind:'read',file:upload,maxSize});return hooks.read(upload,maxSize);},

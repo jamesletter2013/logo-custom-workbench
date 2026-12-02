@@ -112,6 +112,34 @@ export function detectSkuSubject(preview){
   const {weight,...crop}=candidates[0];return crop;
 }
 
+/** A screenshot can make the entire SKU poster one learned foreground object.
+ * Refine only an oversized proposal containing a substantial, enclosed pale
+ * object. Edge-connected page panels and rectangular caption blocks cannot
+ * replace the proposal; a tight product region is kept unchanged.
+ */
+export function refineSkuSubject(preview,crop){
+  validate(preview);
+  if(!crop||crop.width*crop.height<SIDE*SIDE*.4)return crop;
+  const left=Math.max(0,Math.floor(crop.x)),top=Math.max(0,Math.floor(crop.y));
+  const right=Math.min(SIDE,Math.ceil(crop.x+crop.width)),bottom=Math.min(SIDE,Math.ceil(crop.y+crop.height));
+  const mask=new Uint8Array(SIDE*SIDE),{data}=preview;
+  for(let y=top;y<bottom;y++)for(let x=left;x<right;x++){
+    const i=(y*SIDE+x)*4,hi=Math.max(data[i],data[i+1],data[i+2]),lo=Math.min(data[i],data[i+1],data[i+2]);
+    mask[y*SIDE+x]=Number(lo>135&&hi-lo<45&&data[i+3]>240);
+  }
+  const area=crop.width*crop.height;
+  const candidates=components(mask).filter(r=>{
+    const width=r.right-r.left,height=r.bottom-r.top,box=width*height,fill=r.area/box;
+    return width>=20&&height>=14&&r.area>=Math.max(256,area*.06)&&box<area*.65&&fill>=.5&&fill<.9&&
+      r.left>left+1&&r.top>top+1&&r.right<right-1&&r.bottom<bottom-1;
+  });
+  const main=candidates[0];if(!main)return crop;
+  // Preserve a narrow rim and the lower body around the pale interior.
+  const pad=Math.max(2,Math.round(Math.max(main.right-main.left,main.bottom-main.top)*.05));
+  const x=Math.max(left,main.left-pad),y=Math.max(top,main.top-pad);
+  return{x,y,width:Math.min(right,main.right+pad)-x,height:Math.min(bottom,main.bottom+pad)-y};
+}
+
 /** Area-average the same foreground grid in the offline index and browser.
  * Keeping physical aspect separately avoids stretching shape comparisons.
  */

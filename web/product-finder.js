@@ -1,7 +1,7 @@
 import {catalogueReferences,rankProductMatches,normalizeProductCrop} from './product-match-core.js?v=8c024d287246';
 import {connectOrderHelper,indexProductImages,availableProductImages,matchProductImage,recognizeProductScreenshot,locateProductSubject} from './order-helper-client.js?v=5efb4cf41f12';
 import {decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary,skuMatchLabel,skuSearchStatus} from './sku-search-core.js?v=ebf66f4f729d';
-import {detectSkuFrame,detectSkuSubject,subjectDescriptor} from './subject-search-core.js?v=d98a17089936';
+import {detectSkuFrame,detectSkuSubject,refineSkuSubject,subjectDescriptor} from './subject-search-core.js?v=aa34aaf7555b';
 
 const supported=file=>file&&['image/png','image/jpeg','image/webp'].includes(file.type);
 const aborted=()=>new DOMException('已取消查找','AbortError');
@@ -77,7 +77,7 @@ export function createProductFinder({anchor=null,getProducts,getState,loadImage,
     const preview=document.createElement('canvas');preview.width=128;preview.height=128;
     const context=preview.getContext('2d',{willReadFrequently:true});context.fillStyle='#ffffff';context.fillRect(0,0,128,128);
     context.drawImage(image,crop.x,crop.y,crop.width,crop.height,0,0,128,128);
-    const pixels=context.getImageData(0,0,128,128),frame=detectSkuFrame(pixels),subject=foreground?{x:foreground.x*128,y:foreground.y*128,width:foreground.width*128,height:foreground.height*128}:detectSkuSubject(pixels);
+    const pixels=context.getImageData(0,0,128,128),frame=detectSkuFrame(pixels),proposal=foreground?{x:foreground.x*128,y:foreground.y*128,width:foreground.width*128,height:foreground.height*128}:detectSkuSubject(pixels),subject=refineSkuSubject(pixels,proposal);
     if(frame){const descriptor=subjectDescriptor(pixels,frame,crop.width,crop.height);samples.push({...descriptor,kind:'frame',crop:{x:crop.x+frame.x/128*crop.width,y:crop.y+frame.y/128*crop.height,width:descriptor.width,height:descriptor.height}});}
     if(subject){
       const descriptor=subjectDescriptor(pixels,subject,crop.width,crop.height);
