@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import {catalogueReferences,rankProductMatches,normalizeProductCrop} from '../web/product-match-core.js';
 import {decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary,skuMatchLabel,skuSearchStatus} from '../web/sku-search-core.js';
 import {detectSkuFrame,detectSkuSubject,refineSkuSubject,subjectDescriptor} from '../web/subject-search-core.js';
+import {proposeProductRegions} from '../web/product-query-regions.js';
 
 const source=(await readFile(new URL('../web/product-finder.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replace('export function createProductFinder','function createProductFinder');
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{promise,resolve,reject};};
@@ -49,15 +50,15 @@ function fixture({products=[product('bowl'),product('spoon')],sku=null}={}){
       closest(selector){for(let node=this;node;node=node.parentElement)if(node.matches(selector))return node;return null;},
       show(){this.open=true;this.showCalls++;},showModal(){this.open=true;this.modalCalls++;},close(){this.open=false;this.dispatch('close');},
       click(){if(!this.disabled)return this.onclick?.({target:this});},
-      querySelector(selector){return controls.get(selector.slice(1));},
-      querySelectorAll(selector){return this.children.flatMap(child=>[...(selector==='button'&&child.tagName==='BUTTON'?[child]:[]),...child.querySelectorAll(selector)]);},
+      querySelector(selector){return selector.startsWith('#')?controls.get(selector.slice(1)):this.querySelectorAll(selector)[0]||null;},
+      querySelectorAll(selector){return this.children.flatMap(child=>[...(child.matches(selector)?[child]:[]),...child.querySelectorAll(selector)]);},
       dispatch(type,values={}){const event={button:0,pointerId:1,target:this,currentTarget:this,defaultPrevented:false,propagationStopped:false,
         preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.propagationStopped=true;},...values};
         for(const fn of this.listeners.get(type)||[])fn(event);this['on'+type]?.(event);
         if(type==='cancel'&&!event.defaultPrevented)this.close();return event;
       },
       getBoundingClientRect(){const rect={left:20,top:30,width:500,height:500*this.height/this.width,...this.rect};return{...rect,right:rect.left+rect.width,bottom:rect.top+rect.height,x:rect.left,y:rect.top};},
-      getContext(){return this.context??={drawImage:(image,...args)=>{this.draw={key:image.key,args};},fillRect(){},strokeRect(){},...(sku?{getImageData:(x,y,width,height)=>({width,height,data:new Uint8ClampedArray(width*height*4).fill(255)})}:{})};},
+      getContext(){return this.context??={drawImage:(image,...args)=>{this.draw={key:image.key,args};},fillRect(){},strokeRect(){},fillText(){},...(sku?{getImageData:(x,y,width,height)=>({width,height,data:new Uint8ClampedArray(width*height*4).fill(255)})}:{})};},
       toDataURL(type,quality){return`data:${type};base64,`+Buffer.from(JSON.stringify({width:this.width,height:this.height,draw:this.draw,quality})).toString('base64');},
     };
     Object.defineProperty(el,'innerHTML',{set(html){
@@ -91,7 +92,7 @@ function fixture({products=[product('bowl'),product('spoon')],sku=null}={}){
   const context=vm.createContext({document,window,requestAnimationFrame:fn=>setImmediate(fn),cancelAnimationFrame:clearImmediate,setTimeout,clearTimeout,crypto:webcrypto,TextEncoder,AbortController,DOMException,
     btoa:binary=>Buffer.from(binary,'binary').toString('base64'),
     atob:encoded=>Buffer.from(encoded,'base64').toString('binary'),
-    catalogueReferences,rankProductMatches,normalizeProductCrop,decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary,skuMatchLabel,skuSearchStatus,detectSkuFrame,detectSkuSubject,refineSkuSubject,subjectDescriptor});
+    catalogueReferences,rankProductMatches,normalizeProductCrop,decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary,skuMatchLabel,skuSearchStatus,detectSkuFrame,detectSkuSubject,refineSkuSubject,subjectDescriptor,proposeProductRegions});
   vm.runInContext(source,context,{filename:'actual-product-finder.js'});
   const finder=context.createProductFinder({anchor,getProducts:()=>products,getState:()=>state,
     readImage:async(upload,maxSize)=>{calls.push({kind:'read',file:upload,maxSize});return hooks.read(upload,maxSize);},
@@ -111,7 +112,7 @@ function fixture({products=[product('bowl'),product('spoon')],sku=null}={}){
     },
   });
   const $=id=>controls.get(id),click=id=>$(id).click();
-  const upload=upload=>{$('finderInput').onchange({target:{files:[upload],value:upload.name}});};
+  const upload=upload=>{const files=Array.isArray(upload)?upload:[upload];$('finderInput').onchange({target:{files,value:files[0]?.name||''}});};
   const paste=upload=>dialog.dispatch('paste',{clipboardData:{items:[{kind:'file',getAsFile:()=>upload}],files:[upload]}});
   const pointer=(type,x,y)=>{const canvas=$('finderSource'),r=canvas.getBoundingClientRect();return canvas.dispatch(type,{clientX:r.left+x/canvas.width*r.width,clientY:r.top+y/canvas.height*r.height});};
   const quickPaste=(upload,values={})=>document.dispatch('paste',{clipboardData:{items:[{kind:'file',getAsFile:()=>upload}],files:[upload]},...values});
@@ -120,6 +121,35 @@ function fixture({products=[product('bowl'),product('spoon')],sku=null}={}){
   return{finder,$,click,upload,paste,pointer,quickPaste,hover,resize,document,window,anchor,searchRow,searchInput,outside,logoEntry,calls,errors,selected,state,hooks,stored,
     get dialog(){return dialog;},cards:()=>$('finderResults').children,buttons:()=>$('finderResults').querySelectorAll('button'),
     search:()=>click('finderSearch'),ready:()=>until(()=>$('finderSearch').disabled===false),
+  };
+}
+
+const textOf=element=>[element.textContent,...element.children.map(textOf)].join(' ');
+const batchRows=f=>f.$('finderQueue').children;
+const batchGroups=f=>f.$('finderResults').querySelectorAll('.finder-result-group');
+const groupCards=group=>group.querySelectorAll('.finder-card');
+const crop=(f,x,y,width,height)=>{f.pointer('pointerdown',x,y);f.pointer('pointermove',x+width,y+height);f.pointer('pointerup',x+width,y+height);};
+async function regionBatch(f,entries=[{x:0,y:0,width:400,height:300},{x:500,y:400,width:400,height:300}]){
+  f.finder.open();f.upload(file('two-products.png'));await f.ready();f.click('finderMulti');
+  for(const entry of entries){
+    crop(f,entry.x,entry.y,entry.width,entry.height);
+    if(entry.features){f.$('finderFeatures').value=entry.features;f.$('finderFeatures').dispatch('input');}
+    f.click('finderAddRegion');
+  }
+}
+function stackedCardPixels(f){
+  const create=f.document.createElement;
+  f.document.createElement=tag=>{
+    const el=create(tag),get=el.getContext.bind(el);
+    el.getContext=()=>{
+      const ctx=get();ctx.getImageData=(x,y,width,height)=>{
+        const data=new Uint8ClampedArray(width*height*4).fill(255);
+        for(let row=0;row<height;row++)if(row<height*.4||row>height*.6)for(let column=0;column<width;column++){
+          const index=(row*width+column)*4;data[index]=120;data[index+1]=130;data[index+2]=140;
+        }
+        return{width,height,data};
+      };return ctx;
+    };return el;
   };
 }
 
@@ -527,4 +557,170 @@ test('the reported lidded pot remains first in the actual finder when18cm OCR mu
   assert.equal(f.cards()[0].dataset.productId,image.expectedProductId);
   assert.match(f.$('finderEvidence').textContent,/直径18cm/);
   assert.deepEqual(f.selected,[]);assert.deepEqual(f.errors,[]);
+});
+
+test('two saved product regions share one library preparation and keep their candidate groups separate',async()=>{
+  const f=fixture();await regionBatch(f);
+  assert.equal(batchRows(f).length,2);assert.equal(f.$('finderSearch').textContent,'搜索全部（2）');assert.deepEqual(f.selected,[]);
+  f.hooks.match=async(image,ids)=>({matches:ids.map((id,index)=>({id,distance:decodedImage(image).draw.args[0]===0?index/10:(ids.length-index)/10})),missing:[]});
+  await f.search();
+  assert.equal(f.calls.filter(call=>call.kind==='connect').length,1,'a batch shares one helper connection');
+  assert.equal(f.calls.filter(call=>call.kind==='index').length,1,'reference images are prepared once for the batch');
+  assert.equal(f.calls.filter(call=>call.kind==='load'&&!call.url.startsWith('query:')).length,2);
+  const matches=f.calls.filter(call=>call.kind==='match');assert.equal(matches.length,2);
+  assert.deepEqual(matches.map(call=>decodedImage(call.image).draw.args.slice(0,4)),[[0,0,400,300],[500,400,400,300]]);
+  const groups=batchGroups(f);assert.equal(groups.length,2);assert.equal(new Set(groups.map(group=>group.dataset.queryId)).size,2);
+  assert.deepEqual(groups.map(group=>groupCards(group)[0].dataset.productId),['bowl','spoon']);
+  assert.deepEqual(f.selected,[]);assert.deepEqual(f.errors,[]);
+});
+
+test('each queued product keeps its own crop, OCR, and manual specifications',async()=>{
+  const products=[product('bowl'),product('spoon')],f=fixture({products,sku:{text:'',index:{schema:'logo-studio-sku-search/1',entries:[]}}});
+  await regionBatch(f,[{x:0,y:0,width:400,height:300,features:'黄色 4.5英寸'},{x:500,y:400,width:400,height:300,features:'白色 8英寸'}]);
+  assert.equal(f.$('finderFeatures').value,'','adding a region clears the next product’s manual features');
+  f.hooks.recognize=async image=>({text:decodedImage(image).draw.args[0]===0?'4.5英寸 黄色碗':'8英寸 白色盘'});
+  await f.search();
+  const ocr=f.calls.filter(call=>call.kind==='sku-ocr');assert.equal(ocr.length,2);
+  assert.deepEqual(ocr.map(call=>decodedImage(call.image).draw.args.slice(0,4)),[[0,0,400,300],[500,400,400,300]]);
+  const groups=batchGroups(f);assert.equal(groups.length,2);
+  assert.match(textOf(groups[0]),/4\.5英寸/);assert.doesNotMatch(textOf(groups[0]),/8英寸/);
+  assert.match(textOf(groups[1]),/8英寸/);assert.doesNotMatch(textOf(groups[1]),/4\.5英寸/);
+  assert.deepEqual(f.selected,[]);
+});
+
+test('saved regions can be selected, updated, and removed before searching',async()=>{
+  const f=fixture();await regionBatch(f,[{x:0,y:0,width:400,height:300,features:'4.5英寸'},{x:500,y:400,width:400,height:300,features:'8英寸'}]);
+  const firstId=batchRows(f)[0].dataset.queryId;
+  batchRows(f)[0].querySelectorAll('button')[0].click();assert.equal(f.$('finderFeatures').value,'4.5英寸');
+  crop(f,20,30,250,200);f.$('finderFeatures').value='5英寸';f.$('finderFeatures').dispatch('input');f.click('finderSaveRegion');
+  assert.equal(batchRows(f).length,2,'saving edits updates the same region rather than appending another');
+  assert.equal(batchRows(f)[0].dataset.queryId,firstId);
+  batchRows(f)[1].querySelectorAll('button')[1].click();assert.equal(batchRows(f).length,1);
+  await f.search();assert.equal(batchGroups(f).length,1);
+  assert.deepEqual(decodedImage(f.calls.find(call=>call.kind==='match').image).draw.args.slice(0,4),[20,30,250,200]);
+  assert.deepEqual(f.selected,[]);
+});
+
+test('multi-file upload creates one full-image query per supported file and retains their source images',async()=>{
+  const f=fixture();f.finder.open();f.upload([file('yellow-bowl.png'),file('white-plate.png')]);await f.ready();
+  assert.equal(batchRows(f).length,2);assert.equal(f.$('finderSearch').textContent,'搜索全部（2）');
+  await f.search();const matches=f.calls.filter(call=>call.kind==='match');
+  assert.deepEqual(matches.map(call=>decodedImage(call.image).draw.key),['query:yellow-bowl.png','query:white-plate.png']);
+  assert.ok(matches.every(call=>JSON.stringify(decodedImage(call.image).draw.args.slice(0,4))==='[0,0,1000,800]'));
+  assert.equal(batchGroups(f).length,2);assert.deepEqual(f.selected,[]);assert.deepEqual(f.errors,[]);
+});
+
+test('multi-image paste and drop retain all supported files rather than only the first',async()=>{
+  for(const entry of ['paste','drop']){
+    const f=fixture(),files=[file('yellow-bowl.png'),file('white-plate.png')];f.finder.open();
+    const event=entry==='paste'?f.dialog.dispatch('paste',{clipboardData:{items:files.map(upload=>({kind:'file',getAsFile:()=>upload})),files}}):f.dialog.dispatch('drop',{dataTransfer:{files}});
+    assert.equal(event.defaultPrevented,true);await f.ready();assert.equal(batchRows(f).length,2,entry);
+    await f.search();assert.equal(batchGroups(f).length,2,entry);
+    assert.deepEqual(f.calls.filter(call=>call.kind==='match').map(call=>decodedImage(call.image).draw.key),['query:yellow-bowl.png','query:white-plate.png']);
+  }
+});
+
+test('a failed product query leaves successful groups usable and does not skip the other product',async()=>{
+  for(const failedX of [0,500]){
+    const f=fixture();await regionBatch(f);
+    f.hooks.match=async(image,ids)=>{if(decodedImage(image).draw.args[0]===failedX)throw new Error('该商品比对失败');return{matches:ids.map((id,index)=>({id,distance:index/10})),missing:[]};};
+    await f.search();const groups=batchGroups(f);assert.equal(groups.length,2);
+    const failedIndex=failedX===0?0:1,successIndex=1-failedIndex;
+    assert.equal(groupCards(groups[failedIndex]).length,0);assert.match(textOf(groups[failedIndex]),/该商品比对失败/);
+    assert.equal(groupCards(groups[successIndex]).length,2);assert.equal(f.calls.filter(call=>call.kind==='match').length,2);
+    assert.deepEqual(f.selected,[]);
+  }
+});
+
+test('closing a batch aborts its late response and never starts the next queued product',async()=>{
+  const f=fixture(),gate=deferred(),entered=deferred();await regionBatch(f);
+  f.hooks.match=(image,ids)=>{entered.resolve(ids);return gate.promise;};const pending=f.search(),ids=await entered.promise;
+  const native=f.calls.find(call=>call.kind==='match');f.finder.close();assert.equal(native.options.signal.aborted,true);
+  gate.resolve({matches:ids.map(id=>({id,distance:0})),missing:[]});await pending;
+  assert.equal(f.calls.filter(call=>call.kind==='match').length,1);assert.equal(f.dialog.open,false);
+  assert.equal(batchGroups(f).flatMap(groupCards).length,0);assert.deepEqual(f.selected,[]);assert.deepEqual(f.errors,[]);
+});
+
+test('replacement files cancel a pending batch and discard its old queue and results',async()=>{
+  const f=fixture(),gate=deferred(),entered=deferred();await regionBatch(f);
+  f.hooks.match=(image,ids)=>{entered.resolve(ids);return gate.promise;};const pending=f.search(),ids=await entered.promise;
+  const native=f.calls.find(call=>call.kind==='match');f.upload([file('replacement-a.png'),file('replacement-b.png')]);await f.ready();
+  gate.resolve({matches:ids.map(id=>({id,distance:0})),missing:[]});await pending;
+  assert.equal(native.options.signal.aborted,true);assert.equal(batchGroups(f).length,0);assert.equal(batchRows(f).length,2);
+  f.hooks.match=async(image,ids)=>({matches:ids.map((id,index)=>({id,distance:index/10})),missing:[]});await f.search();
+  assert.deepEqual(f.calls.filter(call=>call.kind==='match').slice(1).map(call=>decodedImage(call.image).draw.key),['query:replacement-a.png','query:replacement-b.png']);
+  assert.equal(batchGroups(f).length,2);assert.deepEqual(f.selected,[]);
+});
+
+test('closing and selecting one candidate preserve the batch for the same project while a new project resets it',async()=>{
+  const f=fixture();await regionBatch(f);await f.search();
+  const ids=batchGroups(f).map(group=>group.dataset.queryId);f.finder.close();f.finder.open();
+  assert.equal(batchRows(f).length,2);assert.deepEqual(batchGroups(f).map(group=>group.dataset.queryId),ids);
+  assert.equal(f.calls.filter(call=>call.kind==='read').length,1,'reopening an existing batch does not decode or erase its source again');
+  const choose=batchGroups(f)[0].querySelectorAll('button').find(button=>button.textContent==='选用');assert.ok(choose);await choose.click();
+  assert.equal(f.dialog.open,false);assert.deepEqual(f.selected,['bowl']);f.finder.open();
+  assert.deepEqual(batchGroups(f).map(group=>group.dataset.queryId),ids);assert.equal(batchRows(f).length,2);
+  f.finder.close();f.state.projectId='order-2';f.finder.open();
+  assert.equal(batchRows(f).length,0);assert.equal(batchGroups(f).length,0);assert.equal(f.$('finderSearch').disabled,true);
+});
+
+test('the manual multi-product queue is bounded to ten regions',async()=>{
+  const f=fixture();await regionBatch(f,Array.from({length:10},(_,index)=>({x:index*70,y:30,width:60,height:60})));
+  assert.equal(batchRows(f).length,10);crop(f,20,120,60,60);f.click('finderAddRegion');
+  assert.equal(batchRows(f).length,10);assert.equal(f.$('finderSearch').textContent,'搜索全部（10）');
+});
+
+test('automatic long-screenshot proposals create editable queries without searching or choosing a product',async()=>{
+  const f=fixture({sku:{text:'',index:{schema:'logo-studio-sku-search/1',entries:[]}}});
+  f.hooks.load=async url=>({naturalWidth:634,naturalHeight:1438,key:url});
+  stackedCardPixels(f);
+  f.finder.open();f.upload(file('long-chat.png'));await f.ready();f.click('finderMulti');f.click('finderAutoRegions');
+  assert.equal(batchRows(f).length,2);assert.equal(f.$('finderSearch').textContent,'搜索全部（2）');
+  assert.equal(f.calls.filter(call=>call.kind==='match'||call.kind==='connect').length,0);assert.deepEqual(f.selected,[]);
+  batchRows(f)[0].querySelectorAll('button')[0].click();crop(f,10,20,600,500);f.click('finderSaveRegion');assert.equal(batchRows(f).length,2);
+});
+
+test('batch visual fallback states unavailable SKU evidence within the affected product group',async()=>{
+  for(const kind of ['skuIndex','recognize']){
+    const products=[product('bowl'),product('spoon')],entries=catalogueReferences(products).map(ref=>({...ref,text:ref.productName,rgb:Buffer.alloc(768,255).toString('base64'),width:750,height:750}));
+    const f=fixture({products,sku:{text:'8英寸',index:{schema:'logo-studio-sku-search/1',entries}}});await regionBatch(f);
+    f.hooks[kind]=async image=>{if(kind==='skuIndex'||decodedImage(image).draw.args[0]===0)throw new Error('test unavailable evidence');return{text:'8英寸'};};
+    await f.search();const groups=batchGroups(f);assert.equal(groups.length,2);assert.ok(groups.every(group=>groupCards(group).length===2));
+    if(kind==='skuIndex')for(const group of groups)assert.match(textOf(group),/SKU 图库索引暂不可用/);
+    else{assert.match(textOf(groups[0]),/文字识别未完成/);assert.doesNotMatch(textOf(groups[1]),/文字识别未完成/);}
+    assert.deepEqual(f.selected,[]);
+  }
+});
+
+test('an empty product result has an explicit no-candidate message while another group remains selectable',async()=>{
+  const f=fixture();await regionBatch(f);
+  f.hooks.match=async(image,ids)=>({matches:decodedImage(image).draw.args[0]===0?[]:ids.map((id,index)=>({id,distance:index/10})),missing:[]});
+  await f.search();const groups=batchGroups(f);assert.equal(groups.length,2);
+  assert.equal(groupCards(groups[0]).length,0);assert.match(textOf(groups[0]),/没有可显示的候选|未找到候选|没有找到候选/);
+  assert.equal(groupCards(groups[1]).length,2);assert.deepEqual(f.selected,[]);
+});
+
+test('searching all products applies the selected region’s latest edits even without a separate update click',async()=>{
+  const f=fixture({sku:{text:'',index:{schema:'logo-studio-sku-search/1',entries:[]}}});
+  await regionBatch(f,[{x:0,y:0,width:400,height:300,features:'4.5英寸'},{x:500,y:400,width:400,height:300,features:'8英寸'}]);
+  batchRows(f)[0].querySelectorAll('button')[0].click();crop(f,20,30,250,200);f.$('finderFeatures').value='5英寸';f.$('finderFeatures').dispatch('input');
+  await f.search();assert.equal(batchRows(f).length,2);const groups=batchGroups(f);assert.equal(groups.length,2);
+  const ocr=f.calls.filter(call=>call.kind==='sku-ocr');assert.deepEqual(decodedImage(ocr[0].image).draw.args.slice(0,4),[20,30,250,200]);
+  assert.match(textOf(groups[0]),/5英寸/);assert.doesNotMatch(textOf(groups[0]),/4\.5英寸/);assert.match(textOf(groups[1]),/8英寸/);
+});
+
+test('automatic splitting preserves other uploaded source queries and refuses to exceed the queue limit',async()=>{
+  for(const otherCount of [1,9]){
+    const f=fixture({sku:{text:'',index:{schema:'logo-studio-sku-search/1',entries:[]}}});stackedCardPixels(f);
+    f.hooks.load=async url=>({naturalWidth:url==='query:long-chat.png'?634:1000,naturalHeight:url==='query:long-chat.png'?1438:800,key:url});
+    f.finder.open();f.upload([file('long-chat.png'),...Array.from({length:otherCount},(_,index)=>file(`separate-${index}.png`))]);await f.ready();
+    const before=batchRows(f).map(row=>row.dataset.queryId);f.click('finderAutoRegions');
+    if(otherCount===9)assert.deepEqual(batchRows(f).map(row=>row.dataset.queryId),before,'over-limit proposals leave the full existing queue unchanged');
+    else{
+      assert.equal(batchRows(f).length,3);
+      const sources=batchRows(f).map(row=>decodedImage(row.querySelector('img').src).draw.key);
+      assert.equal(sources.filter(key=>key==='query:long-chat.png').length,2);assert.equal(sources.filter(key=>key==='query:separate-0.png').length,1);
+    }
+    assert.equal(f.calls.filter(call=>call.kind==='match'||call.kind==='connect').length,0);assert.deepEqual(f.selected,[]);
+  }
 });
