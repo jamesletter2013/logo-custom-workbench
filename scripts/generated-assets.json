@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "034e330dd547a21b80f11094000cf7117d54921c6518892b38f809cb0ed1a5c7",
+  "sourceSha256": "e647479ed771d918b0b025e11c5950513d9120b540679a374ba6bd179663ab28",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "fa9869daea3274f6226bff1560a3103a9d0a364d2fe71364cfa484244088173e",
-      "bytes": 102197,
+      "sha256": "d26e75778b4a0b4b273df8e0660d336bc7467a1971ddb91bcaf06f7e35c607bf",
+      "bytes": 103084,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 29726
+      "compressedBytes": 29981
     },
     {
       "logicalPath": "arc-core.js",
@@ -1640,10 +1640,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "7e05d65f044f47df990c49e3dc6b7980a6c923226651e074532851a69610593b",
-      "bytes": 24146,
+      "sha256": "7ffd5ce4ac8d6f807782bb33f8b428461f5935037d700c2eb62129ba32bd86d3",
+      "bytes": 25303,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 6865
+      "compressedBytes": 7184
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1672,10 +1672,10 @@
     {
       "logicalPath": "order-handoff.css",
       "source": "order-handoff.css",
-      "sha256": "d7abdfc8d4d45d25c6672b92288dcf6f6440dfb73735e64b591cad80f534f438",
-      "bytes": 2635,
+      "sha256": "336efafdc459eaa4d1d40da350c4efca57d4aaabe8ad78f8e108dc8e60f60ded",
+      "bytes": 4066,
       "contentType": "text/css; charset=utf-8",
-      "compressedBytes": 903
+      "compressedBytes": 1216
     },
     {
       "logicalPath": "order-helper-client.js",
@@ -1688,10 +1688,10 @@
     {
       "logicalPath": "order-tools.js",
       "source": "order-tools.js",
-      "sha256": "aad7f9ad92dab8e108d208a9a1e3db54917d0f32d58caef3af74d48f77275569",
-      "bytes": 9521,
+      "sha256": "af6b16c69e0fabc02922729bf416247cd7b0fa2af60c1487871a25b017da0feb",
+      "bytes": 11793,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 3111
+      "compressedBytes": 3575
     },
     {
       "logicalPath": "pick-handles.js",
@@ -1728,10 +1728,10 @@
     {
       "logicalPath": "product-finder.js",
       "source": "product-finder.js",
-      "sha256": "24dd0c9e0756772974428257d85959619475e7926dd167b18a604b77f0c27c05",
+      "sha256": "d6227e61ce845730b554759d6f2cf0b2e22df00a6a7c3e14a6d9d7250e333bd8",
       "bytes": 30766,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 9948
+      "compressedBytes": 9949
     },
     {
       "logicalPath": "product-match-core.js",
@@ -1760,10 +1760,10 @@
     {
       "logicalPath": "sku-search-core.js",
       "source": "sku-search-core.js",
-      "sha256": "3ff3d6479ef2ab7db74282245610860bf4f3391050ed6ddd6a1a53e995ab51f4",
-      "bytes": 19041,
+      "sha256": "ebf66f4f729d466cfef3ef4cdb3fbe9af2efcd76c07fcb5fa90cfa21b4b444d6",
+      "bytes": 19553,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 7674
+      "compressedBytes": 7906
     },
     {
       "logicalPath": "sku-search-index.json",
