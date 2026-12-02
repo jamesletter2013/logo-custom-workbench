@@ -440,7 +440,7 @@ test('the handoff UI exposes one clipboard action and visible status without aut
 });
 
 test('macOS shows the single manual paste shortcut only when staging is ready',async()=>{
-  for(const [status,expected] of [['ready',/按一次 ⌘V/],['permission-required',/开启粘贴权限/],[undefined,/升级 1\.5\.4/]]){
+  for(const [status,expected] of [['ready',/按一次 ⌘V/],['permission-required',/开启粘贴权限/],[undefined,/升级 1\.5\.7/]]){
     const f=fixture();
     f.hooks.connect=async()=>({platform:'macOS'});
     f.hooks.copy=async p=>({...copied(p),stagedPasteStatus:status});

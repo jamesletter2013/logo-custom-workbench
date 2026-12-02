@@ -212,7 +212,7 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
         if (result.stagedPasteStatus === 'ready') {
           message = `已复制。选中空白输入框后按一次 ${mac ? '⌘V' : 'Ctrl+V'}，依次粘贴订单文字、效果图和PLT。`;
         } else if (mac && !result.stagedPasteStatus) {
-          message = '已复制。旧版 macOS 助手在聊天框可能只粘贴附件，请升级 1.5.4。';
+          message = '已复制。旧版 macOS 助手在聊天框可能只粘贴附件，请升级 1.5.7。';
         } else if (mac && result.stagedPasteStatus === 'permission-required') {
           message = '剪贴板已准备。请为当前运行的助手开启粘贴权限，再点「一键复制」。';
         } else {
