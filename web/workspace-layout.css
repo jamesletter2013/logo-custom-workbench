@@ -73,8 +73,8 @@
   .logo-panel .logo-color-field input { height: 32px; min-height: 32px; }
   .logo-panel .logo-appearance-controls .field > :is(input, select) { min-height: 32px; height: 32px; }
   .logo-panel #logoAppearanceHint { margin-bottom: 6px; font-size: 12px; line-height: 1.4; }
-  .logo-panel .logo-drop-zone { min-height: 64px; padding: 6px; }
-  .logo-panel .logo-preview { max-height: 64px; }
+  .logo-panel .logo-drop-zone { min-height: 64px; height: 64px; padding: 6px; }
+  .logo-panel #logoPreview { max-height: 50px; }
   .logo-panel .upload-placeholder { font-size: 12px; line-height: 1.4; }
   .logo-panel .upload-placeholder strong { margin: 0; font-size: 14px; }
   .logo-panel .field-hint { font-size: 12px; line-height: 1.4; }
@@ -156,8 +156,8 @@
   .settings-column .confirmation-hint { padding-top: 6px; }
 
   @media (max-height: 800px) {
-    .logo-panel .logo-drop-zone { min-height: 52px; }
-    .logo-panel .logo-preview { max-height: 52px; }
+    .logo-panel .logo-drop-zone { min-height: 52px; height: 52px; }
+    .logo-panel #logoPreview { max-height: 38px; }
     .logo-panel .field-hint { margin-top: 3px; }
     .product-view-heading { display: none; }
     .product-view-image { height: 34px; }
