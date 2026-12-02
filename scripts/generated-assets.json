@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "a522681993126fe2f3927cc654d7aad55293f3ec25a2c860d76c530b5b860868",
+  "sourceSha256": "cc8d67943dbfae1e2ee2290f555896563a8a2f7e14d3676ee00449ff16aac1da",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "ai-logo-fidelity.js",
       "source": "ai-logo-fidelity.js",
-      "sha256": "8bfc55892dca1405ad7ff4960c84a92891a292802120c79454e9e650b8909082",
-      "bytes": 9249,
+      "sha256": "760d2a0d0244b53803ab38eb5e04d8793356c49bc97fd739c8fc9220adee57f3",
+      "bytes": 9309,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 3245
+      "compressedBytes": 3272
     },
     {
       "logicalPath": "app-extras.css",

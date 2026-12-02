@@ -96,7 +96,8 @@ function componentRetention(mask, otherNear, value, minimum, region) {
 }
 
 /** Conservative, bounded geometric evidence only; accepted does not verify text semantics. */
-export function compareAILogoFidelity({sourceTrace, candidateTrace} = {}) {
+export function compareAILogoFidelity(input) {
+  const {sourceTrace, candidateTrace} = input && typeof input === 'object' ? input : {};
   const source = checked(sourceTrace), candidate = checked(candidateTrace);
   if (!source || !candidate) return {accepted: false, message: INVALID, metrics: {valid: false}};
   const a = rasterize(source), b = rasterize(candidate);

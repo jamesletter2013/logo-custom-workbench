@@ -80,6 +80,7 @@ test('filling a genuine positive-letter counter is rejected', () => {
 
 test('empty, malformed, inconsistent and excessive contour inputs fail closed', () => {
   const valid = normal();
+  for (const input of [undefined,null,42,'invalid']) assert.equal(compareAILogoFidelity(input).accepted,false);
   const malformed = [null,{}, {rings:[],ringInfo:[],bounds:{}}, {...valid,bounds:{...valid.bounds,width:NaN}}, {...valid,bounds:{...valid.bounds,width:valid.bounds.width+10}}, {...valid,ringInfo:[]}];
   const open = structuredClone(valid);open.rings[0].pop();malformed.push(open);
   const nonfinite = structuredClone(valid);nonfinite.rings[0][1][0]=Infinity;malformed.push(nonfinite);
