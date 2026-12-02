@@ -144,14 +144,20 @@ function accentDistance(query,reference){
       const r=rgb[i],g=rgb[i+1],b=rgb[i+2],hi=Math.max(r,g,b),lo=Math.min(r,g,b),chroma=hi-lo;
       if(chroma<18||hi<35)continue;
       const hue=hi===r?((g-b)/chroma+6)%6:hi===g?(b-r)/chroma+2:(r-g)/chroma+4;
-      bins[Math.floor(hue*2)%12]+=chroma;total+=chroma;
+      const position=hue*2,lower=Math.floor(position),fraction=position-lower;
+      bins[lower%12]+=chroma*(1-fraction);bins[(lower+1)%12]+=chroma*fraction;total+=chroma;
     }
     return{bins,total};
   };
   const a=histogram(query.rgb),b=histogram(reference.rgb);
   if(a.total<384)return b.total>=2048?.7:b.total>=384?.3:null;
   if(b.total<384)return .5;
-  return a.bins.reduce((sum,value,i)=>sum+Math.abs(value/a.total-b.bins[i]/b.total),0)/2;
+  // Hue is circular: reds on either side of zero are neighbours, not unrelated
+  // colors. Compare transport around the circle so lighting and JPEG changes
+  // across a bin boundary cannot overwhelm corroborating rim/body geometry.
+  let cumulative=0;const flow=a.bins.map((value,i)=>cumulative+=value/a.total-b.bins[i]/b.total);
+  const sorted=[...flow].sort((a,b)=>a-b),median=(sorted[5]+sorted[6])/2;
+  return Math.min(1,flow.reduce((sum,value)=>sum+Math.abs(value-median),0)/6);
 }
 /** Relative rim/body/foot edge profiles retain shape evidence on white dishes.
  * Normalize edge energy to avoid mistaking brighter lighting for a new shape. */

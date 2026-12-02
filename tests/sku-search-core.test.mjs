@@ -108,6 +108,18 @@ test('foreground color evidence distinguishes a blue rim from a red rim on mostl
   assert.equal('confidence' in rankSkuMatches(refs,matches,{...options,foreground:true})[0],false);
 });
 
+test('near-identical red rims across the hue wrap preserve the better body shape in either lighting direction',()=>{
+  const rim=color=>{const rgb=grid([240,240,240]);for(let x=2;x<14;x++)for(const y of [2,13])rgb.splice((y*16+x)*3,3,...color);return{rgb,width:100,height:55};};
+  for(const [queryColor,referenceColor] of [[[200,34,35],[200,35,34]],[[200,35,34],[200,34,35]]]){
+    const refs=[ref('wrong-shape','参考甲'),ref('same-shape','参考乙')],query=rim(queryColor);
+    const descriptors=[{...query,height:70},rim(referenceColor)];
+    const entries=refs.map((r,i)=>({...entry(r,''),foreground:{...descriptors[i],rgb:Buffer.from(descriptors[i].rgb).toString('base64')}}));
+    const index=decodeSkuIndex({schema:'logo-studio-sku-search/1',foregroundMethod:'vision-foreground-v1',entries},refs),matches=refs.map(r=>({id:r.id,distance:1}));
+    const ranked=rankSkuMatches(refs,matches,{index,queries:[query],subjects:[query],foreground:true,posterMatches:matches,subjectMatches:matches});
+    assert.equal(ranked[0].productId,'same-shape');
+  }
+});
+
 test('catalogue suffixes remain unverified size clues and camera names stay unknown',async()=>{
   const {catalogueSizeClue}=await import('../web/sku-search-core.js');
   for(const [name,size] of [['W100-2.5白',2.5],['MS8102-4.5-白色',4.5],['D4007-8.5白.jpg',8.5],['K127-7-青玉',7],['P166-8.5 (2)',8.5]])assert.equal(catalogueSizeClue(name),size,name);

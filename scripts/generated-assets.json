@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "12e92b09bf52d02c3a4947fe81e3ce8f13dbb9aa7eab91f3b70f08355908bc87",
+  "sourceSha256": "f7fd2f8db6a7953fa2438bc8fbc07285489c2a09475870b9ee62fd679c9e3b1c",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "63ca83eee695fdb78e703151c740b424884890ee2542f82b2fbe9d804e0d647f",
+      "sha256": "0fdb688a96bb867bcb559e8f85b7a5525573e7420d9e06aacdac41534db52d71",
       "bytes": 101422,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 29571
+      "compressedBytes": 29572
     },
     {
       "logicalPath": "arc-core.js",
@@ -1640,10 +1640,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "fbeb7f356c43e447168441167a8bfbfb6f92db2834bcad87b46876c76c0b907a",
+      "sha256": "191d6c46a7e6bf57d3509864461867fbabced8a3a25f0456e7f778455230cba6",
       "bytes": 25053,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 7117
+      "compressedBytes": 7118
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1728,10 +1728,10 @@
     {
       "logicalPath": "product-finder.js",
       "source": "product-finder.js",
-      "sha256": "24dd0c9e0756772974428257d85959619475e7926dd167b18a604b77f0c27c05",
+      "sha256": "d6227e61ce845730b554759d6f2cf0b2e22df00a6a7c3e14a6d9d7250e333bd8",
       "bytes": 30766,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 9948
+      "compressedBytes": 9949
     },
     {
       "logicalPath": "product-match-core.js",
@@ -1760,10 +1760,10 @@
     {
       "logicalPath": "sku-search-core.js",
       "source": "sku-search-core.js",
-      "sha256": "3ff3d6479ef2ab7db74282245610860bf4f3391050ed6ddd6a1a53e995ab51f4",
-      "bytes": 19041,
+      "sha256": "ebf66f4f729d466cfef3ef4cdb3fbe9af2efcd76c07fcb5fa90cfa21b4b444d6",
+      "bytes": 19553,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 7674
+      "compressedBytes": 7906
     },
     {
       "logicalPath": "sku-search-index.json",
