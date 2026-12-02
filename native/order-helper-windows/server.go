@@ -23,7 +23,7 @@ import (
 
 const (
 	localCopyAddress   = "127.0.0.1:47831"
-	localHelperVersion = "1.0.0"
+	localHelperVersion = "1.0.1"
 	maximumCopyBody    = 24 * 1024 * 1024
 	maximumProofPNG    = 18 * 1024 * 1024
 	maximumPLTBytes    = 8 * 1024 * 1024

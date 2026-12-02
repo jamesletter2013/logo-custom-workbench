@@ -77,7 +77,7 @@ func TestHealthOnlyDisclosesSessionToExactWorkbenchOrigins(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &health); err != nil {
 			t.Fatal(err)
 		}
-		if health["session"] != testSession || health["name"] != "logo-studio-order-helper" || health["platform"] != "Windows" || health["protocol"] != float64(1) {
+		if health["session"] != testSession || health["name"] != "logo-studio-order-helper" || health["platform"] != "Windows" || health["protocol"] != float64(1) || health["version"] != localHelperVersion {
 			t.Fatalf("incorrect health response: %#v", health)
 		}
 		if !reflect.DeepEqual(health["capabilities"], []any{"order-text-and-files", "logo-plt-filename", "user-staged-paste"}) {

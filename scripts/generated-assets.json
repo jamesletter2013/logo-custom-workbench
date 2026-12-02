@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "4b332ab8317ab3973572953edf9446a87110f194a04ff2b935485cf5256db770",
+  "sourceSha256": "281b7f9431a8992f6be9d875ef87049561ee83de73e063b3311af486091ccb75",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -1584,10 +1584,10 @@
     {
       "logicalPath": "downloads/order-helper-windows.zip",
       "source": "downloads/order-helper-windows.zip",
-      "sha256": "9c133206dae95e54ada753be382f1768ab08b204952471b2ee296969a6b5f2d1",
-      "bytes": 5583151,
+      "sha256": "a016da2d96d9d105e10f1f34d13521181b93189fa5cb7a9ec630d35dce93b345",
+      "bytes": 5587889,
       "contentType": "application/octet-stream",
-      "compressedBytes": 5575255
+      "compressedBytes": 5580099
     },
     {
       "logicalPath": "font-catalog.js",
@@ -1688,10 +1688,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "9c0e7f677a1be68f890b0630221278113b8ce4734b9f41769ca91e521e31aaf8",
-      "bytes": 32584,
+      "sha256": "350baad7eb5f970321cbedc8c2386ef33c9fb53f6e4f012e1a9af59d98f0b9c9",
+      "bytes": 32635,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 9431
+      "compressedBytes": 9459
     },
     {
       "logicalPath": "logo-color-fidelity.js",

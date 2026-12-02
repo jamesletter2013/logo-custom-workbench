@@ -353,7 +353,7 @@ func main() {
 	c, err := newHandoffController()
 	if err == nil {
 		defer c.owner.Close()
-		log.Print("定制交接助手已开启。请保持此窗口运行，关闭窗口可退出。")
+		log.Printf("定制交接助手 Windows %s 已开启。请保持此窗口运行，关闭窗口可退出。", localHelperVersion)
 		err = serveLocalCopy(c.copy)
 	}
 	if err != nil {

@@ -84,6 +84,7 @@ var (
 	winSafeArrayGetElement        = winOleAut32.NewProc("SafeArrayGetElement")
 	winSafeArrayDestroy           = winOleAut32.NewProc("SafeArrayDestroy")
 	winSysStringLen               = winOleAut32.NewProc("SysStringLen")
+	winSysFreeString              = winOleAut32.NewProc("SysFreeString")
 	winClipboardOwners            sync.Map
 	winClipboardCallback          = syscall.NewCallback(winClipboardWindowProc)
 )
@@ -626,11 +627,11 @@ func CaptureFocus() (FocusSnapshot, error) {
 			return readErr
 		}
 		native.UIARuntimeID, native.UIA = id, true
-		value, readErr := winUIAString(element, 30045) // Value.Value, never Name.
+		_, empty, readErr := winUIAEditorText(element, true)
 		if readErr != nil {
 			return readErr
 		}
-		native.ValueReadable, native.Empty = true, value == ""
+		native.ValueReadable, native.Empty = true, empty
 		native.KnownEditable, native.SecureUnknown = true, false
 		return nil
 	})
@@ -654,8 +655,7 @@ func SameFocus(expected FocusSnapshot) bool {
 }
 
 // The following COM declarations use the public UIAutomationClient.h ABI.
-// Only GetFocusedElement and read-only properties are called; no UIA actions,
-// window activation, target-process injection or other field discovery occurs.
+// The focused element and its patterns are inspected with read-only UIA calls.
 type winGUID struct {
 	D1     uint32
 	D2, D3 uint16
@@ -667,6 +667,9 @@ type winVariant struct {
 	Data     [2]uintptr
 }
 
+// Keep Go output buffers alive at the callsite across the COM invocation.
+//
+//go:uintptrescapes
 func winCOMCall(object uintptr, slot int, arguments ...uintptr) uintptr {
 	vtable := *(*uintptr)(unsafe.Pointer(object))
 	method := *(*uintptr)(unsafe.Pointer(vtable + uintptr(slot)*unsafe.Sizeof(uintptr(0))))
@@ -705,17 +708,15 @@ func winWithFocusedUIA(expected FocusSnapshot, inspect func(uintptr) error) erro
 	if err != nil || (control != 50004 && control != 50030) {
 		return errors.New("focused automation element is not an editor")
 	}
-	for _, property := range []uint32{30008, 30009, 30010, 30043} {
+	for _, property := range []uint32{30008, 30009, 30010} {
 		value, err := winUIABool(element, property)
 		if err != nil || !value {
 			return errors.New("focused editor capabilities are unverified")
 		}
 	}
-	for _, property := range []uint32{30019, 30046} {
-		value, err := winUIABool(element, property)
-		if err != nil || value {
-			return errors.New("password or read-only editor refused")
-		}
+	password, err := winUIABool(element, 30019)
+	if err != nil || password {
+		return errors.New("password or unverified editor refused")
 	}
 	if expected.UIA {
 		id, err := winUIARuntimeID(element)
@@ -773,14 +774,89 @@ func winUIAString(element uintptr, property uint32) (string, error) {
 	if value.Type != 8 {
 		return "", errors.New("automation value unsupported")
 	}
-	if value.Data[0] == 0 {
+	return winReadBSTR(value.Data[0])
+}
+
+func winReadBSTR(value uintptr) (string, error) {
+	if value == 0 {
 		return "", nil
 	}
-	length, _, _ := winSysStringLen.Call(value.Data[0])
+	length, _, _ := winSysStringLen.Call(value)
 	if length > 120000 {
 		return "", errors.New("automation value exceeds inspection limit")
 	}
-	return string(utf16.Decode(unsafe.Slice((*uint16)(unsafe.Pointer(value.Data[0])), int(length)))), nil
+	return string(utf16.Decode(unsafe.Slice((*uint16)(unsafe.Pointer(value)), int(length)))), nil
+}
+
+// Some rich composers expose IUIAutomationTextPattern without ValuePattern.
+// Verify writable state on the actual document range before reading its text.
+func winUIAEditorText(element uintptr, checkEmpty bool) (string, bool, error) {
+	valuePattern, _ := winUIABool(element, 30043) // IsValuePatternAvailable.
+	if valuePattern {
+		readOnly, err := winUIABool(element, 30046) // Value.IsReadOnly.
+		if err == nil && readOnly {
+			return "", false, errors.New("read-only editor refused")
+		}
+		if err == nil {
+			text, err := winUIAString(element, 30045) // Value.Value.
+			if err == nil {
+				return text, text == "", nil
+			}
+		}
+	}
+	var pattern uintptr
+	const (
+		elementGetCurrentPatternAs = 14
+		textPattern                = 10014
+		textDocumentRange          = 7
+		rangeAttributeValue        = 9
+		rangeGetText               = 12
+		rangeGetChildren           = 20
+		isReadOnlyAttribute        = 40015
+		elementArrayLength         = 3
+	)
+	iid := winGUID{0x32eba289, 0x3583, 0x42c9, [8]byte{0x9c, 0x59, 0x3b, 0x6d, 0x9a, 0x1e, 0x9b, 0x6a}}
+	if hr := winCOMCall(element, elementGetCurrentPatternAs, textPattern, uintptr(unsafe.Pointer(&iid)), uintptr(unsafe.Pointer(&pattern))); winHRESULTFailed(hr) || pattern == 0 {
+		return "", false, errors.New("editor text pattern unavailable")
+	}
+	defer winCOMCall(pattern, 2)
+	var textRange uintptr
+	if hr := winCOMCall(pattern, textDocumentRange, uintptr(unsafe.Pointer(&textRange))); winHRESULTFailed(hr) || textRange == 0 {
+		return "", false, errors.New("editor text range unavailable")
+	}
+	defer winCOMCall(textRange, 2)
+
+	var readOnly winVariant
+	hr := winCOMCall(textRange, rangeAttributeValue, isReadOnlyAttribute, uintptr(unsafe.Pointer(&readOnly)))
+	writable := !winHRESULTFailed(hr) && readOnly.Type == 11 && uint16(readOnly.Data[0]) == 0
+	winVariantClear.Call(uintptr(unsafe.Pointer(&readOnly)))
+	if !writable {
+		return "", false, errors.New("editable text range is unverified")
+	}
+
+	var value uintptr
+	// UIA requires a signed length; this bound exceeds the API's order text limit.
+	hr = winCOMCall(textRange, rangeGetText, 120000, uintptr(unsafe.Pointer(&value)))
+	defer winSysFreeString.Call(value)
+	if winHRESULTFailed(hr) {
+		return "", false, errors.New("editor text unavailable")
+	}
+	text, err := winReadBSTR(value)
+	if err != nil || !checkEmpty || !blankTextPatternDocument(text, 0) {
+		return text, false, err
+	}
+
+	// A TextPattern range can have file or image children with no text.
+	var children uintptr
+	if hr := winCOMCall(textRange, rangeGetChildren, uintptr(unsafe.Pointer(&children))); winHRESULTFailed(hr) || children == 0 {
+		return "", false, errors.New("editor attachments are unverified")
+	}
+	defer winCOMCall(children, 2)
+	var count int32
+	if hr := winCOMCall(children, elementArrayLength, uintptr(unsafe.Pointer(&count))); winHRESULTFailed(hr) {
+		return "", false, errors.New("editor attachment count unavailable")
+	}
+	return text, blankTextPatternDocument(text, count), nil
 }
 func winUIARuntimeID(element uintptr) (string, error) {
 	var array uintptr
@@ -812,20 +888,19 @@ func winUIARuntimeID(element uintptr) (string, error) {
 	return strings.Join(parts, ":"), nil
 }
 
-// FocusedValueContains never returns or logs field contents. Missing Value
-// support means delivery remains unconfirmed. It is not a paste-complete event.
+// FocusedValueContains verifies that the paste produced the expected draft
+// text, without returning or logging any UIA content.
 func FocusedValueContains(expected FocusSnapshot, text string) (bool, error) {
 	if text == "" || expected.PasswordStyle || expected.SecureUnknown || !expected.KnownEditable {
 		return false, errors.New("unsafe or empty value comparison")
 	}
 	matched := false
 	err := winWithFocusedUIA(expected, func(element uintptr) error {
-		value, err := winUIAString(element, 30045)
+		value, _, err := winUIAEditorText(element, false)
 		if err != nil {
 			return err
 		}
-		normalize := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n") }
-		matched = strings.Contains(normalize(value), normalize(text))
+		matched = pastedOrderTextMatches(value, text)
 		return nil
 	})
 	return matched, err

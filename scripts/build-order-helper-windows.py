@@ -10,12 +10,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "native" / "order-helper-windows"
 ARCHIVE = ROOT / "web" / "downloads" / "order-helper-windows.zip"
-INSTRUCTIONS = """定制交接助手 · Windows 测试版
+INSTRUCTIONS = """定制交接助手 · Windows 1.0.1 测试版
 
 解压 ZIP 后运行“定制交接助手.exe”。ARM64 Windows 可运行 arm64 目录中的版本。
 保留助手窗口运行，然后打开定制出图工作台。
-点“一键复制”，自行选中目标的空白输入框并按一次 Ctrl+V。
-助手等待接收程序读取文字，再粘贴效果图和原名 PLT。粘贴后核对草稿三项。
+点“一键复制”，自行选中企业微信普通单聊或文件传输助手的空白输入框，按一次 Ctrl+V。
+助手确认订单文字进入草稿后，再粘贴效果图和原名 PLT。请核对草稿三项并自行发送。
 此版本仅用于订单复制。可粘贴订单原文或手动填写订单信息。
 关闭助手窗口即可退出。
 """

@@ -1,11 +1,32 @@
 package main
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 const (
 	copyLifetime   = 60 * time.Second
 	pasteReadLimit = 1500 * time.Millisecond
 )
+
+var draftLineEndings = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n")
+
+func blankTextPatternDocument(text string, objects int32) bool {
+	if objects != 0 {
+		return false
+	}
+	normalized := draftLineEndings.Replace(text)
+	return normalized == "" || normalized == "\n"
+}
+
+func pastedOrderTextMatches(value, orderText string) bool {
+	// Different editors expose the appended line break as CR, CRLF or a
+	// paragraph separator. Preserve the customer's whitespace inside the text.
+	normalize := func(s string) string { return strings.TrimRight(draftLineEndings.Replace(s), "\n") }
+	expected := normalize(orderText)
+	return expected != "" && normalize(value) == expected
+}
 
 type pasteTiming struct {
 	armedUntil time.Time
