@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "1a0f3c3ee904e5be0c1a8c81e5be81e592d4c41faace60423744e8e16683e87a",
+  "sourceSha256": "06a2468e832d5dff61a7396dfcddb3b04bb4ea145356ac2104213d8344d93edb",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -1688,7 +1688,7 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "9fb4e9b251ccea12d8332426dc1aef3cb1692d7a158f9ff8ec78a0519cf48906",
+      "sha256": "0c234294ed872e93ae0afdd276440ef3f2e83c515068efd6cdb6576a07502ca0",
       "bytes": 32635,
       "contentType": "text/html; charset=utf-8",
       "compressedBytes": 9461
