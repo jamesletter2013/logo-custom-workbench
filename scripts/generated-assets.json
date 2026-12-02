@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "f288dd35c20045a7c7258e85bbcc4c8093b774f34192279efb2822cce75097c0",
+  "sourceSha256": "5684e43edfb3a025e75e8d71145e1b5eee1859fd1a67c43997887ab2f0d6363b",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "33ba0e8eb2cc1f67c1ffee88c2795daeed20ddddb740de1ab315da8aaebf2190",
+      "sha256": "3f5383039cb3d248afe4fb1c9d3e57de4aa36b65bc6ee066b5f1f5c78fdb11ee",
       "bytes": 100535,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 29313
+      "compressedBytes": 29316
     },
     {
       "logicalPath": "arc-core.js",
@@ -1552,10 +1552,10 @@
     {
       "logicalPath": "food-motif-artwork.js",
       "source": "food-motif-artwork.js",
-      "sha256": "79ef49ed1df077ebbfdde729cd8515eafc45ca61ae3aad46a403e045b8d5618c",
+      "sha256": "03038c9d6d8a79cdcd23acb3a242f44c6e74d69c23b6742c286a361225d6f345",
       "bytes": 2972,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 1520
+      "compressedBytes": 1519
     },
     {
       "logicalPath": "food-motif-geometry.js",
@@ -1576,10 +1576,18 @@
     {
       "logicalPath": "food-motif-picker.js",
       "source": "food-motif-picker.js",
-      "sha256": "70e0b50d22c138564061cd57c6cfa680012c35f21e45bee1846f4efc6fca0509",
+      "sha256": "6f0d717cd415c588a9396579f53b5ea14910779d4849011f46efb223090c4d96",
       "bytes": 5419,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 2086
+      "compressedBytes": 2087
+    },
+    {
+      "logicalPath": "food-motifs-savory-more.js",
+      "source": "food-motifs-savory-more.js",
+      "sha256": "97673b7730bb7754414063e0a2d05f7ab3a24bc1cd242baf092d7c884305d846",
+      "bytes": 17924,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 6464
     },
     {
       "logicalPath": "food-motifs-savory.js",
@@ -1590,12 +1598,28 @@
       "compressedBytes": 4799
     },
     {
+      "logicalPath": "food-motifs-specialties-more.js",
+      "source": "food-motifs-specialties-more.js",
+      "sha256": "d074850af4bc0468361056a1c699566c4038399334ceada2f22fb32cc84c3d93",
+      "bytes": 17567,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 6310
+    },
+    {
       "logicalPath": "food-motifs-specialties.js",
       "source": "food-motifs-specialties.js",
       "sha256": "9298b477f90f0a9dece7d57179eaa897037d3cc0ff38f1fb9fa7f13b0c0b2821",
       "bytes": 13564,
       "contentType": "text/javascript; charset=utf-8",
       "compressedBytes": 4869
+    },
+    {
+      "logicalPath": "food-motifs-staples-more.js",
+      "source": "food-motifs-staples-more.js",
+      "sha256": "97bba9c3fe22abea499122337a6e4c8a4d0e30e722a59d138077c1fe90433e75",
+      "bytes": 18186,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 6590
     },
     {
       "logicalPath": "food-motifs-staples.js",
@@ -1608,18 +1632,18 @@
     {
       "logicalPath": "food-motifs.js",
       "source": "food-motifs.js",
-      "sha256": "2c321c39f9d75cc96d52c364afda21147b502359734304a4914701dadd9e8db3",
-      "bytes": 9678,
+      "sha256": "b8cd51560230172fca599f9841c197963abbc111930b445bcd3d75ae9ddf54e2",
+      "bytes": 10096,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 4034
+      "compressedBytes": 4102
     },
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "72d589d00558bd9e2e95b0497f6acb64b996513bb7eba957ad081d80160d0805",
+      "sha256": "37278d665a3cbc8f409df997c5bc77e8c69c6dc5ee59dfbf716e8f5c04374a2c",
       "bytes": 23896,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 6801
+      "compressedBytes": 6802
     },
     {
       "logicalPath": "logo-editor.css",

@@ -1,4 +1,4 @@
-import {FOOD_MOTIF_CATEGORIES,FOOD_MOTIFS,foodMotifSvg} from './food-motifs.js?v=2c321c39f9d7';
+import {FOOD_MOTIF_CATEGORIES,FOOD_MOTIFS,foodMotifSvg} from './food-motifs.js?v=b8cd51560230';
 
 let pickerSequence=0;
 

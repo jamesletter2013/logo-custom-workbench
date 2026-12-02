@@ -3,6 +3,9 @@ import {foodMotifGeometry} from './food-motif-geometry.js?v=44074e59b033';
 import {createStapleMotifs} from './food-motifs-staples.js?v=9e689c4342f4';
 import {createSavoryMotifs} from './food-motifs-savory.js?v=bcb6f0d9beb9';
 import {createSpecialtyMotifs} from './food-motifs-specialties.js?v=9298b477f90f';
+import {createMoreStapleMotifs} from './food-motifs-staples-more.js?v=97bba9c3fe22';
+import {createMoreSavoryMotifs} from './food-motifs-savory-more.js?v=97673b7730bb';
+import {createMoreSpecialtyMotifs} from './food-motifs-specialties-more.js?v=d074850af4bc';
 
 // Original, font-independent restaurant marks. Curves are authored in a 256-unit
 // design space, then flattened directly to filled contours; no bitmap tracing.
@@ -40,6 +43,7 @@ const definitions=[
   {id:'restaurant-chef',name:'主厨小帽',category:'restaurant',keywords:['私房菜','厨师','餐馆'],draw:()=>[line([[76,161],[49,142,44,111,62,94],[71,85,81,82,94,86],[99,50,153,50,162,86],[182,76,208,91,210,111],[215,135,198,153,181,161]],7),line([[77,156],[77,200],[179,200],[179,156]],7),line([[78,181],[178,181]],5),line([[111,112],[111,143]],5),line([[145,112],[145,143]],5)]},
 ];
 definitions.push(...createStapleMotifs(foodMotifGeometry),...createSavoryMotifs(foodMotifGeometry),...createSpecialtyMotifs(foodMotifGeometry));
+definitions.push(...createMoreStapleMotifs(foodMotifGeometry),...createMoreSavoryMotifs(foodMotifGeometry),...createMoreSpecialtyMotifs(foodMotifGeometry));
 export const FOOD_MOTIFS=Object.freeze(definitions.map(({id,name,category,keywords})=>Object.freeze({id,name,category,keywords:Object.freeze(keywords)})));
 const catalog=new Map(definitions.map(item=>[item.id,item]));
 const cache=new Map();
