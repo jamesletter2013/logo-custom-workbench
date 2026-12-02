@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "986eb861e33ec2eea7218e0c72dd6b980b69b6839d05eab7d9d5d5b32415db9e",
+  "sourceSha256": "1008c95da2ba04fcffb2398c0999cf07b6a5834f34c382225a9835c31729d14e",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "22510f1dcfdde20f584efb5d4ff3acbe505e31347239a9aa679c596637c48bd6",
-      "bytes": 103084,
+      "sha256": "9cce4fbdf14bf45ca438e00affb1793ec9cc15a6f3cd7dbe7462099de03c0fde",
+      "bytes": 103892,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 29984
+      "compressedBytes": 30246
     },
     {
       "logicalPath": "arc-core.js",
@@ -1656,10 +1656,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "296c81bcb0a56f54e5a84ede01066210feaa3292871e0352509cd9a329982e1d",
+      "sha256": "fdcf7c8fc6de5b0e5751ba7e0d1564c8ee67b44fab018b65e926c1b1322fbfa7",
       "bytes": 25445,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 7271
+      "compressedBytes": 7270
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1864,10 +1864,10 @@
     {
       "logicalPath": "trace-core.js",
       "source": "trace-core.js",
-      "sha256": "73c8bc65fb7a0f10d5b6f94885758ce15f07b44ae70723025ef9cfc3a50420b4",
-      "bytes": 18970,
+      "sha256": "36db36d1eb6251bbc4eea6874e42a9c30119530cc47a6d0a8b96f2d224546d1d",
+      "bytes": 24299,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 6919
+      "compressedBytes": 8614
     },
     {
       "logicalPath": "trace-worker.js",

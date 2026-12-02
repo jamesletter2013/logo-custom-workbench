@@ -307,11 +307,111 @@ function cleanQuantizedRing(ring) {
   return result;
 }
 
+function ringBounds(ring) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of ring) {
+    minX = Math.min(minX, x); minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+  }
+  return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+}
+
+function insideRing(point, ring) {
+  const [x, y] = point;
+  let inside = false;
+  for (let i = 1; i < ring.length; i++) {
+    const [ax, ay] = ring[i - 1], [bx, by] = ring[i];
+    const cross = (x - ax) * (by - ay) - (y - ay) * (bx - ax);
+    if (Math.abs(cross) <= EPSILON && x >= Math.min(ax, bx) - EPSILON && x <= Math.max(ax, bx) + EPSILON &&
+        y >= Math.min(ay, by) - EPSILON && y <= Math.max(ay, by) + EPSILON) return true;
+    if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
+  }
+  return inside;
+}
+
+function smallDetailError(entries, reason = '') {
+  const largest = entries.reduce((a, b) => Math.max(b.bounds.width, b.bounds.height) > Math.max(a.bounds.width, a.bounds.height) ? b : a);
+  const mm = value => String(Math.round(value / 40 * 1000000) / 1000000);
+  return new TraceError(`当前尺寸下有${entries.length}个轮廓无法落到0.025 mm精度网格，最大约${mm(largest.bounds.width)} × ${mm(largest.bounds.height)} mm。${reason}请适当增加图案尺寸后重试。`, 'DETAIL_TOO_SMALL');
+}
+
+// Auto cleanup only removes a whole feature that already has no area on the
+// device grid AND fits within one grid cell in both axes. In particular, a long
+// narrow stroke must never be treated as a speck. Keep the original grid origin
+// and carry the source classification alongside every retained ring.
+function quantizeProductionRings(physical, ringInfo, minX, minY, smallDetail) {
+  const entries = physical.map((ring, sourceIndex) => {
+    const units = ring.map(([x, y]) => [(x - minX) * 40, (y - minY) * 40]);
+    const hole = ringInfo?.[sourceIndex]?.isHole;
+    return { sourceIndex, units, hole, bounds: ringBounds(units), magnitude: Math.abs(area(units)),
+      ring: cleanQuantizedRing(units.map(([x, y]) => [Math.round(x), Math.round(y)])) };
+  });
+  const collapsed = entries.filter(entry => !entry.ring);
+  const cleanup = { filledHoles: 0, removedSpecks: 0, removedNestedRings: 0, total: 0, gridMm: 1 / 40 };
+  if (!collapsed.length) return { entries, cleanup };
+  if (smallDetail !== 'auto') throw smallDetailError(collapsed);
+
+  const candidates = collapsed.filter(({ bounds, hole }) => typeof hole === 'boolean' &&
+    bounds.width <= 1 + EPSILON && bounds.height <= 1 + EPSILON);
+  const candidateIndices = new Set(candidates.map(entry => entry.sourceIndex));
+  // A tiny parent can contain nested islands or counters. Remove these with it,
+  // including children whose independently rounded vertices happen to survive.
+  // Each candidate covers at most a few unit cells, avoiding an all-pairs search
+  // when a large raster has thousands of independent microholes.
+  const cells = new Map();
+  for (const candidate of candidates) {
+    const b = candidate.bounds;
+    const startX = Math.floor(b.minX), startY = Math.floor(b.minY);
+    for (let dx = 0; dx <= Math.min(2, Math.floor(b.maxX) - startX); dx++) {
+      for (let dy = 0; dy <= Math.min(2, Math.floor(b.maxY) - startY); dy++) {
+        const x = startX + dx, y = startY + dy;
+        const key = `${x},${y}`;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(candidate);
+      }
+    }
+  }
+  const removed = new Set(candidateIndices), nested = new Set();
+  for (const entry of entries) {
+    const possibleParents = cells.get(`${Math.floor(entry.bounds.minX)},${Math.floor(entry.bounds.minY)}`) || [];
+    for (const parent of possibleParents) {
+      if (parent === entry || parent.magnitude < entry.magnitude ||
+          (parent.magnitude === entry.magnitude && parent.sourceIndex > entry.sourceIndex)) continue;
+      const a = entry.bounds, b = parent.bounds;
+      if (a.minX < b.minX - EPSILON || a.maxX > b.maxX + EPSILON ||
+          a.minY < b.minY - EPSILON || a.maxY > b.maxY + EPSILON) continue;
+      if (!entry.units.every(point => insideRing(point, parent.units))) continue;
+      removed.add(entry.sourceIndex); nested.add(entry.sourceIndex); break;
+    }
+  }
+  const unresolved = collapsed.filter(entry => !removed.has(entry.sourceIndex));
+  if (unresolved.length) {
+    const unclassified = unresolved.some(entry => typeof entry.hole !== 'boolean');
+    throw smallDetailError(unresolved, unclassified ? '细小轮廓的孔洞/笔画信息缺失，请重新提取轮廓；' : '细长笔画已保留，');
+  }
+  const retained = entries.filter(entry => !removed.has(entry.sourceIndex));
+  if (!retained.length || retained.every(entry => entry.hole === true)) {
+    throw smallDetailError(collapsed, '当前图案的有效笔画小于输出精度，');
+  }
+  for (const entry of entries) {
+    if (!removed.has(entry.sourceIndex)) continue;
+    if (nested.has(entry.sourceIndex)) cleanup.removedNestedRings++;
+    else if (entry.hole) cleanup.filledHoles++;
+    else cleanup.removedSpecks++;
+    cleanup.total++;
+  }
+  return { entries: retained, cleanup };
+}
+
 /** Export the flat production geometry, never a product-photo perspective warp.
  * rotation is counterclockwise in the production x-right/y-up plane.
  * Returned dimensions describe the rotated, integer-quantized ink bounding box.
+ * smallDetail defaults to strict rejection. Explicit auto cleanup removes only
+ * already-collapsed features no larger than one 0.025 mm grid cell in both axes;
+ * it requires known hole/foreground classification and reports every removal.
  */
-export function toHPGL(trace, { widthMm = 50, heightMm, rotation = 0, mirror = false } = {}) {
+export function toHPGL(trace, { widthMm = 50, heightMm, rotation = 0, mirror = false, smallDetail = 'strict' } = {}) {
+  if (smallDetail !== 'strict' && smallDetail !== 'auto') throw new TraceError('细小轮廓处理方式无效。', 'INVALID_DETAIL_POLICY');
   const bounds = checkedTrace(trace);
   const requestedWidthMm = positiveMm(widthMm, 50, '宽度');
   const requestedHeightMm = positiveMm(heightMm, requestedWidthMm * bounds.height / bounds.width, '高度');
@@ -328,17 +428,12 @@ export function toHPGL(trace, { widthMm = 50, heightMm, rotation = 0, mirror = f
     minX = Math.min(minX, point[0]); minY = Math.min(minY, point[1]);
     return point;
   }));
-  const quantizedRings = [];
-  let collapsed = 0;
-  for (const ring of physical) {
-    const clean = cleanQuantizedRing(ring.map(([x, y]) => [Math.round((x - minX) * 40), Math.round((y - minY) * 40)]));
-    if (!clean) collapsed++; else quantizedRings.push(clean);
-  }
-  if (collapsed) throw new TraceError(`当前尺寸下有${collapsed}个细小轮廓小于PLT精度，请增大尺寸或让设计检查。`, 'DETAIL_TOO_SMALL');
+  const { entries, cleanup } = quantizeProductionRings(physical, trace.ringInfo, minX, minY, smallDetail);
+  const quantizedRings = entries.map(entry => entry.ring);
   let maxX = 0, maxY = 0, points = 0;
   const commands = ['IN;', 'SP1;', 'PA;'];
   // Internal openings first. Each path is explicitly closed before lifting.
-  const order = quantizedRings.map((ring, i) => ({ ring, hole: Boolean(trace.ringInfo?.[i]?.isHole) })).sort((a, b) => Number(b.hole) - Number(a.hole));
+  const order = entries.slice().sort((a, b) => Number(Boolean(b.hole)) - Number(Boolean(a.hole)));
   for (const { ring } of order) {
     commands.push(`PU${ring[0][0]},${ring[0][1]};`);
     for (let i = 1; i < ring.length; i += 60) commands.push(`PD${ring.slice(i, i + 60).map(p => `${p[0]},${p[1]}`).join(',')};`);
@@ -349,7 +444,7 @@ export function toHPGL(trace, { widthMm = 50, heightMm, rotation = 0, mirror = f
   return {
     text: commands.join('\n') + '\n', widthMm: maxX / 40, heightMm: maxY / 40,
     paths: quantizedRings.length, points, unitsPerMm: 40, quantizedRings,
-    requestedWidthMm, requestedHeightMm, rotation: finite(rotation, 0), mirror: Boolean(mirror),
+    requestedWidthMm, requestedHeightMm, rotation: finite(rotation, 0), mirror: Boolean(mirror), cleanup,
   };
 }
 
@@ -365,8 +460,8 @@ function number(value) {
  * to HPGL. The y-up plotter coordinates are flipped only for SVG's y-down view.
  * Thus the SVG and PLT have identical quantized dimensions and inner contours.
  */
-export function toSVG(trace, { widthMm = 50, heightMm, rotation = 0, mirror = false, fill = '#111' } = {}) {
-  const production = toHPGL(trace, { widthMm, heightMm, rotation, mirror });
+export function toSVG(trace, { widthMm = 50, heightMm, rotation = 0, mirror = false, fill = '#111', smallDetail = 'strict' } = {}) {
+  const production = toHPGL(trace, { widthMm, heightMm, rotation, mirror, smallDetail });
   const widthUnits = Math.round(production.widthMm * production.unitsPerMm);
   const heightUnits = Math.round(production.heightMm * production.unitsPerMm);
   const d = production.quantizedRings.map(ring => 'M' + ring.slice(0, -1).map(([x, y]) => `${x},${heightUnits - y}`).join(' L') + ' Z').join(' ');

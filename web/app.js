@@ -471,7 +471,7 @@ function syncStatus(){
   const warning=issue||(missingLogoName?production:'');
   if($('placementWarning')){$('placementWarning').textContent=warning;$('placementWarning').hidden=!warning||!artworkEntries().length;}
   project.confirmationDraft=prepareConfirmationDraft(project);
-  if($('confirmedDetails'))$('confirmedDetails').textContent=confirmed?`${project.confirmed.person} · ${readableDate(project.confirmed.at)}`:'调整内容后，需要重新确认当前版本。';
+  if($('confirmedDetails'))$('confirmedDetails').textContent=confirmed?`${project.confirmed.person} · ${readableDate(project.confirmed.at)}${project.confirmed.productionCleanup?.total?` · 已自动优化 ${project.confirmed.productionCleanup.total} 处微小细节`:''}`:'调整内容后，需要重新确认当前版本。';
   setText('logoSizeSummary',trace?`${round(project.placement.widthMm)} × ${round(project.placement.heightMm)} ${selectedProduct?.temporary&&!selectedProduct.calibrated?'预览':'mm'}`:'尚未上传LOGO');
   orderTools?.sync();
 }
@@ -639,8 +639,10 @@ async function proofBlob(){
   const W=Math.max(1200,productImage.naturalWidth),scale=W/productImage.naturalWidth,H=Math.round(productImage.naturalHeight*scale);
   const c=document.createElement('canvas'),ctx=c.getContext('2d');c.width=W;ctx.font='18px system-ui,sans-serif';
   const uncalibrated=!!selectedProduct?.temporary&&!selectedProduct.calibrated,surface=project.objects.some(o=>o.placement.surfacePreview?.enabled);
+  const cleanup=confirmationValid()?project.confirmed.productionCleanup:null;
   const footer=[`${selectedProduct.name}${selectedProduct.viewLabel?' · '+selectedProduct.viewLabel:''}  |  ${count} 个对象  |  ${uncalibrated?'临时产品未标定，尺寸仅为预览比例':`组合尺寸 ${round(combined.bounds.width)} × ${round(combined.bounds.height)} mm`}`,
     `客户：${project.customerName||'未填写'}`,`订单备注：${project.note||'无'}`,project.orderDetails||'',
+    cleanup?.total?`生产轮廓已自动优化 ${cleanup.total} 处微小细节（填平 ${cleanup.filledHoles} 个微孔、清理 ${cleanup.removedSpecks} 个微点）；处理精度 ${cleanup.gridMm} mm。`:'',
     uncalibrated?'PNG保留单色及彩标效果；当前临时产品未标定，仅供排版预览，不能作为生产尺寸。':surface?'PNG保留彩标与碗内贴合效果；PLT/SVG为平面单色轮廓，曲面加工需实物标定。':'PNG保留单色及彩标效果；PLT/SVG按毫米尺寸、相对位置和旋转输出单色组合轮廓。'].filter(Boolean).flatMap(text=>wrapProofText(ctx,text,W-60));
   c.height=H+108+footer.length*28;ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
   ctx.fillStyle='#23364a';ctx.font='bold 24px system-ui,sans-serif';ctx.fillText(`定制效果${confirmationValid()?'已确认':'确认稿'}  ${project.orderNo}  V${project.revision}`,30,42);
@@ -652,7 +654,7 @@ function blobDataURL(blob){return new Promise((resolve,reject)=>{const reader=ne
 async function makeHandoffPacket(){
   const production=productionIssue();if(production)throw new Error(production);
   if(!confirmationValid())throw new Error('请先记录当前版本的客户确认');const issue=placementIssue();if(issue)throw new Error(issue);
-  const snapshot=clone(project),combined=productionArtwork(),result=toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,rotation:0});
+  const snapshot=clone(project),combined=productionArtwork(),result=toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,rotation:0,smallDetail:'auto'});
   const orderText=buildOrderText(snapshot),pltFilename=logoPltFilename(snapshot);
   const proof=await blobDataURL(await proofBlob());
   return {orderNo:snapshot.orderNo,revision:snapshot.revision,orderText,pltFilename,proof,plt:result.text};
@@ -688,7 +690,8 @@ async function recordCustomerConfirmation(){
   snapshot.confirmationDraft=prepareConfirmationDraft(snapshot);
   snapshot.confirmed=recordPreparedConfirmation(snapshot);snapshot.updatedAt=now();
   let record,plt;try{
-    const result=toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,rotation:0});
+    const result=toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,rotation:0,smallDetail:'auto'});
+    if(result.cleanup?.total)snapshot.confirmed.productionCleanup=clone(result.cleanup);
     plt={filename:logoPltFilename(snapshot),text:result.text};record=buildCustomerRecord(snapshot,selectedProduct);
   }catch(error){return errorToast(error);}
   clearTimeout(saveTimer);confirmationPending=true;syncStatus();
@@ -696,7 +699,7 @@ async function recordCustomerConfirmation(){
     await customerRecordStore.commit(snapshot,record,{isCurrent:()=>project===target&&project.revision===revision,plt});
     if(project===target&&project.revision===revision){
       project.confirmationDraft=snapshot.confirmationDraft;project.confirmed=snapshot.confirmed;project.updatedAt=snapshot.updatedAt;
-      toast(`已记录 V${revision} 客户确认，并汇入客户数据（含 PLT）`);
+      toast(`已记录 V${revision} 客户确认，并汇入客户数据（含 PLT）${snapshot.confirmed.productionCleanup?.total?`；已自动优化 ${snapshot.confirmed.productionCleanup.total} 处微小细节`:''}`);
     }
   }catch(error){errorToast(new Error(`客户确认未保存：${error.message||String(error)}`));}
   finally{confirmationPending=false;syncStatus();if(project===target&&!confirmationValid())scheduleSave();}
@@ -705,8 +708,8 @@ async function recordCustomerConfirmation(){
 function exportPlt(){
   const production=productionIssue();if(production)return toast(production,'error');
   if(!confirmationValid())return toast('请先记录当前版本的客户确认','error');const issue=placementIssue();if(issue)return toast(issue,'error');
-  const combined=productionArtwork(),result=toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,rotation:0});
-  download(result.text,logoPltFilename(project),'application/vnd.hp-hpgl');toast('已导出当前确认版的闭合轮廓PLT');
+  const combined=productionArtwork(),result=toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,rotation:0,smallDetail:'auto'});
+  download(result.text,logoPltFilename(project),'application/vnd.hp-hpgl');toast(`已导出当前确认版的闭合轮廓PLT${result.cleanup?.total?`；已自动优化 ${result.cleanup.total} 处微小细节`:''}`);
 }
 async function exportProject(){
   await saveProject();const packet=clone(project);
@@ -888,7 +891,7 @@ function bindControls(){
   $('downloadProof').onclick=()=>proofBlob().then(blob=>download(blob,filename('效果确认.png'))).catch(errorToast);
   $('openConfirm').onclick=()=>recordCustomerConfirmation().catch(errorToast);
   $('downloadPlt').onclick=()=>{try{exportPlt();}catch(e){errorToast(e);}};
-  $('downloadSvg').onclick=()=>{if(productionIssue()||!confirmationValid()||placementIssue())return;try{const combined=productionArtwork();download(toSVG(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,rotation:0,fill:'#000000'}),filename('组合轮廓.svg'),'image/svg+xml');}catch(error){errorToast(error);}};
+  $('downloadSvg').onclick=()=>{if(productionIssue()||!confirmationValid()||placementIssue())return;try{const combined=productionArtwork();download(toSVG(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,rotation:0,fill:'#000000',smallDetail:'auto'}),filename('组合轮廓.svg'),'image/svg+xml');}catch(error){errorToast(error);}};
   document.querySelectorAll('[data-view]').forEach(el=>el.onclick=()=>switchView(el.dataset.view));
   new ResizeObserver(()=>requestAnimationFrame(renderStage)).observe(canvas.parentElement);
   window.addEventListener('keydown',e=>{if(e.key==='Escape'){endViewGesture();surfaceTool?.deactivate();if(previewExpanded)toggleLargePreview();}const focused=document.activeElement,editing=focused?.isContentEditable||focused?.matches?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');if(e.code==='Space'&&(focused===canvas||previewPointerInside)&&!editing&&!document.querySelector('dialog[open]')){e.preventDefault();spacePanning=true;canvas.style.cursor='grab';canvas.focus({preventScroll:true});}});

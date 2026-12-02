@@ -294,3 +294,31 @@ test('each confirmation archives its exact production PLT and later layout chang
   const files=f.writes.filter(write=>write.action==='confirmation');assert.equal(files.length,2);assert.equal(files[0].plt.text,oldPlt);assert.notEqual(files[1].plt.text,oldPlt);assert.notEqual(files[0].record.id,files[1].record.id);
   assert.equal(files[0].plt.filename,'绿色贝壳.plt');assert.equal(files[1].plt.filename,'绿色贝壳.plt');
 });
+
+test('652 sub-grid holes are optimized automatically for confirmation, archived PLT, download, SVG and handoff',async()=>{
+  const f=fixture(),c=f.context,rect=(x,y,w,h)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]];
+  const rings=[rect(0,0,50,20)];
+  for(let i=0;i<652;i++)rings.push(rect((40+(i%41)*40+.1)/40,(40+Math.floor(i/41)*40+.1)/40,.005,.005));
+  const combined=composeArtwork([{trace:{rings,bounds:{minX:0,minY:0,maxX:50,maxY:20,width:50,height:20}},placement:{widthMm:50,heightMm:20,x:25,y:10}}]);
+  const original=structuredClone(combined);
+  assert.throws(()=>toHPGL(combined,{widthMm:50,heightMm:20}),error=>error.code==='DETAIL_TOO_SMALL');
+  c.productionArtwork=()=>combined;c.project.confirmed=null;
+  await c.recordCustomerConfirmation();
+  const saved=f.writes.find(write=>write.action==='confirmation');assert.ok(saved,'customer confirmation should finish without manual artwork changes');
+  assert.equal(c.project.confirmed.productionCleanup.total,652);assert.equal(c.project.confirmed.productionCleanup.filledHoles,652);
+  assert.equal(saved.snapshot.confirmed.productionCleanup.total,652);assert.match(f.$('confirmedDetails').textContent,/已自动优化 652/);
+  c.exportPlt();f.$('downloadSvg').onclick();
+  assert.equal(f.downloads.length,2);assert.equal(f.downloads[0].data,saved.plt.text);
+  assert.equal((f.downloads[1].data.match(/ Z/g)||[]).length,1,'SVG must use the same cleaned contour');
+  const packet=await c.makeHandoffPacket();assert.equal(packet.plt,saved.plt.text);
+  assert.ok(f.texts.some(text=>text.includes('自动优化 652')),'proof must record the automatic production cleanup');
+  assert.deepEqual(combined,original,'preserve original geometry so enlarging can recover the details');
+  assert.equal(f.calls.some(call=>call[0]==='error'),false);
+});
+
+test('cleanup details are not carried onto a later edited version',async()=>{
+  const f=fixture(),c=f.context;c.project.confirmed.productionCleanup={total:652,filledHoles:652,removedSpecks:0,gridMm:.025};
+  c.project.revision++;c.project.confirmed=null;
+  await c.recordCustomerConfirmation();assert.equal(c.project.confirmed.productionCleanup,undefined);
+  await c.proofBlob();assert.equal(f.texts.some(text=>text.includes('自动优化')),false);
+});
