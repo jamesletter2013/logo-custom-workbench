@@ -21,7 +21,7 @@ function fixture({occupied=false}={}){
   const project=hydrateProject({schema:'logo-workbench/2',id:'motif-project',objects:[createArtwork({id:'empty',logoData:occupied?png:null})],activeObjectId:'empty',revision:1});
   const $=id=>{if(!elements.has(id))elements.set(id,{hidden:false,textContent:'',src:''});return elements.get(id);};
   const context=vm.createContext({project,loading:false,logoPending:false,tracePending:false,productViewPending:false,confirmationPending:false,
-    logoUploadGeneration:0,productGeneration:0,traceGeneration:0,traceId:0,logoImage:null,objectSelected:false,trace:null,traceTimer:null,
+    logoUploadGeneration:0,productGeneration:0,traceGeneration:0,traceId:0,logoImage:null,objectSelected:false,selectedArtworkIds:new Set(),trace:null,traceTimer:null,
     productImage:{naturalWidth:600,naturalHeight:400},artworkTraces:new Map(),imageCache:new Map(),requestMap:new Map(),
     worker:{postMessage(){assert.fail('native motif must bypass raster worker');}},
     traceRaster(){assert.fail('native motif must bypass bitmap tracing');},

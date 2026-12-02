@@ -129,7 +129,7 @@ test('the generated packet must carry exactly the current plain order text befor
   assert.deepEqual(f.calls.map(call=>call[0]),['connect','packet']);assert.match(f.errors[0],/订单文字与当前订单不一致/);assert.equal(f.clipboard.length,0);
 });
 
-test('empty fields disable only the independent plain-text button, and busy operations do not write text',async()=>{
+test('empty fields disable text copying, and busy operations do not write text',async()=>{
   const empty=fixture();Object.assign(empty.state.project,{orderNo:'',customerName:'',note:'',orderDetails:''});empty.tools.sync();assert.equal(empty.$('copyOrderText').disabled,true);await empty.$('copyOrderText').onclick();assert.equal(empty.clipboard.length,0);assert.match(empty.errors[0],/填写订单/);
   const busy=fixture();busy.state.busy=true;busy.tools.sync();assert.equal(busy.$('copyOrderText').disabled,true);await busy.$('copyOrderText').onclick();assert.equal(busy.clipboard.length,0);
 });
@@ -169,11 +169,27 @@ test('a field change while native copy is in flight does not report the old vers
   assert.match(f.$('handoffState').textContent,/变化/);assert.doesNotMatch(f.$('handoffState').textContent,/已复制/);assert.equal(f.clipboard.length,0);
 });
 
-test('orders with no editable text copy only the confirmed attachments without claiming copied text',async()=>{
-  const f=fixture();Object.assign(f.state.project,{orderNo:'',customerName:'',note:'',orderDetails:''});f.packet.orderText='';f.tools.sync();
-  assert.equal(f.$('copyOrderText').disabled,true);assert.equal(f.$('copyHandoff').disabled,false);await f.$('copyHandoff').onclick();
-  assert.deepEqual(f.calls.map(call=>call[0]),['connect','packet','copy']);assert.equal(f.calls[2][1].orderText,'');assert.equal(f.clipboard.length,0);assert.equal(f.$('handoffState').textContent,'已复制效果图和PLT，可手动粘贴。');assert.equal(f.errors.length,0);
-  const invalid=fixture();Object.assign(invalid.state.project,{orderNo:'',customerName:'',note:'',orderDetails:''});invalid.packet.orderText='';invalid.hooks.copy=async()=>({...copied(invalid.packet),textCopied:true});await invalid.$('copyHandoff').onclick();assert.match(invalid.errors[0],/复制不完整/);
+test('a confirmed project cannot silently copy only its attachments when the order text is empty',async()=>{
+  const f=fixture();Object.assign(f.state.project,{orderNo:'  ',customerName:'',note:'\n',orderDetails:''});f.packet.orderText='';f.tools.sync();
+  assert.equal(f.$('copyOrderText').disabled,true);assert.equal(f.$('copyHandoff').disabled,true);
+  assert.match(f.$('handoffHelp').textContent,/当前订单没有正文.*填写订单信息/);
+  await f.$('copyHandoff').onclick();
+  assert.deepEqual(f.calls,[]);assert.equal(f.clipboard.length,0);assert.match(f.errors[0],/当前订单没有正文/);assert.doesNotMatch(f.$('handoffState').textContent,/已复制/);
+
+  f.state.project.orderDetails='商品编号：样单';f.packet.orderText=buildOrderText(f.state.project);f.tools.sync();
+  assert.equal(f.$('copyHandoff').disabled,false);assert.match(f.$('handoffHelp').textContent,/一次复制订单正文/);
+  await f.$('copyHandoff').onclick();
+  assert.deepEqual(f.calls.map(call=>call[0]),['connect','packet','copy']);
+  assert.equal(f.calls[2][1].orderText,'商品编号：样单');
+});
+
+test('connecting to Mac distinguishes its paste permissions from a working connection',async()=>{
+  for(const trusted of [false,true]){
+    const f=fixture();f.hooks.connect=async()=>({platform:'macOS',stagedPaste:{accessibilityTrusted:trusted,eventPostingTrusted:trusted}});
+    await f.$('connectOrderHelper').onclick();
+    assert.equal(f.notices.at(-1),trusted?'本机助手已连接':'本机助手已连接，粘贴权限未生效');
+    assert.equal(f.errors.length,0);
+  }
 });
 
 test('file selection, image paste, and image drop show the screenshot before OCR and use the larger image for recognition',async()=>{

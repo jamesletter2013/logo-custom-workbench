@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "eae588d9dd3503f719bfc7b1b97644622a47c2367a918bc5fcdf6a5d580f96b3",
+  "sourceSha256": "152adef81cdd66fa56d14608205b8b6d9d91fce37af9a2bc6b0f7a2891d5975e",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -32,18 +32,18 @@
     {
       "logicalPath": "app-loader.js",
       "source": "app-loader.js",
-      "sha256": "cc7e9c74d5a7ad24b20ba61f105d5cfb76ad8747c1e3767af6452002a8216f73",
+      "sha256": "2302d19a003f0ece09bff6344646a576f5d3569c615ee3b0c1c44113921c9f45",
       "bytes": 1745,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 898
+      "compressedBytes": 899
     },
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "aa5638b4cfd1a10016cbf05d424b76b205aec5f1ef4fff9dc3b67681f9fd0e80",
-      "bytes": 124035,
+      "sha256": "b363484c6144fdedf993172de26a1c23596fb4da8e48f6f84a27e5144b08e53f",
+      "bytes": 131403,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 35370
+      "compressedBytes": 37273
     },
     {
       "logicalPath": "arc-core.js",
@@ -1512,7 +1512,7 @@
     {
       "logicalPath": "customer-records-core.js",
       "source": "customer-records-core.js",
-      "sha256": "96545423cec7d804d3509f3253fc12fecc5b6d690ea99f1bab966b8d1882d2f2",
+      "sha256": "25305e9071a223e232609e98e942b7b602a867609e31ffb5d655b439c73c422a",
       "bytes": 12533,
       "contentType": "text/javascript; charset=utf-8",
       "compressedBytes": 4369
@@ -1520,10 +1520,10 @@
     {
       "logicalPath": "customer-records-store.js",
       "source": "customer-records-store.js",
-      "sha256": "2a9fb1b2961b3698f5e12ff49548d306069408e30137830e6386bb6628f868b8",
+      "sha256": "336a0a6809b3ae1e4628d24a1648de5263be189c471249a4683c6a77230a65ed",
       "bytes": 7534,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 2453
+      "compressedBytes": 2452
     },
     {
       "logicalPath": "customer-records.css",
@@ -1688,10 +1688,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "2286689b7e6c4d3b8968ce8f8b30ab9618f31770dc11dec1e5432d478b67a8ea",
-      "bytes": 28263,
+      "sha256": "27c931e90e09ea079a0ca95f2f2ee500e958859eb5621ef49b6c283131de584c",
+      "bytes": 32082,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 8099
+      "compressedBytes": 9142
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1720,10 +1720,10 @@
     {
       "logicalPath": "order-core.js",
       "source": "order-core.js",
-      "sha256": "698795734bff0eb0ee94dab03a1cb5ed30099f0deca6081200ffb9452cbc7044",
-      "bytes": 13966,
+      "sha256": "8ba3bd23826b9137eb3a5901c99f1fcfb351a162a6aa4fb116613899a0e8ad61",
+      "bytes": 13982,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 5309
+      "compressedBytes": 5308
     },
     {
       "logicalPath": "order-handoff.css",
@@ -1744,10 +1744,10 @@
     {
       "logicalPath": "order-tools.js",
       "source": "order-tools.js",
-      "sha256": "8e123fb279323f3263990d95b84672b767ff52b1b911966841b852e934a6ef31",
-      "bytes": 14374,
+      "sha256": "8b28e9f322e83a41fc1b06c1bb391ba314942d027b9073662a28a755fc09a53c",
+      "bytes": 14993,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 4333
+      "compressedBytes": 4519
     },
     {
       "logicalPath": "pick-handles.js",
@@ -1820,6 +1820,22 @@
       "bytes": 3927,
       "contentType": "text/javascript; charset=utf-8",
       "compressedBytes": 1690
+    },
+    {
+      "logicalPath": "shortcut-help.css",
+      "source": "shortcut-help.css",
+      "sha256": "53ca41a03cec4889d7e438679204713f7c39f2cba16e4049473c9165fcdb1551",
+      "bytes": 2628,
+      "contentType": "text/css; charset=utf-8",
+      "compressedBytes": 864
+    },
+    {
+      "logicalPath": "shortcut-help.js",
+      "source": "shortcut-help.js",
+      "sha256": "33261d0465273edbfd2266a41c4bb2562d610ccd93c99e8d9986b8a58899f25e",
+      "bytes": 700,
+      "contentType": "text/javascript; charset=utf-8",
+      "compressedBytes": 365
     },
     {
       "logicalPath": "sku-search-core.js",

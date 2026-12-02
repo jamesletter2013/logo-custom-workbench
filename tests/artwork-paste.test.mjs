@@ -16,7 +16,7 @@ function appFunction(name){
   const tail=source.slice(start.index),next=/\n(?:(?:async )?function |canvas\.addEventListener\()/g;next.lastIndex=1;
   const end=next.exec(tail);return tail.slice(0,end?end.index:tail.length);
 }
-const script=['detectArtworkLogoName','pasteLogo','logoNameRecognitionPending','productionIssue','updateLogoExportName','validateProject','edited','removeArtwork','clearAllArtwork'].map(appFunction).join('\n');
+const script=['detectArtworkLogoName','pasteLogo','logoNameRecognitionPending','productionIssue','updateLogoExportName','validateProject','edited','selectedArtworks','removeArtwork','clearAllArtwork'].map(appFunction).join('\n');
 const png='data:image/png;base64,AA==';
 class Element {
   constructor(tag='DIV'){this.tag=tag;this.isContentEditable=false;this.value='';this.hidden=false;}
@@ -30,7 +30,7 @@ function fixture(){
   const context=vm.createContext({project,$,File,Element,createArtwork,activeArtwork,structuredClone,
     isGeneratedLogoName,suggestedLogoName,recognizedLogoName,logoPltFilename,logoNameJobs:new WeakMap(),recognizeConnectedMacLogo:()=>'',validateArc,validateArcGlyphs,validateSurfacePreview,extractLogoPixels,getFoodMotifAssetTrace,
     loading:false,logoPending:false,tracePending:false,productViewPending:false,confirmationPending:false,logoUploadGeneration:0,traceGeneration:0,orderTools:null,
-    selectedProduct:{calibrated:true},imageCache:new Map(),artworkTraces:new Map(),trace:null,logoImage:null,objectSelected:true,objectTransformMode:'scale',traceTimer:null,
+    selectedProduct:{calibrated:true},imageCache:new Map(),artworkTraces:new Map(),trace:null,logoImage:null,objectSelected:true,selectedArtworkIds:new Set(),objectTransformMode:'scale',traceTimer:null,
     document:{activeElement:new Element('CANVAS'),querySelector:()=>dialog?{}:null},
     uploadLogo:async file=>{uploads.push(file);},errorToast:error=>calls.push(['error',error.message]),
     now:()=> '2026-12-02T02:00:00Z',toast:(text)=>calls.push(['toast',text]),scheduleSave:()=>calls.push('save'),

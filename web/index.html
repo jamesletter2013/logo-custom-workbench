@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="./product-finder.css?v=52e4f19528e9">
   <link rel="stylesheet" href="./food-motif-picker.css?v=a114c4d62ff5">
   <link rel="stylesheet" href="./customer-records.css?v=90cefbe47f01">
+  <link rel="stylesheet" href="./shortcut-help.css?v=53ca41a03cec">
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -64,6 +65,7 @@
             <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>调效果</span>
             <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>发送客户确认</span>
             <span class="workflow-step"><span class="workflow-arrow" aria-hidden="true">→</span>一键复制库房</span>
+            <button id="openShortcutHelp" class="shortcut-help-trigger" type="button" aria-haspopup="dialog" aria-controls="shortcutHelpDialog">快捷键</button>
         </div>
         <span class="workflow-version" aria-label="工作台版本 1.0.0">V1.0.0</span>
       </header>
@@ -82,7 +84,7 @@
             </section>
 
             <section class="panel logo-panel" aria-labelledby="logo-heading">
-              <div class="panel-heading"><div><span class="section-kicker">素材</span><h2 id="logo-heading">文字与 LOGO</h2></div><button id="clearLogo" class="text-button subtle" type="button" disabled title="删除选中文字或图案（Delete / Backspace）">删除选中</button></div>
+              <div class="panel-heading"><div><span class="section-kicker">素材</span><h2 id="logo-heading">文字与 LOGO</h2></div><button id="clearLogo" class="text-button subtle" type="button" disabled title="删除选中的文字或图案，可同时删除多个（Delete / Backspace）">删除选中</button></div>
               <div class="logo-source-switch" role="group" aria-label="添加文字或图案"><button id="addImageLogo" class="logo-source-button" type="button">加图案</button><button id="addTextLogo" class="logo-source-button" type="button">加文字</button></div>
               <button id="addFoodMotif" class="btn btn-secondary full-width food-motif-entry" type="button">餐饮小图案 · 200款</button>
               <div class="logo-appearance-controls" role="group" aria-label="标识效果与颜色">
@@ -129,11 +131,11 @@
             <div id="previewPanel" class="panel canvas-panel">
               <div class="canvas-header"><div><span class="section-kicker">效果预览</span><h2 id="preview-heading"><span id="selectedProductName">选择一款产品</span></h2></div><select id="productViewSelect" class="product-view-select" aria-label="切换产品照片或加工面" hidden></select></div>
               <div id="printAreaInfo" class="print-area-info" hidden>实际尺寸与可加工区域以产品模板为准。</div>
-              <div class="editor-tools" role="group" aria-label="对象编辑工具"><button id="toolSelect" class="editor-tool-button" type="button" aria-pressed="true">选择 / 移动</button><button id="toolPlace" class="editor-tool-button" type="button" aria-pressed="false">点放置</button><button id="toolPan" class="editor-tool-button" type="button" aria-pressed="false" title="拖动产品或空白处查看；也可按住空格拖动">拖动产品</button><button id="fitProductView" class="editor-tool-button" type="button" title="缩回整张产品图">完整产品</button><button id="transformMode" class="editor-tool-button" type="button" title="再次点击选中对象切换旋转">缩放模式</button><label class="editor-outline-toggle"><input id="outlineView" type="checkbox">轮廓查看</label><button id="deleteSelectedArtwork" class="editor-tool-button" type="button" disabled title="只删除选中的文字或图案（Delete / Backspace）">删除选中</button><button id="bowlSurfacePreview" class="editor-tool-button" type="button" disabled aria-pressed="false">碗内贴合</button><span class="editor-tool-help">拖产品查看 · 拖 LOGO 移动 · 滚轮缩放</span></div>
+              <div class="editor-tools" role="group" aria-label="对象编辑工具"><button id="toolSelect" class="editor-tool-button" type="button" aria-pressed="true">选择 / 移动</button><button id="selectAllArtwork" class="editor-tool-button" type="button" disabled title="全选文字和图案后一起移动（Ctrl+A / ⌘A）">全选 LOGO</button><button id="toolPlace" class="editor-tool-button" type="button" aria-pressed="false">点放置</button><button id="toolPan" class="editor-tool-button" type="button" aria-pressed="false" title="拖动产品或空白处查看；也可按住空格拖动">拖动产品</button><button id="fitProductView" class="editor-tool-button" type="button" title="缩回整张产品图">完整产品</button><button id="transformMode" class="editor-tool-button" type="button" title="再次点击选中对象切换旋转">缩放模式</button><label class="editor-outline-toggle"><input id="outlineView" type="checkbox">轮廓查看</label><button id="deleteSelectedArtwork" class="editor-tool-button" type="button" disabled title="删除选中的文字或图案，可同时删除多个（Delete / Backspace）">删除选中</button><button id="bowlSurfacePreview" class="editor-tool-button" type="button" disabled aria-pressed="false">碗内贴合</button><span class="editor-tool-help">拖产品查看 · 全选后一起移动 · Shift 点选 · 滚轮缩放</span></div>
 
               <div class="stage-viewport">
                 <div class="stage-board stage-shell">
-                  <canvas id="stageCanvas" width="1200" height="900" tabindex="0" aria-label="产品与 LOGO 效果编辑画布，拖动产品查看，拖动 LOGO 移动图案"></canvas>
+                  <canvas id="stageCanvas" width="1200" height="900" tabindex="0" aria-label="产品与 LOGO 效果编辑画布，拖动产品查看，全选后一起移动，Shift 点选，滚轮缩放"></canvas>
                   <div id="stageEmpty" class="stage-empty"><span class="stage-empty-icon"><svg class="icon"><use href="#i-image"/></svg></span><h3>从一款产品开始</h3><p>选择产品，放入客户 LOGO，<br>在这里调整大小与位置。</p></div>
                 </div>
               </div>
@@ -192,8 +194,8 @@
               <button id="openConfirm" class="btn btn-primary full-width" type="button" disabled><svg class="icon"><use href="#i-check"/></svg>记录客户确认</button></div>
               <div class="production-downloads"><button id="downloadPlt" class="btn btn-dark" type="button" disabled>下载 PLT</button><button id="downloadSvg" class="btn btn-secondary" type="button" title="CorelDRAW导入后可另存为CDR；闭合轮廓、毫米尺寸、无需字体" disabled>SVG（CDR用）</button></div>
               <label class="field logo-export-name-field" for="logoExportName"><span class="field-label">LOGO名称</span><input id="logoExportName" type="text" maxlength="200" placeholder="填写店名，用于PLT命名" autocomplete="off"></label>
-              <button id="copyHandoff" class="btn btn-primary full-width copy-handoff" type="button" disabled>一键复制</button>
-              <p class="handoff-help">订单文字信息、效果图和PLT文件，一次复制到剪贴板。</p>
+              <button id="copyHandoff" class="btn btn-primary full-width copy-handoff" type="button" aria-describedby="handoffHelp handoffState" disabled>一键复制</button>
+              <p id="handoffHelp" class="handoff-help">一次复制订单正文、效果图和PLT文件。</p>
               <p id="handoffState" class="handoff-state" role="status" aria-live="polite"></p>
 
             </section>
@@ -229,7 +231,44 @@
     <div class="dialog-actions"><button id="aiLogoKeepOriginal" class="btn btn-secondary" type="button">保留原LOGO</button><button id="aiLogoAdopt" class="btn btn-primary" type="button" disabled>采用整理结果</button></div>
   </dialog>
   <dialog id="orderScreenshotDialog" class="order-screenshot-dialog" aria-labelledby="orderScreenshotTitle"><div class="dialog-head"><h2 id="orderScreenshotTitle">订单截图</h2><button id="closeOrderScreenshot" class="btn btn-quiet" type="button">关闭</button></div><img id="orderScreenshotLarge" alt="订单截图放大预览"></dialog>
+  <dialog id="shortcutHelpDialog" class="shortcut-help-dialog" aria-labelledby="shortcutHelpTitle" aria-describedby="shortcutHelpIntro">
+    <div class="shortcut-help-head">
+      <div><h2 id="shortcutHelpTitle">快捷键速查</h2><p id="shortcutHelpIntro">先点击画布再使用编辑快捷键。Windows 使用 Ctrl，Mac 使用 ⌘；旋转对齐仍使用 Ctrl。</p></div>
+      <form method="dialog"><button class="btn btn-quiet" type="submit" autofocus>关闭</button></form>
+    </div>
+    <div class="shortcut-help-grid">
+      <section aria-labelledby="shortcutSelectionTitle"><h3 id="shortcutSelectionTitle">选择与移动</h3><dl>
+        <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>A</kbd></dt><dd>全选 LOGO；画布或对象列表中可用</dd></div>
+        <div><dt><kbd>Shift</kbd> + 点击</dt><dd>增加或取消选择一个对象</dd></div>
+        <div><dt>拖动已选 LOGO</dt><dd>一起移动所有选中对象，保持间距</dd></div>
+        <div><dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>小步移动；按住 <kbd>Shift</kbd> 加快</dd></div>
+        <div><dt><kbd>Delete</kbd> / <kbd>Backspace</kbd></dt><dd>删除选中的文字或图案</dd></div>
+        <div><dt>点击画布空白</dt><dd>取消选择；单击一个 LOGO 恢复单选</dd></div>
+      </dl></section>
+      <section aria-labelledby="shortcutTransformTitle"><h3 id="shortcutTransformTitle">大小与旋转<span>先单选一个 LOGO</span></h3><dl>
+        <div><dt>拖动角点 / 边中点</dt><dd>等比缩放 / 单向拉伸</dd></div>
+        <div><dt><kbd>Shift</kbd> + 拖缩放点</dt><dd>从中心缩放</dd></div>
+        <div><dt><kbd>Alt</kbd> / <kbd>Option</kbd> + 拖角点</dt><dd>自由拉伸宽高</dd></div>
+        <div><dt>再点已选 LOGO</dt><dd>切换缩放与旋转模式</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + 拖旋转角点</dt><dd>旋转按 15° 对齐；Mac 同样用 Ctrl</dd></div>
+      </dl></section>
+      <section aria-labelledby="shortcutViewTitle"><h3 id="shortcutViewTitle">查看画面</h3><dl>
+        <div><dt>鼠标滚轮</dt><dd>围绕鼠标位置放大或缩小</dd></div>
+        <div><dt><kbd>空格</kbd> + 拖动</dt><dd>平移产品画面；也可按住鼠标中键拖动</dd></div>
+        <div><dt>拖动产品 / 空白处</dt><dd>平移画面，保留 LOGO 的位置与尺寸</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>关闭弹窗，或退出大图、碗内贴合编辑</dd></div>
+      </dl></section>
+      <section aria-labelledby="shortcutPasteTitle"><h3 id="shortcutPasteTitle">粘贴图片与订单</h3><dl>
+        <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>V</kbd></dt><dd>先点击对应区域，再粘贴内容</dd></div>
+        <div><dt>LOGO 区 / 画布</dt><dd>粘贴 LOGO 图片，新增图案</dd></div>
+        <div><dt>订单粘贴区</dt><dd>粘贴订单截图或平台复制的订单文字</dd></div>
+        <div><dt>搜同款浮窗</dt><dd>粘贴商品图片，查找同款</dd></div>
+      </dl></section>
+    </div>
+    <p class="shortcut-help-note">输入框中的全选、删除和粘贴保持文字编辑行为。排版会自动保存到当前浏览器。</p>
+  </dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app-loader.js?v=cc7e9c74d5a7"></script>
+  <script type="module" src="./shortcut-help.js?v=33261d046527"></script>
+  <script type="module" src="./app-loader.js?v=2302d19a003f"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-import {logoPltFilename,recognizedLogoName} from './order-core.js?v=698795734bff';
+import {logoPltFilename,recognizedLogoName} from './order-core.js?v=8ba3bd23826b';
 
 const text = value => String(value ?? '').replace(/\r/g, '').trim();
 
