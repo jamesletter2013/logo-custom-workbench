@@ -187,13 +187,14 @@ function syncAILogoControls(){
     else if(aiLogoStatus?.requiresSignIn)message='登录工作台所有者账号后，可使用AI整理。';
     else if(!aiLogoStatus?.configured)message='AI图片服务尚未启用。';
     else if(!aiLogoStatus.authorized)message='当前账号没有使用AI整理的权限，请使用工作台所有者账号登录。';
+    else if(aiLogoStatus.available===false)message=aiLogoStatus.message||'AI图片服务检查未通过，请重新检查服务。';
     else message=aiLogoArtworkIssue()||(object?.aiCleanup?'AI整理结果已应用，请核对字形和纹理；可恢复AI前原图。':'按当前毫米尺寸整理图案，使用AI图片额度。');
   }
   setText('aiLogoState',message);
 }
 async function refreshAILogoStatus(){
   if(aiLogoStatusLoading)return;
-  aiLogoStatusLoading=true;aiLogoStatusError='';syncAILogoControls();
+  aiLogoStatusLoading=true;aiLogoStatusError='';aiLogoNotice=null;syncAILogoControls();
   try{aiLogoStatus=await fetchAILogoStatus();}
   catch(error){aiLogoStatus=null;aiLogoStatusError=error.message||'AI图片服务连接失败，请稍后重试。';}
   finally{aiLogoStatusLoading=false;syncAILogoControls();}

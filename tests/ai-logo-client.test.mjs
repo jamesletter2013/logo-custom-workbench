@@ -15,18 +15,44 @@ const image = (width, height, draw) => {
 };
 
 test('status treats owner sign-in and missing configuration as capability states and never posts an image', async () => {
-  for (const [status, payload] of [
+  for (const [status, payload, message] of [
     [200, {configured: true, authorized: true, requiresSignIn: false, available: true, model: 'gpt-image-2.6-sunburst'}],
-    [401, {configured: true, authorized: false, requiresSignIn: true, available: false, code: 'AI_SIGN_IN_REQUIRED'}],
-    [403, {configured: true, authorized: false, requiresSignIn: false, available: false, code: 'AI_OWNER_REQUIRED'}],
-    [503, {configured: false, authorized: true, requiresSignIn: false, available: false, code: 'AI_NOT_CONFIGURED'}],
+    [401, {configured: true, authorized: false, requiresSignIn: true, available: false, code: 'AI_SIGN_IN_REQUIRED'}, /登录/],
+    [403, {configured: true, authorized: false, requiresSignIn: false, available: false, code: 'AI_OWNER_REQUIRED'}, /权限/],
+    [503, {configured: false, authorized: true, requiresSignIn: false, available: false, code: 'AI_NOT_CONFIGURED'}, /尚未启用/],
   ]) {
     const calls = [];
     const actual = await fetchAILogoStatus({fetchImpl: async (url, init) => {calls.push({url, init}); return reply({...payload, apiKey: 'never-forward-extra-fields'}, status);}});
-    assert.deepEqual(actual, payload);
-    assert.equal(calls.length, 1); assert.equal(calls[0].url, '/api/ai-logo/status'); assert.equal(calls[0].init.method, 'GET');
+    const {message: actualMessage, ...state} = actual;
+    assert.deepEqual(state, payload);
+    if (message) assert.match(actualMessage, message); else assert.equal(actualMessage, undefined);
+    assert.equal(calls.length, 1); assert.equal(calls[0].url, '/api/ai-logo/status?probe=1'); assert.equal(calls[0].init.method, 'GET');
     assert.equal(calls[0].init.body, undefined); assert.equal(actual.apiKey, undefined);
   }
+});
+
+test('free health failures return safe causes and diagnostics and configuration-only reads remain available', async () => {
+  for (const [code, message] of [
+    ['AI_NETWORK_ERROR', /服务器连接GPT失败/], ['AI_MODEL_ACCESS', /模型不可用/],
+    ['AI_QUOTA_EXCEEDED', /额度不足/], ['AI_RATE_LIMITED', /频率受限/],
+    ['AI_REDIRECT_REJECTED', /GPT接口返回了意外跳转/],
+  ]) {
+    const calls = [];
+    const status = await fetchAILogoStatus({fetchImpl: async (url, init) => {
+      calls.push({url, init});
+      return reply({configured: true, authorized: true, requiresSignIn: false, available: false, code, diagnosticId: 'ai_probe-123', error: 'sk-proj-sensitive-value', details: 'private upstream body'}, 503);
+    }});
+    assert.equal(status.available, false); assert.equal(status.code, code); assert.equal(status.diagnosticId, 'ai_probe-123');
+    assert.match(status.message, message); assert.match(status.message, /诊断编号：ai_probe-123/);
+    assert.doesNotMatch(status.message, /sensitive|private|sk-proj/);
+    assert.equal(calls.length, 1); assert.equal(calls[0].url, '/api/ai-logo/status?probe=1');
+    assert.equal(calls[0].init.method, 'GET'); assert.equal(calls[0].init.body, undefined);
+  }
+  const calls = [];
+  await fetchAILogoStatus({probe: false, fetchImpl: async (url, init) => {
+    calls.push({url, init}); return reply({configured: true, authorized: true, requiresSignIn: false, available: true});
+  }});
+  assert.equal(calls.length, 1); assert.equal(calls[0].url, '/api/ai-logo/status'); assert.equal(calls[0].init.method, 'GET');
 });
 
 test('one cleanup sends only the selected image and dimensions and returns bounded model metadata', async () => {
@@ -75,6 +101,51 @@ test('HTTP and network errors are useful, do not expose response details, and ne
   let calls = 0;
   await assert.rejects(requestAILogoCleanup(input, {fetchImpl: async () => {calls++; throw new Error('private network details');}}), error => error.code === 'AI_NETWORK_ERROR' && !error.message.includes('private'));
   assert.equal(calls, 1);
+});
+
+test('gateway failures identify their stage and retain only a safe diagnostic label', async () => {
+  const diagnosticId = 'ai_evt_ABC-123';
+  for (const [status, code, message] of [
+    [502, 'AI_NETWORK_ERROR', /服务器连接GPT失败/],
+    [502, 'AI_UPSTREAM_UNAVAILABLE', /GPT图片服务返回异常/],
+    [502, 'AI_REDIRECT_REJECTED', /GPT接口返回了意外跳转/],
+    [502, 'AI_INVALID_OUTPUT', /图片数据无效或超出处理限制/],
+    [500, 'AI_RUNTIME_ERROR', /AI整理服务运行异常/],
+    [500, 'AI_MULTIPART_ERROR', /服务器准备图片请求/],
+    [502, 'AI_OUTPUT_TOO_LARGE', /图片数据超过处理大小限制/],
+    [502, 'AI_OUTPUT_FORMAT', /图片数据格式无效/],
+    [503, 'AI_AUTH_UNAVAILABLE', /GPT服务凭据验证失败/],
+    [503, 'AI_MODEL_ACCESS', /图片模型不可用/],
+  ]) {
+    let calls = 0;
+    await assert.rejects(requestAILogoCleanup(input, {fetchImpl: async () => {
+      calls++;
+      return reply({code, diagnosticId, error: 'sk-proj-sensitive-upstream-key', details: {message: 'private response body'}, apiKey: 'private extra field'}, status);
+    }}), error => {
+      assert.ok(error instanceof AILogoError); assert.equal(error.code, code); assert.equal(error.status, status);
+      assert.match(error.message, message); assert.match(error.message, /诊断编号：ai_evt_ABC-123/);
+      assert.equal(error.diagnosticId, diagnosticId);
+      assert.doesNotMatch(error.message, /sensitive|private|sk-proj|AI整理未完成/);
+      assert.equal(error.details, undefined); assert.equal(error.apiKey, undefined);
+      return true;
+    });
+    assert.equal(calls, 1, 'diagnostic handling must not repeat a paid request');
+  }
+});
+
+test('malicious and credential-shaped diagnostic values are never displayed', async () => {
+  for (const diagnosticId of [null, 42, {}, 'bad\nprivate-value', '<script>private-value</script>', '/private/value', 'a'.repeat(65), 'sk-proj-sensitive-upstream-key', 'SK-private-key']) {
+    await assert.rejects(requestAILogoCleanup(input, {fetchImpl: async () => reply({
+      code: 'AI_NETWORK_ERROR', diagnosticId, error: 'sk-proj-sensitive-upstream-key', details: 'private response body',
+    }, 502)}), error => {
+      assert.match(error.message, /服务器连接GPT失败/);
+      assert.doesNotMatch(error.message, /诊断编号|sensitive|private|script|sk-proj/i);
+      assert.equal(error.diagnosticId, undefined);
+      return true;
+    });
+  }
+  const boundary = 'a'.repeat(64);
+  await assert.rejects(requestAILogoCleanup(input, {fetchImpl: async () => reply({code: 'AI_NETWORK_ERROR', diagnosticId: boundary}, 502)}), error => error.diagnosticId === boundary && error.message.endsWith(`（诊断编号：${boundary}）`));
 });
 
 test('malformed service results and invalid status responses are rejected without retry', async () => {

@@ -60,15 +60,32 @@ function serverError(status, payload) {
   else if (status === 403) message = '当前账号没有使用AI整理的权限，请使用工作台所有者账号登录。';
   else if (status === 413) message = '图案超过8MiB，请先缩小图片后再整理。';
   else if (status === 400 || status === 415) message = '图案图片或毫米尺寸无效，请重新选择图片并检查尺寸。';
+  else if (code === 'AI_NETWORK_ERROR') message = '工作台服务器连接GPT失败，原图已保留。';
+  else if (code === 'AI_UPSTREAM_UNAVAILABLE') message = 'GPT图片服务返回异常，原图已保留，请稍后手动重试。';
+  else if (code === 'AI_REDIRECT_REJECTED') message = 'GPT接口返回了意外跳转，已停止此次整理，原图已保留。';
+  else if (code === 'AI_INVALID_OUTPUT') message = 'GPT返回的图片数据无效或超出处理限制，原图已保留。';
+  else if (code === 'AI_RUNTIME_ERROR') message = 'AI整理服务运行异常，原图已保留。';
+  else if (code === 'AI_MULTIPART_ERROR') message = '服务器准备图片请求时发生异常，原图已保留。';
+  else if (code === 'AI_OUTPUT_TOO_LARGE') message = 'GPT返回的图片数据超过处理大小限制，原图已保留。';
+  else if (code === 'AI_OUTPUT_FORMAT') message = 'GPT返回的图片数据格式无效，原图已保留。';
+  else if (code === 'AI_AUTH_UNAVAILABLE') message = 'GPT服务凭据验证失败，请检查服务配置，原图已保留。';
+  else if (code === 'AI_MODEL_ACCESS') message = '当前图片模型不可用，请检查模型名称及项目访问权限，原图已保留。';
   else if (/TIMEOUT/.test(code) || status === 504) message = 'AI整理等待超时，请稍后重新点击；本次不会自动重复请求。';
   else if (code === 'AI_CANCELLED' || status === 408) message = '已取消AI整理，原图已保留。';
   else if (code === 'AI_QUOTA_OR_RATE_LIMIT') message = 'AI图片服务额度或请求频率受限，请检查API额度并稍后再试。';
   else if (/QUOTA|CREDIT/.test(code)) message = 'AI图片服务的额度不足，请补充API额度后再试。';
+  else if (code === 'AI_RATE_LIMITED') message = 'GPT服务请求频率受限，请稍后再试。';
   else if (status === 429) message = code === 'AI_BUSY' ? 'AI正在整理另一张图，请等待完成后再试。' : 'AI图片服务请求较多，请稍后再试。';
   else if (status === 503 && /CONFIG|DISABLED/.test(code)) message = 'AI图片服务尚未启用，请先完成服务配置。';
   else if (status === 503) message = 'AI图片服务暂时无法连接，请稍后再试。';
   else if (status === 422) message = 'AI未能处理这张图案，原图已保留，请换用清晰的LOGO原图。';
-  return new AILogoError(message, code, status);
+  // Only the bounded diagnostic label is copied from an error response. Never
+  // echo upstream messages, details or accidentally supplied credential text.
+  const diagnosticId = typeof payload?.diagnosticId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(payload.diagnosticId) && !/^sk-/i.test(payload.diagnosticId) ? payload.diagnosticId : '';
+  if (diagnosticId) message += `（诊断编号：${diagnosticId}）`;
+  const error = new AILogoError(message, code, status);
+  if (diagnosticId) error.diagnosticId = diagnosticId;
+  return error;
 }
 
 async function jsonRequest(url, init, {fetchImpl = globalThis.fetch, signal, timeoutMs} = {}) {
@@ -109,18 +126,23 @@ async function jsonRequest(url, init, {fetchImpl = globalThis.fetch, signal, tim
   }
 }
 
-/** Read capability state without treating sign-in/configuration gates as failures. */
-export async function fetchAILogoStatus({fetchImpl = globalThis.fetch, signal, timeoutMs = 10000} = {}) {
-  const {response, payload} = await jsonRequest('/api/ai-logo/status', {method: 'GET', credentials: 'same-origin', cache: 'no-store'}, {fetchImpl, signal, timeoutMs});
+/** Probe the service without generating an image; configuration-only reads are optional. */
+export async function fetchAILogoStatus({fetchImpl = globalThis.fetch, signal, timeoutMs = 20000, probe = true} = {}) {
+  const url = probe ? '/api/ai-logo/status?probe=1' : '/api/ai-logo/status';
+  const {response, payload} = await jsonRequest(url, {method: 'GET', credentials: 'same-origin', cache: 'no-store'}, {fetchImpl, signal, timeoutMs});
   if (!VALID_STATUS_CODES.has(response.status)) throw serverError(response.status, payload);
   if (!payload || !['configured', 'authorized', 'requiresSignIn'].every(key => typeof payload[key] === 'boolean')) {
     throw new AILogoError('AI图片服务状态无效，请稍后再试。', 'INVALID_AI_RESPONSE', response.status);
   }
+  const available = typeof payload.available === 'boolean' ? payload.available : payload.configured && payload.authorized && !payload.requiresSignIn;
+  const failure = available ? null : serverError(response.status, payload);
   return {
     configured: payload.configured, authorized: payload.authorized, requiresSignIn: payload.requiresSignIn,
-    available: typeof payload.available === 'boolean' ? payload.available : payload.configured && payload.authorized && !payload.requiresSignIn,
+    available,
     ...(typeof payload.model === 'string' && payload.model.length <= 128 ? {model: payload.model} : {}),
     ...(typeof payload.code === 'string' && /^[A-Z0-9_]{1,80}$/.test(payload.code) ? {code: payload.code} : {}),
+    ...(failure ? {message: failure.message} : {}),
+    ...(failure?.diagnosticId ? {diagnosticId: failure.diagnosticId} : {}),
   };
 }
 

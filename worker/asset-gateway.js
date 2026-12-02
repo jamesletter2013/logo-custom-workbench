@@ -6,6 +6,39 @@ const AI_LOGO_IMAGE_LIMIT = 8 * 1024 * 1024;
 const AI_LOGO_JSON_LIMIT = 4 * Math.ceil(AI_LOGO_IMAGE_LIMIT / 3) + 65536;
 const AI_LOGO_MODELS = ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2'];
 const AI_LOGO_TIMEOUT = 150000;
+const AI_LOGO_PROBE_TIMEOUT = 15000;
+const AI_LOGO_UPSTREAM_CODES = ['insufficient_quota', 'billing_hard_limit_reached', 'billing_limit_reached', 'quota_exceeded', 'rate_limit_exceeded', 'rate_limit_error', 'model_not_found', 'permission_denied', 'invalid_api_key'];
+
+function aiDiagnosticId() {
+  try { return `ai_${globalThis.crypto.randomUUID()}`; }
+  catch { return `ai_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`; }
+}
+
+function aiException(error) {
+  let exceptionName = 'Error', message = '';
+  try {
+    if (['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'DOMException', 'AbortError', 'DataCloneError', 'NotSupportedError', 'NetworkError', 'TimeoutError', 'SecurityError', 'InvalidStateError'].includes(error?.name)) exceptionName = error.name;
+    message = typeof error === 'string' ? error : typeof error?.message === 'string' ? error.message : '';
+  } catch {}
+  // The message is inspected locally and is never returned or logged.
+  let reason;
+  if (/illegal invocation|incorrect (?:this|receiver)|(?:called|invoked).*?(?:incompatible|invalid|incorrect).*?(?:receiver|this)|(?:receiver|this).*?(?:invalid|incorrect)/i.test(message)) reason = 'incorrect_this';
+  else if (/(?:FormData|Blob|File).*?(?:not (?:defined|supported|a constructor|available)|unimplemented|unsupported)|(?:unsupported|not supported).*?(?:FormData|Blob|File)/i.test(message)) reason = 'multipart_unsupported';
+  else if (/redirect/i.test(message)) reason = 'redirect';
+  else if (/network|fetch failed|dns|connection|econn|socket|tls|ssl/i.test(message)) reason = 'network';
+  else if (exceptionName === 'AbortError') reason = 'aborted';
+  return { exceptionName, ...(reason ? { reason } : {}) };
+}
+
+function aiPrepareMultipart(image, mime, model, widthMm, heightMm) {
+  const form = new FormData();
+  form.set('model', model); form.set('quality', 'medium'); form.set('output_format', 'png'); form.set('background', 'transparent'); form.set('n', '1');
+  if (model.startsWith('gpt-image-2.6-')) form.set('complexity', 'low');
+  form.set('prompt', aiLogoPrompt(widthMm, heightMm));
+  form.set('image', new Blob([image], { type: mime }), `logo.${mime === 'image/jpeg' ? 'jpg' : mime.slice(6)}`);
+  if (typeof form.get('image')?.arrayBuffer !== 'function') throw new TypeError('File multipart is not supported');
+  return form;
+}
 
 function aiReply(status, code, error, extra = {}) {
   return jsonReply(status, { configured: false, authorized: false, requiresSignIn: false, available: false, code, error, ...extra });
@@ -65,17 +98,17 @@ function aiConfiguration(env) {
   return { owner, model };
 }
 
-function aiAuthorization(request, configuration) {
+function aiAuthorization(request, configuration, reply = aiReply) {
   // Sites injects this header after authentication. The public asset surface
   // remains public; only these cost-incurring routes require the owner identity.
   const identity = (request.headers.get('oai-authenticated-user-email') || '').trim().toLowerCase();
   const state = { configured: !configuration.problem, authorized: false };
-  if (!identity) return aiReply(401, 'AI_SIGN_IN_REQUIRED', '请先使用站点所有者账号登录后使用AI整理。', { ...state, requiresSignIn: true });
-  if (configuration.owner && identity !== configuration.owner) return aiReply(403, 'AI_OWNER_REQUIRED', '当前账号无权使用此站点的AI整理功能。', state);
-  if (configuration.problem) return aiReply(503, configuration.problem.code, configuration.problem.error, { ...state, authorized: Boolean(configuration.owner) });
+  if (!identity) return reply(401, 'AI_SIGN_IN_REQUIRED', '请先使用站点所有者账号登录后使用AI整理。', { ...state, requiresSignIn: true });
+  if (configuration.owner && identity !== configuration.owner) return reply(403, 'AI_OWNER_REQUIRED', '当前账号无权使用此站点的AI整理功能。', state);
+  if (configuration.problem) return reply(503, configuration.problem.code, configuration.problem.error, { ...state, authorized: Boolean(configuration.owner) });
   const origin = request.headers.get('origin'), site = request.headers.get('sec-fetch-site');
   if ((origin && origin !== new URL(request.url).origin) || site === 'cross-site' || (request.method === 'POST' && !origin)) {
-    return aiReply(403, 'AI_ORIGIN_REQUIRED', '请从当前工作台页面发起AI整理。', { ...state, authorized: true });
+    return reply(403, 'AI_ORIGIN_REQUIRED', '请从当前工作台页面发起AI整理。', { ...state, authorized: true });
   }
   return null;
 }
@@ -139,29 +172,121 @@ export function createAssetGateway(config, options = {}) {
   const assets = config.assets || {};
   const blobs = config.blobs || {};
   const decoded = new Map();
-  const upstreamFetch = options.fetch || globalThis.fetch;
-  const scheduleTimeout = options.setTimeout || setTimeout;
-  const cancelTimeout = options.clearTimeout || clearTimeout;
+  const upstreamFetch = options.fetch || ((...args) => globalThis.fetch(...args));
+  const scheduleTimeout = options.setTimeout || ((...args) => globalThis.setTimeout(...args));
+  const cancelTimeout = options.clearTimeout || ((...args) => globalThis.clearTimeout(...args));
+  const writeAiLog = options.log || (entry => globalThis.console.error(JSON.stringify(entry)));
   let aiBusy = false;
 
-  async function aiLogo(request, env, pathname) {
-    const expectedMethod = pathname === `${AI_LOGO_PREFIX}status` ? 'GET' : pathname === `${AI_LOGO_PREFIX}clean` ? 'POST' : null;
-    if (!expectedMethod) return jsonReply(404, { error: '未找到接口' }, request.method);
-    const configuration = aiConfiguration(env), denied = aiAuthorization(request, configuration);
-    if (denied) return denied;
-    const state = { configured: true, authorized: true, requiresSignIn: false };
-    const reply = (status, code, error) => aiReply(status, code, error, state);
-    if (request.method !== expectedMethod) return jsonReply(405, { ...state, available: false, code: 'AI_METHOD_NOT_ALLOWED', error: '此AI接口的请求方法不支持。' }, request.method, { allow: expectedMethod });
-    if (expectedMethod === 'GET') return jsonReply(200, { ...state, available: true, model: configuration.model });
-    if (aiBusy) return reply(429, 'AI_BUSY', '已有AI整理正在进行，请等待完成后再试。');
-    // Lock before buffering the image as well as before the paid request.
-    aiBusy = true;
-    try { return await aiClean(request, env, configuration, state); }
-    finally { aiBusy = false; }
+  function aiLog(context, code) {
+    const entry = { feature: 'ai-logo', diagnosticId: context.diagnosticId, phase: context.phase, code, durationMs: Math.max(0, Date.now() - context.startedAt) };
+    if (Number.isInteger(context.upstreamStatus) && context.upstreamStatus >= 100 && context.upstreamStatus <= 599) entry.upstreamStatus = context.upstreamStatus;
+    if (AI_LOGO_UPSTREAM_CODES.includes(context.upstreamCode)) entry.upstreamCode = context.upstreamCode;
+    if (context.exceptionName) entry.exceptionName = context.exceptionName;
+    if (context.reason) entry.reason = context.reason;
+    try { writeAiLog(entry); } catch {}
   }
 
-  async function aiClean(request, env, configuration, state) {
-    const reply = (status, code, error) => aiReply(status, code, error, state);
+  function aiFailure(context, status, code, error, extra = {}) {
+    aiLog(context, code);
+    return aiReply(status, code, error, { ...context.state, ...extra, diagnosticId: context.diagnosticId });
+  }
+
+  function aiUnexpected(context, error) {
+    Object.assign(context, aiException(error));
+    const status = context.probe ? 503 : 502;
+    if (context.reason === 'incorrect_this') return aiFailure(context, status, 'AI_RUNTIME_ERROR', 'AI服务运行环境暂不可用，请联系维护人员并提供诊断编号。');
+    if (context.phase === 'prepare_multipart') return aiFailure(context, status, 'AI_MULTIPART_ERROR', 'AI图片请求准备失败，请联系维护人员并提供诊断编号。');
+    return aiFailure(context, status, 'AI_NETWORK_ERROR', 'AI服务连接失败，请稍后手动重试。');
+  }
+
+  async function aiTimed(context, request, milliseconds, work) {
+    const failureStatus = context.probe ? 503 : 504;
+    if (request.signal.aborted) return aiFailure(context, context.probe ? 503 : 408, 'AI_CANCELLED', 'AI整理请求已取消。');
+    const controller = new AbortController();
+    let timer, timedOut = false, cancelled = false, rejectDeadline;
+    const deadline = new Promise((_, reject) => { rejectDeadline = reject; });
+    const abortRequest = () => { cancelled = true; controller.abort(); rejectDeadline(new Error('AI_CANCELLED')); };
+    request.signal.addEventListener('abort', abortRequest, { once: true });
+    try {
+      timer = scheduleTimeout(() => { timedOut = true; controller.abort(); rejectDeadline(new Error('AI_TIMEOUT')); }, milliseconds);
+      return await Promise.race([work(controller.signal), deadline]);
+    } catch (error) {
+      if (timedOut) return aiFailure(context, failureStatus, 'AI_TIMEOUT', context.probe ? 'AI连通检查超过15秒，请稍后手动重试。' : 'AI整理超过150秒，已停止等待，请稍后手动重试。');
+      if (cancelled) return aiFailure(context, context.probe ? 503 : 408, 'AI_CANCELLED', 'AI整理请求已取消。');
+      return aiUnexpected(context, error);
+    } finally {
+      try { if (timer !== undefined) cancelTimeout(timer); }
+      catch (error) { Object.assign(context, aiException(error)); aiLog(context, 'AI_RUNTIME_ERROR'); }
+      request.signal.removeEventListener('abort', abortRequest);
+    }
+  }
+
+  async function aiUpstreamFailure(response, context) {
+    context.phase = 'read_response'; context.upstreamStatus = response.status;
+    const reply = (status, code, error) => aiFailure(context, context.probe ? 503 : status, code, error);
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => {});
+      return reply(502, 'AI_REDIRECT_REJECTED', 'AI服务返回了不支持的跳转，请联系维护人员检查服务连接。');
+    }
+    let labels = [];
+    try {
+      const failure = JSON.parse(new TextDecoder().decode(await aiLimitedBytes(response.body, 64 * 1024)));
+      labels = [failure?.error?.code, failure?.error?.type].filter(value => AI_LOGO_UPSTREAM_CODES.includes(value));
+      context.upstreamCode = labels[0];
+    } catch {}
+    if (response.status === 401) return reply(503, 'AI_AUTH_UNAVAILABLE', 'AI服务授权暂不可用，请检查服务配置。');
+    if (labels.some(value => ['insufficient_quota', 'billing_hard_limit_reached', 'billing_limit_reached', 'quota_exceeded'].includes(value))) return reply(429, 'AI_QUOTA_EXCEEDED', 'AI服务额度不足或已达到计费上限，请补充额度或检查计费设置后再试。');
+    if (labels.some(value => ['rate_limit_exceeded', 'rate_limit_error'].includes(value))) return reply(429, 'AI_RATE_LIMITED', 'AI服务请求频率受限，请稍后手动重试。');
+    if (response.status === 403 || labels.some(value => ['model_not_found', 'permission_denied'].includes(value))) return reply(503, 'AI_MODEL_ACCESS', '当前AI模型的访问权限暂不可用，请检查模型与项目权限。');
+    if (response.status === 429) return reply(429, 'AI_QUOTA_OR_RATE_LIMIT', 'AI服务额度或请求频率受限，请检查额度后再试。');
+    if ([400, 422].includes(response.status)) return reply(422, 'AI_IMAGE_REJECTED', 'AI服务未能处理这张图片，请调整原图后再试。');
+    return reply(502, 'AI_UPSTREAM_UNAVAILABLE', 'AI服务暂时不可用，请稍后手动重试。');
+  }
+
+  async function aiProbe(request, env, configuration, context) {
+    context.probe = true; context.phase = 'prepare_multipart';
+    return aiTimed(context, request, AI_LOGO_PROBE_TIMEOUT, async signal => {
+      // Exercise the same Blob -> multipart File path without transmitting an
+      // image or invoking the paid image-edit endpoint.
+      const tinyPng = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aF7sAAAAASUVORK5CYII='), character => character.charCodeAt(0));
+      aiPrepareMultipart(tinyPng, 'image/png', configuration.model, 1, 1);
+      context.phase = 'upstream_fetch';
+      const response = await upstreamFetch(`https://api.openai.com/v1/models/${configuration.model}`, { method: 'GET', headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` }, signal, redirect: 'manual' });
+      context.upstreamStatus = response.status;
+      if (!response.ok) return aiUpstreamFailure(response, context);
+      context.phase = 'read_response'; await response.body?.cancel().catch(() => {});
+      return jsonReply(200, { ...context.state, available: true, model: configuration.model });
+    });
+  }
+
+  async function aiLogo(request, env, pathname) {
+    const context = { diagnosticId: aiDiagnosticId(), startedAt: Date.now(), phase: 'authorize', state: {} };
+    const reply = (status, code, error, extra) => aiFailure(context, status, code, error, extra);
+    try {
+      const expectedMethod = pathname === `${AI_LOGO_PREFIX}status` ? 'GET' : pathname === `${AI_LOGO_PREFIX}clean` ? 'POST' : null;
+      if (!expectedMethod) return reply(404, 'AI_ROUTE_NOT_FOUND', '未找到接口。');
+      const configuration = aiConfiguration(env), denied = aiAuthorization(request, configuration, reply);
+      if (denied) return denied;
+      context.state = { configured: true, authorized: true, requiresSignIn: false };
+      if (request.method !== expectedMethod) {
+        const response = reply(405, 'AI_METHOD_NOT_ALLOWED', '此AI接口的请求方法不支持。'); response.headers.set('allow', expectedMethod); return response;
+      }
+      if (expectedMethod === 'GET') {
+        if (new URL(request.url).searchParams.get('probe') === '1') return await aiProbe(request, env, configuration, context);
+        return jsonReply(200, { ...context.state, available: true, model: configuration.model });
+      }
+      if (aiBusy) return reply(429, 'AI_BUSY', '已有AI整理正在进行，请等待完成后再试。');
+      // Lock before buffering the image as well as before the paid request.
+      aiBusy = true;
+      try { return await aiClean(request, env, configuration, context); }
+      finally { aiBusy = false; }
+    } catch (error) { return aiUnexpected(context, error); }
+  }
+
+  async function aiClean(request, env, configuration, context) {
+    context.phase = 'read_input';
+    const reply = (status, code, error) => aiFailure(context, status, code, error);
     if (request.signal.aborted) return reply(408, 'AI_CANCELLED', 'AI整理请求已取消。');
     if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get('content-type') || '')) return reply(415, 'AI_JSON_REQUIRED', 'AI整理仅接受JSON图片请求。');
     const declaredLength = request.headers.get('content-length');
@@ -169,6 +294,7 @@ export function createAssetGateway(config, options = {}) {
     let input;
     try { input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await aiLimitedBytes(request.body, AI_LOGO_JSON_LIMIT))); }
     catch (error) { return error.aiBodyTooLarge ? reply(413, 'AI_INPUT_TOO_LARGE', '图片请求过大，请使用8MiB以内的图片。') : reply(400, 'AI_INVALID_JSON', '图片请求格式无效。'); }
+    context.phase = 'validate_input';
     if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['imageDataUrl', 'widthMm', 'heightMm'].includes(key))) return reply(400, 'AI_INVALID_INPUT', 'AI整理只接受图片及当前毫米宽高。');
     if (![input.widthMm, input.heightMm].every(value => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1000)) return reply(400, 'AI_INVALID_SIZE', '图案宽高必须是大于0且不超过1000的毫米数值。');
     let match = typeof input.imageDataUrl === 'string' ? /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(input.imageDataUrl) : null;
@@ -180,52 +306,30 @@ export function createAssetGateway(config, options = {}) {
     // input JSON/base64 references while waiting for the upstream image.
     input = null; match = null;
     if (request.signal.aborted) return reply(408, 'AI_CANCELLED', 'AI整理请求已取消。');
-    const controller = new AbortController();
-    let timer, timedOut = false, cancelled = false, rejectDeadline;
-    const deadline = new Promise((_, reject) => { rejectDeadline = reject; });
-    const abortRequest = () => { cancelled = true; controller.abort(); rejectDeadline(new Error('AI_CANCELLED')); };
-    request.signal.addEventListener('abort', abortRequest, { once: true });
-    timer = scheduleTimeout(() => { timedOut = true; controller.abort(); rejectDeadline(new Error('AI_TIMEOUT')); }, AI_LOGO_TIMEOUT);
-    try {
-      const work = async () => {
-        const form = new FormData();
-        form.set('model', configuration.model); form.set('quality', 'medium'); form.set('output_format', 'png'); form.set('background', 'transparent'); form.set('n', '1');
-        if (configuration.model.startsWith('gpt-image-2.6-')) form.set('complexity', 'low');
-        form.set('prompt', aiLogoPrompt(widthMm, heightMm));
-        form.set('image', new Blob([image], { type: mime }), `logo.${mime === 'image/jpeg' ? 'jpg' : mime.slice(6)}`);
-        const response = await upstreamFetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` }, body: form, signal: controller.signal, redirect: 'error' });
-        if (!response.ok) {
-          // Only whitelisted machine-readable labels influence classification.
-          // Upstream messages may contain private request/configuration details.
-          let labels = [];
-          try {
-            const failure = JSON.parse(new TextDecoder().decode(await aiLimitedBytes(response.body, 64 * 1024)));
-            labels = [failure?.error?.code, failure?.error?.type].filter(value => typeof value === 'string');
-          } catch {}
-          if (response.status === 401) return reply(503, 'AI_AUTH_UNAVAILABLE', 'AI服务授权暂不可用，请检查服务配置。');
-          if (labels.some(value => ['insufficient_quota', 'billing_hard_limit_reached', 'billing_limit_reached', 'quota_exceeded'].includes(value))) return reply(429, 'AI_QUOTA_EXCEEDED', 'AI服务额度不足或已达到计费上限，请补充额度或检查计费设置后再试。');
-          if (labels.some(value => ['rate_limit_exceeded', 'rate_limit_error'].includes(value))) return reply(429, 'AI_RATE_LIMITED', 'AI服务请求频率受限，请稍后手动重试。');
-          if (response.status === 403 || labels.some(value => ['model_not_found', 'permission_denied'].includes(value))) return reply(503, 'AI_MODEL_ACCESS', '当前AI模型的访问权限暂不可用，请检查模型与项目权限。');
-          if (response.status === 429) return reply(429, 'AI_QUOTA_OR_RATE_LIMIT', 'AI服务额度或请求频率受限，请检查额度后再试。');
-          if ([400, 422].includes(response.status)) return reply(422, 'AI_IMAGE_REJECTED', 'AI服务未能处理这张图片，请调整原图后再试。');
-          return reply(502, 'AI_UPSTREAM_UNAVAILABLE', 'AI服务暂时不可用，请稍后手动重试。');
-        }
-        let output;
-        try { output = JSON.parse(new TextDecoder().decode(await aiLimitedBytes(response.body, AI_LOGO_JSON_LIMIT))); }
-        catch { return reply(502, 'AI_INVALID_OUTPUT', 'AI返回的图片格式或大小不符合要求。'); }
-        const base64 = output?.data?.length === 1 ? output.data[0]?.b64_json : null;
-        if (!aiImageBytes(base64, 'image/png')) return reply(502, 'AI_INVALID_OUTPUT', 'AI返回的图片格式或大小不符合要求。');
-        const requestId = response.headers.get('x-request-id');
-        return jsonReply(200, { imageDataUrl: `data:image/png;base64,${base64}`, model: configuration.model, ...(/^[A-Za-z0-9_-]{1,128}$/.test(requestId || '') ? { requestId } : {}) });
-      };
-      return await Promise.race([work(), deadline]);
-    } catch {
-      if (timedOut) return reply(504, 'AI_TIMEOUT', 'AI整理超过150秒，已停止等待，请稍后手动重试。');
-      if (cancelled) return reply(408, 'AI_CANCELLED', 'AI整理请求已取消。');
-      return reply(502, 'AI_NETWORK_ERROR', 'AI服务连接失败，请稍后手动重试。');
-    } finally {
-      cancelTimeout(timer); request.signal.removeEventListener('abort', abortRequest);
-    }
+    context.phase = 'prepare_multipart';
+    return aiTimed(context, request, AI_LOGO_TIMEOUT, async signal => {
+      const form = aiPrepareMultipart(image, mime, configuration.model, widthMm, heightMm);
+      context.phase = 'upstream_fetch';
+      // Cloudflare supports manual redirects without the fetch_redirect_error
+      // compatibility flag. Never follow a redirect carrying authorization.
+      const response = await upstreamFetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` }, body: form, signal, redirect: 'manual' });
+      context.upstreamStatus = response.status;
+      if (!response.ok) return aiUpstreamFailure(response, context);
+      context.phase = 'read_response';
+      let output;
+      try { output = JSON.parse(new TextDecoder().decode(await aiLimitedBytes(response.body, AI_LOGO_JSON_LIMIT))); }
+      catch (error) {
+        if (error.aiBodyTooLarge) return reply(502, 'AI_OUTPUT_TOO_LARGE', 'AI返回的图片超出大小限制。');
+        if (error instanceof SyntaxError) { Object.assign(context, aiException(error)); return reply(502, 'AI_OUTPUT_FORMAT', 'AI返回的图片数据格式无效。'); }
+        throw error;
+      }
+      context.phase = 'validate_png';
+      const base64 = output?.data?.length === 1 ? output.data[0]?.b64_json : null;
+      if (typeof base64 === 'string' && base64.length / 4 * 3 - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0) > AI_LOGO_IMAGE_LIMIT) return reply(502, 'AI_OUTPUT_TOO_LARGE', 'AI返回的图片超出大小限制。');
+      if (!aiImageBytes(base64, 'image/png')) return reply(502, 'AI_OUTPUT_FORMAT', 'AI返回的PNG图片格式或尺寸无效。');
+      const requestId = response.headers.get('x-request-id');
+      return jsonReply(200, { imageDataUrl: `data:image/png;base64,${base64}`, model: configuration.model, ...(/^[A-Za-z0-9_-]{1,128}$/.test(requestId || '') ? { requestId } : {}) });
+    });
   }
 
   async function serveSlice(request, env, asset) {

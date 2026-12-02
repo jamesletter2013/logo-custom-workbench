@@ -8,7 +8,7 @@ import {composeArtwork} from '../web/artwork-core.js';
 import {curveTrace, validateArc, validateArcGlyphs} from '../web/arc-core.js';
 import {validateSurfacePreview} from '../web/preview-core.js';
 import {extractLogoPixels} from '../web/cutout-core.js';
-import {AI_LOGO_TRACE_OPTIONS, prepareAILogoResult} from '../web/ai-logo-client.js';
+import {AI_LOGO_TRACE_OPTIONS, fetchAILogoStatus, prepareAILogoResult} from '../web/ai-logo-client.js';
 
 const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
 const html=await readFile(new URL('../web/index.html',import.meta.url),'utf8');
@@ -160,6 +160,26 @@ test('status checks do not alter artwork and UI reports sign-in, configuration o
   f.hooks.status=async()=>({configured:true,authorized:false,requiresSignIn:true,available:false});await c.refreshAILogoStatus();assert.equal(f.$('aiLogoSignIn').hidden,false);assert.match(f.$('aiLogoState').textContent,/登录/);
   f.hooks.status=async()=>({configured:false,authorized:true,requiresSignIn:false,available:false});await c.refreshAILogoStatus();assert.match(f.$('aiLogoState').textContent,/尚未启用/);
   f.hooks.status=async()=>{throw new Error('connection unavailable');};await c.refreshAILogoStatus();assert.equal(f.$('aiLogoRetry').hidden,false);assert.match(f.$('aiLogoState').textContent,/connection unavailable/);
+  assert.deepEqual(structuredClone(c.project),before);assert.equal(f.requests.length,0);
+});
+
+test('a failed free health probe shows its cause, blocks generation and can be checked again without posting an image',async()=>{
+  const f=fixture(),c=f.context,before=structuredClone(c.project),probes=[];let healthy=false;
+  c.aiLogoNotice={projectId:c.project.id,objectId:c.project.activeObjectId,message:'旧的成功提示'};
+  f.hooks.status=()=>fetchAILogoStatus({fetchImpl:async(url,init)=>{
+    probes.push({url,init});
+    const payload=healthy?{configured:true,authorized:true,requiresSignIn:false,available:true}:{configured:true,authorized:true,requiresSignIn:false,available:false,code:'AI_NETWORK_ERROR',diagnosticId:'ai_health-123',error:'sk-proj-sensitive-value'};
+    return new Response(JSON.stringify(payload),{status:healthy?200:503,headers:{'content-type':'application/json'}});
+  }});
+  await c.refreshAILogoStatus();
+  assert.equal(f.$('aiLogoClean').disabled,true);assert.equal(f.$('aiLogoRetry').hidden,false);
+  assert.match(f.$('aiLogoState').textContent,/服务器连接GPT失败/);assert.match(f.$('aiLogoState').textContent,/诊断编号：ai_health-123/);
+  assert.doesNotMatch(f.$('aiLogoState').textContent,/按当前毫米|图片额度|旧的成功|sensitive|sk-proj/);
+  await c.cleanArtworkWithAI();assert.equal(f.requests.length,0,'an unavailable health state must prevent an image request');
+  healthy=true;await c.refreshAILogoStatus();
+  assert.equal(f.$('aiLogoClean').disabled,false);assert.equal(f.$('aiLogoRetry').hidden,true);
+  assert.doesNotMatch(f.$('aiLogoState').textContent,/诊断编号|连接GPT失败/);
+  assert.equal(probes.length,2);assert.ok(probes.every(call=>call.url==='/api/ai-logo/status?probe=1'&&call.init.method==='GET'&&call.init.body===undefined));
   assert.deepEqual(structuredClone(c.project),before);assert.equal(f.requests.length,0);
 });
 
