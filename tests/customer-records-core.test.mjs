@@ -34,6 +34,17 @@ test('confirmation metadata is an independent small snapshot and the same projec
   const newer=project({revision:9,confirmed:{revision:9,at:'2026-12-02T00:00:00Z'}});assert.equal(buildCustomerRecord(newer,product).id,'project-001:9');
 });
 
+test('a confirmed explicit LOGO name replaces anonymous pasted names in customer records and Excel',()=>{
+  const value=project({logoExportName:'杜阿姨美食铺',objects:[{id:'paste',logoSource:'image',logoName:'粘贴LOGO-1796177828886.png',logoData:'data:image/png;base64,paste'}]});
+  const before=structuredClone(value),record=buildCustomerRecord(value,product);
+  assert.equal(record.logoNames,'杜阿姨美食铺');assert.deepEqual(value,before);
+  const sheet=unzipStored(exportCustomerWorkbook([record])).get('xl/worksheets/sheet1.xml');
+  assert.match(sheet,/<c r="G2"[^>]*><is><t xml:space="preserve">杜阿姨美食铺<\/t>/);assert.doesNotMatch(sheet,/粘贴LOGO|1796177828886/);
+  value.logoExportName='后来修改';value.objects[0].logoName='后来的图案.png';assert.equal(record.logoNames,'杜阿姨美食铺','确认记录保存当时名称');
+  assert.equal(buildCustomerRecord(project({logoExportName:'杜阿姨美食铺.v2.PLT'}),product).logoNames,'杜阿姨美食铺.v2','与最终PLT基础名一致');
+  assert.equal(buildCustomerRecord(project({logoExportName:'  '}),product).logoNames,'门店LOGO.png；示例餐厅\n欢迎光临','没有明确名称时保留原来的组合名称');
+});
+
 test('explicit quantities and separate labelled shipping fields are used without inferring values from SKU, notes or dimensions',()=>{
   for(const details of ['SKU：25*12CM 白碗\n共21件','备注：客户要21件','数量：2件和3件','数量：2件\n数量：3件','数量：1.5件','数量：-2件','数量：1234567890件'])assert.equal(buildCustomerRecord(project({orderDetails:details}),product).quantity,'',details);
   assert.equal(buildCustomerRecord(project({orderDetails:'数量：00021 件\n数量：00021 件'}),product).quantity,'00021');

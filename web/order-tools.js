@@ -1,4 +1,4 @@
-import {parseOrderText, buildOrderText} from './order-core.js?v=d4ddfb10974b';
+import {parseOrderText, buildOrderText} from './order-core.js?v=1e7f322f13cf';
 import {connectOrderHelper, recognizeOrderScreenshot, copyOrderFiles} from './order-helper-client.js?v=5efb4cf41f12';
 
 const $ = id => document.getElementById(id);

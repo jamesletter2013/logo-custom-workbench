@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import {createArtwork,hydrateProject} from '../web/project-artwork.js';
 import {composeArtwork} from '../web/artwork-core.js';
 import {toHPGL,toSVG} from '../web/trace-core.js';
-import {buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation} from '../web/order-core.js';
+import {buildOrderText,logoPltFilename,isGeneratedLogoName,suggestedLogoName,prepareConfirmationDraft,recordPreparedConfirmation} from '../web/order-core.js';
 import {buildCustomerRecord} from '../web/customer-records-core.js';
 
 const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
@@ -46,7 +46,7 @@ function fixture(){
     readableDate:()=> '时间',escape:value=>String(value??''),$,
     document:{getElementById:$,createElement:tag=>tag==='canvas'?makeCanvas():element(),querySelectorAll:selector=>selector==='[data-placement-unit]'?units:[]},
     artworkColorImages:new Map(),arcTool:{sync(){}},surfaceTool:{active:false,dragging:false,sync(){},deactivate(){}},orderTools:null,
-    buildOrderText,logoPltFilename,prepareConfirmationDraft,recordPreparedConfirmation,buildCustomerRecord,
+    buildOrderText,logoPltFilename,isGeneratedLogoName,suggestedLogoName,prepareConfirmationDraft,recordPreparedConfirmation,buildCustomerRecord,
     customerRecordStore:{commit:async(snapshot,record,options)=>{if(!options.isCurrent())throw new Error('订单已变化');if(dbFailure)throw dbFailure;calls.push(['confirmation-start',structuredClone(record)]);await hooks.commit(snapshot,record,options);writes.push({action:'confirmation',snapshot:structuredClone(snapshot),record:structuredClone(record),plt:structuredClone(options.plt)});}},
     createOrderTools:config=>config,imageDataUrl:async()=>'',applyRecognizedOrder(){},blobDataURL:async()=>uri('proof'),
     artworkEntries:()=>context.project.objects.filter(object=>object.logoData).map(object=>({object,trace})),
@@ -187,6 +187,29 @@ test('confirmation archive, handoff and direct PLT export use only the customer 
   c.exportPlt();assert.equal(f.downloads.length,1);assert.equal(f.downloads[0].name,'杜阿姨美食铺.plt');
   assert.equal(packet.plt,archived.plt.text);assert.equal(f.downloads[0].data,archived.plt.text);
   assert.doesNotMatch(packet.pltFilename,/订单|000987|V47|欢迎光临|筷挑长面|与标志名/);
+});
+
+test('an anonymous pasted LOGO is blocked until named, then every production path uses the saved name',async()=>{
+  const f=fixture(),c=f.context;c.project.logoName='粘贴LOGO-1796177828886.png';c.project.confirmed=null;
+  c.syncStatus();assert.equal(f.$('openConfirm').disabled,true);assert.equal(f.$('downloadPlt').disabled,true);
+  await c.recordCustomerConfirmation();assert.equal(f.writes.length,0);assert.equal(c.project.confirmed,null);
+  await assert.rejects(c.makeHandoffPacket(),/请填写LOGO名称/);
+  c.project.logoExportName='杜阿姨美食铺';await c.recordCustomerConfirmation();
+  const archived=f.writes.find(write=>write.action==='confirmation');assert.equal(archived.plt.filename,'杜阿姨美食铺.plt');
+  const packet=await c.makeHandoffPacket();assert.equal(packet.pltFilename,'杜阿姨美食铺.plt');
+  c.exportPlt();assert.equal(f.downloads.at(-1).name,'杜阿姨美食铺.plt');assert.equal(packet.plt,archived.plt.text);
+});
+
+test('missing a LOGO name blocks production without mislabelling a calibrated PNG proof as uncalibrated',async()=>{
+  for(const temporary of [false,true]){
+    const f=fixture(),c=f.context;c.selectedProduct={...structuredClone(f.formal),temporary,calibrated:true};
+    c.project.logoName='粘贴LOGO.png';c.project.confirmed=null;c.syncStatus();
+    assert.match(c.productionIssue(),/请填写LOGO名称/);assert.equal(f.$('downloadProof').disabled,false);assert.equal(f.$('openConfirm').disabled,true);
+    assert.equal(f.$('logoSizeSummary').textContent,'20 × 10 mm');
+    const blob=await c.proofBlob();assert.equal(blob.type,'image/png');
+    assert.ok(f.texts.some(text=>text.includes('组合尺寸 20 × 10 mm')));
+    assert.equal(f.texts.some(text=>text.includes('未标定')),false,'a naming requirement must not change the product calibration status');
+  }
 });
 
 test('handoff packets still reject missing or outdated customer confirmation before generating production files',async()=>{

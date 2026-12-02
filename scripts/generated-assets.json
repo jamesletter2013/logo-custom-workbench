@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "00b8baa04c3ad4efd7fa53cac27653e9ec5a29a8f6dd9cfb709ca6cf76be808f",
+  "sourceSha256": "7f57ac1a6d13075f14fdca7d2a5436dc8b69c893d88a94a72bf4713aa0ca6ab0",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -16,10 +16,10 @@
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "0882e4f19bc7dc0ab6bc4de8baa8c13c2b485ddca83adee58940f6b1675891c0",
-      "bytes": 100535,
+      "sha256": "48ec37172793564d765f876faaa0dbec5f04581725fbb31899f33407fc5c0c29",
+      "bytes": 102197,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 29317
+      "compressedBytes": 29725
     },
     {
       "logicalPath": "arc-core.js",
@@ -56,10 +56,10 @@
     {
       "logicalPath": "artwork-editor.css",
       "source": "artwork-editor.css",
-      "sha256": "6e5cd30ceb6daf673796514c30c38e3ab6b9f83f5e1046c31121ebe88b7d1769",
-      "bytes": 3760,
+      "sha256": "d50f138a3806bbd9d1f3c63669f93ea6effadff69517a02edc7b691f15054242",
+      "bytes": 4001,
       "contentType": "text/css; charset=utf-8",
-      "compressedBytes": 1210
+      "compressedBytes": 1256
     },
     {
       "logicalPath": "assets/fonts/LICENSE-SANS.txt",
@@ -1488,18 +1488,18 @@
     {
       "logicalPath": "customer-records-core.js",
       "source": "customer-records-core.js",
-      "sha256": "7277bf77f773c0764d6e737fdcbd4252cffecc7f56385b20266b091951869c66",
-      "bytes": 12340,
+      "sha256": "3c045a027b4971b8ce4927eeca4f05d4f50be25e2257b3ab278b9015d77c5f44",
+      "bytes": 12529,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 4278
+      "compressedBytes": 4362
     },
     {
       "logicalPath": "customer-records-store.js",
       "source": "customer-records-store.js",
-      "sha256": "940640c5a2948a684ccbf5b544714608fc83a88ee3810af6859757d4fc0f8d8a",
+      "sha256": "e78de209af08bd650b8dda414422436f8a9f4a52bbd72c7b7f6e2de795681afc",
       "bytes": 7534,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 2452
+      "compressedBytes": 2453
     },
     {
       "logicalPath": "customer-records.css",
@@ -1640,10 +1640,10 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "ad8521f415be0830469ad0fc52097ca95278a5b3a169ca692046dc8f82cdbb3a",
-      "bytes": 23896,
+      "sha256": "d8a63dd2c72ebeeea5a64eeb19d3430f7a9a0aa9f8a30ce8280f569bb9f59b44",
+      "bytes": 24146,
       "contentType": "text/html; charset=utf-8",
-      "compressedBytes": 6800
+      "compressedBytes": 6866
     },
     {
       "logicalPath": "logo-editor.css",
@@ -1664,10 +1664,10 @@
     {
       "logicalPath": "order-core.js",
       "source": "order-core.js",
-      "sha256": "d4ddfb10974b9a47f215290224d32dadf25565d425069888108bb08ce8acaaea",
-      "bytes": 12207,
+      "sha256": "1e7f322f13cfc19fc96e20865c1d9cdd0ebd5bed7bc4ebdd7109e6cb590f4e1c",
+      "bytes": 12869,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 4716
+      "compressedBytes": 4965
     },
     {
       "logicalPath": "order-handoff.css",
@@ -1688,10 +1688,10 @@
     {
       "logicalPath": "order-tools.js",
       "source": "order-tools.js",
-      "sha256": "603f7fcea3d6a5d346bafb352d183d7c3ba6c75a26b7557e76e5bf89ebc7358e",
+      "sha256": "aad7f9ad92dab8e108d208a9a1e3db54917d0f32d58caef3af74d48f77275569",
       "bytes": 9521,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 3112
+      "compressedBytes": 3111
     },
     {
       "logicalPath": "pick-handles.js",

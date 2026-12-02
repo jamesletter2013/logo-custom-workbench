@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseOrderText, orderFieldsFromRecognition, buildHandoffSummary, buildOrderText, logoPltFilename} from '../web/order-core.js';
+import {parseOrderText, orderFieldsFromRecognition, buildHandoffSummary, buildOrderText, logoPltFilename, suggestedLogoName, isGeneratedLogoName} from '../web/order-core.js';
 
 test('千牛：长订单号不丢精度，保留分机、跨行地址、加标备注及数量', () => {
   const r = parseOrderText(`国家补贴 待发货 5123456789012345678 详情 开票 工单 备注
@@ -168,6 +168,49 @@ test('餐饮素材与店名组合时，PLT优先使用客户LOGO或店名而非�
   assert.equal(logoPltFilename(project),'半月水饺.plt','仅有素材时可用选中素材本名');
   project.activeObjectId='missing';assert.equal(logoPltFilename(project),'筷挑长面.plt');
   project.objects.unshift(text('literal','门店.png'));assert.equal(logoPltFilename(project),'门店.png.plt','文字内容不因同时有素材而被去掉扩展名');
+});
+
+test('历史粘贴时间戳和新匿名粘贴名不能当作LOGO名称导出', () => {
+  for(const name of ['粘贴LOGO-1796177828886.png','粘贴LOGO-1796177828886','粘贴LOGO-1796177828886.JPG','粘贴LOGO.png','粘贴LOGO']){
+    const project={activeObjectId:'paste',objects:[image('paste',name)],orderNo:'不能用订单号代替店名',customerName:'收货人不是店名'};
+    assert.equal(isGeneratedLogoName(name),true,name);assert.equal(suggestedLogoName(project),'LOGO',name);assert.equal(logoPltFilename(project),'LOGO.plt',name);
+    assert.equal(logoPltFilename({logoData:'old-mask',logoName:name}),'LOGO.plt','旧单图草稿也能去掉匿名粘贴名');
+  }
+});
+
+test('匿名粘贴对象优先使用真实上传名或店名文字，再回退餐饮素材', () => {
+  const pasted=image('paste','粘贴LOGO-1796177828886.png'),words=text('shop','杜阿姨美食铺'),uploaded=image('real','门店原标.v2.png');
+  const motif={...image('noodle','筷挑长面'),foodMotif:{id:'noodle-lift',version:1}};
+  const project={activeObjectId:'paste',objects:[pasted,words,motif,uploaded]};
+  assert.equal(logoPltFilename(project),'门店原标.v2.plt');
+  project.objects.pop();assert.equal(logoPltFilename(project),'杜阿姨美食铺.plt');
+  project.objects=project.objects.filter(object=>object.id!=='shop');assert.equal(logoPltFilename(project),'筷挑长面.plt');
+  project.objects=[pasted];assert.equal(logoPltFilename(project),'LOGO.plt');
+});
+
+test('匿名粘贴检测仅匹配程序已知格式，不猜测或破坏客户原文件名', () => {
+  for(const name of ['杜阿姨美食铺.png','粘贴LOGO-小面馆.png','粘贴LOGO-123.png','粘贴LOGO-1796177828886.v2.png','微信图片_20261202090000.png','image.png']){
+    assert.equal(isGeneratedLogoName(name),false,name);assert.notEqual(logoPltFilename({objects:[image('real',name)]}),'LOGO.plt',name);
+  }
+  for(const value of [undefined,null,0,{}])assert.equal(isGeneratedLogoName(value),false);
+});
+
+test('明确填写的LOGO名称最高优先且导出仅追加一次plt扩展名', () => {
+  const project={logoExportName:'  杜阿姨美食铺  ',orderNo:'3317219292025014998',revision:522,customerName:'收件人',activeObjectId:'paste',objects:[image('paste','粘贴LOGO-1796177828886.png'),text('shop','其他文字')]};
+  const before=structuredClone(project);assert.equal(logoPltFilename(project),'杜阿姨美食铺.plt');assert.deepEqual(project,before);
+  project.activeObjectId='shop';project.revision=523;project.orderNo='新订单';assert.equal(logoPltFilename(project),'杜阿姨美食铺.plt');
+  for(const name of ['杜阿姨美食铺.plt','杜阿姨美食铺.PLT','杜阿姨美食铺.png']){project.logoExportName=name;assert.equal(logoPltFilename(project),'杜阿姨美食铺.plt');}
+  project.logoExportName='杜阿姨美食铺.v2';assert.equal(logoPltFilename(project),'杜阿姨美食铺.v2.plt');
+  assert.equal(suggestedLogoName(project),'其他文字','自动建议不受手动名称覆盖');
+  for(const empty of ['', '  ',null,undefined]){project.logoExportName=empty;assert.equal(logoPltFilename(project),'其他文字.plt');}
+});
+
+test('手动名称沿用安全文件名规则，自动建议是独立安全基础名', () => {
+  const project={logoExportName:'../门店\\标志:<红>?\u0000.PNG',objects:[image('image','仙味谷.png')]};
+  const result=logoPltFilename(project);assert.ok(result.endsWith('.plt'));assert.doesNotMatch(result,/[\\/:*?"<>|\u0000-\u001f]/);assert.ok(!result.startsWith('.'));
+  assert.equal(suggestedLogoName(project),'仙味谷');
+  project.logoExportName='中文🌈'.repeat(90);const bounded=logoPltFilename(project);assert.ok(Buffer.byteLength(bounded.slice(0,-4),'utf8')<=160);assert.ok(bounded.isWellFormed());
+  assert.equal(suggestedLogoName({objects:[text('literal','门店.png')]}),'门店.png','直接文字内容不被当成图片扩展名');
 });
 
 test('去除常见图片和设计文件扩展名，保留中文、emoji与普通版本后缀', () => {

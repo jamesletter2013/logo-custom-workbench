@@ -1,3 +1,5 @@
+import {logoPltFilename} from './order-core.js?v=1e7f322f13cf';
+
 const text = value => String(value ?? '').replace(/\r/g, '').trim();
 
 function field(details, labels) {
@@ -17,7 +19,9 @@ export function buildCustomerRecord(project, product = project?.templateSnapshot
   const rawQuantity = field(orderDetails, '数量|商品数量');
   const quantity = rawQuantity.match(/^(\d{1,9})(?:\s*件)?$/)?.[1] || '';
   const objects = Array.isArray(project.objects) ? project.objects : [project];
-  const logoNames = objects.filter(object => object && (object.logoData || object.logoName || object.textLogo?.content)).map(object => text(object.logoSource === 'text' ? object.textLogo?.content : object.logoName)).filter(Boolean).join('；');
+  const logoNames = typeof project.logoExportName === 'string' && text(project.logoExportName)
+    ? logoPltFilename(project).slice(0,-4)
+    : objects.filter(object => object && (object.logoData || object.logoName || object.textLogo?.content)).map(object => text(object.logoSource === 'text' ? object.textLogo?.content : object.logoName)).filter(Boolean).join('；');
   return {
     id: `${project.id}:${project.revision}`,
     projectId: project.id,

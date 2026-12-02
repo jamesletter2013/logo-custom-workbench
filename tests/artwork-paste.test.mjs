@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+import {File} from 'node:buffer';
+import {createArtwork,hydrateProject,activeArtwork} from '../web/project-artwork.js';
+import {isGeneratedLogoName,suggestedLogoName} from '../web/order-core.js';
+import {validateArc,validateArcGlyphs} from '../web/arc-core.js';
+import {validateSurfacePreview} from '../web/preview-core.js';
+import {extractLogoPixels} from '../web/cutout-core.js';
+import {getFoodMotifAssetTrace} from '../web/food-motif-artwork.js';
+
+const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
+function appFunction(name){
+  const start=new RegExp(`^(?:async )?function ${name}\\(`,'m').exec(source);assert.ok(start,`missing actual app function ${name}`);
+  const tail=source.slice(start.index),next=/\n(?:(?:async )?function |canvas\.addEventListener\()/g;next.lastIndex=1;
+  const end=next.exec(tail);return tail.slice(0,end?end.index:tail.length);
+}
+const script=['pasteLogo','productionIssue','updateLogoExportName','validateProject','edited','removeArtwork','clearAllArtwork'].map(appFunction).join('\n');
+const png='data:image/png;base64,AA==';
+class Element {
+  constructor(tag='DIV'){this.tag=tag;this.isContentEditable=false;this.value='';this.hidden=false;}
+  matches(){return ['INPUT','TEXTAREA','SELECT'].includes(this.tag);}
+  removeAttribute(name){delete this[name];}
+}
+function fixture(){
+  const elements=new Map(),uploads=[],calls=[];let dialog=false;
+  const $=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
+  const project=hydrateProject({schema:'logo-workbench/2',id:'paste-project',objects:[createArtwork({id:'logo',logoData:png,logoName:'门店原稿.png'})],activeObjectId:'logo',revision:8,confirmed:{revision:8},logoExportName:''});
+  const context=vm.createContext({project,$,File,Element,createArtwork,activeArtwork,structuredClone,
+    isGeneratedLogoName,suggestedLogoName,validateArc,validateArcGlyphs,validateSurfacePreview,extractLogoPixels,getFoodMotifAssetTrace,
+    loading:false,logoPending:false,tracePending:false,productViewPending:false,confirmationPending:false,logoUploadGeneration:0,traceGeneration:0,
+    selectedProduct:{calibrated:true},imageCache:new Map(),artworkTraces:new Map(),trace:null,logoImage:null,objectSelected:true,objectTransformMode:'scale',traceTimer:null,
+    document:{activeElement:new Element('CANVAS'),querySelector:()=>dialog?{}:null},
+    uploadLogo:async file=>{uploads.push(file);},errorToast:error=>calls.push(['error',error.message]),
+    now:()=> '2026-12-02T02:00:00Z',toast:(text)=>calls.push(['toast',text]),scheduleSave:()=>calls.push('save'),
+    syncStatus:()=>calls.push('status'),syncInputs:()=>calls.push('inputs'),renderStage:()=>calls.push('stage'),syncArtworkPreview:()=>calls.push('preview'),
+    canRemoveArtwork:()=>true,endDrag:()=>calls.push('end-drag'),clearTimeout(){},sourceTracedArtwork:()=>null,tracedArtwork:()=>null,runTrace:async()=>{},
+    logoEditor:{close(){}},textLogoEditor:{close(){}},arcTool:{deactivate(){}},
+  });
+  vm.runInContext(script,context,{filename:'actual-artwork-paste-and-name-functions.js'});
+  return {context,$,uploads,calls,dialog:value=>{dialog=value;},event(file,overrides={}){return {target:new Element('CANVAS'),clipboardData:{items:[{kind:'file',type:file.type,getAsFile:()=>file}],files:[file]},preventDefault(){this.defaultPrevented=true;},...overrides};}};
+}
+
+test('pasting a meaningful image filename retains the actual File name and object',()=>{
+  for(const [name,type] of [['杜阿姨美食铺.png','image/png'],['门店原标.v2.JPG','image/jpeg'],['餐厅LOGO.webp','image/webp']]){
+    const f=fixture(),file=new File(['image'],name,{type}),event=f.event(file);f.context.pasteLogo(event);
+    assert.equal(f.uploads[0],file);assert.equal(f.uploads[0].name,name);assert.equal(event.defaultPrevented,true);
+  }
+});
+
+test('anonymous clipboard images use one stable label without a generated timestamp',()=>{
+  for(const name of ['', 'image.png','blob.png','clipboard.png','IMAGE.JPG','粘贴LOGO-1796177828886.png','粘贴LOGO.png']){
+    const f=fixture(),file=new File(['image'],name,{type:'image/png'});f.context.pasteLogo(f.event(file));
+    assert.equal(f.uploads.length,1);assert.equal(f.uploads[0].name,'粘贴LOGO.png');assert.equal(f.uploads[0].type,'image/png');
+    assert.doesNotMatch(f.uploads[0].name,/\d{10,}/);
+  }
+});
+
+test('logo paste preserves native input editing and ignores already handled or modal pastes',()=>{
+  const image=new File(['image'],'门店.png',{type:'image/png'});
+  for(const setup of [f=>({target:new Element('INPUT')}),f=>{f.context.document.activeElement=new Element('TEXTAREA');return {};},f=>{f.dialog(true);return {};},f=>{f.$('workspaceView').hidden=true;return {};},f=>({defaultPrevented:true})]){
+    const f=fixture();f.context.pasteLogo(f.event(image,setup(f)));assert.equal(f.uploads.length,0);
+  }
+});
+
+test('anonymous legacy and new pasted logos require a real name without guessing the recipient',()=>{
+  for(const name of ['粘贴LOGO-1796177828886.png','粘贴LOGO.png']){
+    const f=fixture(),c=f.context;c.project.logoName=name;c.project.customerName='收货人姓名不可当LOGO名称';
+    assert.match(c.productionIssue(),/请填写LOGO名称/);
+    c.project.logoExportName='杜阿姨美食铺';assert.equal(c.productionIssue(),'');
+    c.project.logoExportName='';c.project.objects.push(createArtwork({id:'shop-text',logoData:png,logoSource:'text',textLogo:{content:'真正店名'}}));
+    assert.equal(c.productionIssue(),'','a meaningful shop text can supply an automatic name');
+  }
+  const normal=fixture();assert.equal(normal.context.productionIssue(),'');
+});
+
+test('editing the LOGO name immediately invalidates confirmation and schedules its saved draft',()=>{
+  const f=fixture(),c=f.context;f.$('logoExportName').value='杜阿姨美食铺';c.updateLogoExportName();
+  assert.equal(c.project.logoExportName,'杜阿姨美食铺');assert.equal(c.project.confirmed,null);assert.equal(c.project.revision,9);assert.ok(f.calls.includes('save'));
+  c.updateLogoExportName();assert.equal(c.project.revision,9,'unchanged input must not create another revision');
+  c.confirmationPending=true;f.$('logoExportName').value='确认写入期间不得改名';c.updateLogoExportName();assert.equal(c.project.logoExportName,'杜阿姨美食铺');
+});
+
+test('LOGO export names survive serialization and hydration, and invalid imported names are rejected',()=>{
+  const f=fixture(),c=f.context;c.project.logoExportName='杜阿姨美食铺.v2';
+  const restored=hydrateProject(JSON.parse(JSON.stringify(c.project)));c.validateProject(restored);assert.equal(restored.logoExportName,'杜阿姨美食铺.v2');
+  for(const bad of [12,{},'名'.repeat(201)])assert.throws(()=>c.validateProject({...restored,logoExportName:bad}),/LOGO名称/);
+  const declaration=source.match(/^const blankProject = .*$/m)?.[0];assert.ok(declaration);
+  vm.runInContext(declaration,c);c.uid=()=> 'new-project';c.moneylessOrder=()=> 'ORDER';
+  assert.equal(vm.runInContext('blankProject().logoExportName',c),'');
+});
+
+test('clearing all artwork or removing the final logo clears its name, while partial deletion keeps it',async()=>{
+  const f=fixture(),c=f.context;c.project.logoExportName='上一位客户';
+  c.project.objects.push(createArtwork({id:'second',logoData:png,logoName:'第二图案.png'}));
+  await c.removeArtwork();assert.equal(c.project.logoExportName,'上一位客户');
+  await c.removeArtwork();assert.equal(c.project.logoExportName,'');
+  const g=fixture();g.context.project.logoExportName='上一位客户';g.context.clearAllArtwork();
+  assert.equal(g.context.project.logoExportName,'');assert.equal(g.context.project.objects.filter(o=>o.logoData).length,0);
+});

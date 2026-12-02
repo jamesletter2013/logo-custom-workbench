@@ -98,6 +98,13 @@ export function buildOrderText(project) {
 
 const IMAGE_EXTENSION = /\.(?:png|jpe?g|jpe|jfif|webp|gif|bmp|tiff?|svgz?|ico|avif|heic|heif|psd|pdf|eps|ai|plt)$/i;
 const RESERVED_FILENAME = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
+const GENERATED_PASTE_NAME = /^粘贴LOGO(?:-\d{10,17})?(?:\.(?:png|jpe?g|webp))?$/i;
+
+/** Only the workbench's known clipboard labels are anonymous, not customer filenames. */
+export function isGeneratedLogoName(value) {
+  return typeof value === 'string' && GENERATED_PASTE_NAME.test(plain(value));
+}
+
 function pltBasename(value, stripExtension) {
   let name = String(value ?? '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '_').trim().replace(/[. ]+$/g, '');
   if (stripExtension) name = name.replace(IMAGE_EXTENSION, '');
@@ -114,19 +121,25 @@ function pltBasename(value, stripExtension) {
   return result.replace(/[. ]+$/g, '') || 'LOGO';
 }
 
-/** Use the customer LOGO's name for the combined PLT, without order or layout suffixes. */
-export function logoPltFilename(project) {
+/** Safe automatic candidate without an extension, independent of a manual override. */
+export function suggestedLogoName(project) {
   const objects = Array.isArray(project?.objects) ? project.objects : project ? [project] : [];
   const available = objects.filter(object => object && typeof object.logoData === 'string' && object.logoData.trim());
   const active = available.find(object => object.id === project?.activeObjectId);
-  const namedImage = object => (object?.logoSource || 'image') === 'image' && !object?.foodMotif && plain(object?.logoName);
+  const namedImage = object => (object?.logoSource || 'image') === 'image' && !object?.foodMotif && plain(object?.logoName) && !isGeneratedLogoName(object.logoName);
   const image = namedImage(active) ? active : available.find(namedImage);
   const namedText = object => object?.logoSource === 'text' && plain(object.textLogo?.content);
   const text = namedText(active) ? active : available.find(namedText);
   const namedMotif = object => (object?.logoSource || 'image') === 'image' && !!object?.foodMotif && plain(object?.logoName);
   const motif = namedMotif(active) ? active : available.find(namedMotif);
   const source = image || text || motif, isText = source?.logoSource === 'text';
-  return pltBasename(isText ? source.textLogo.content : source?.logoName ?? 'LOGO', !isText) + '.plt';
+  return pltBasename(isText ? source.textLogo.content : source?.logoName ?? 'LOGO', !isText);
+}
+
+/** Use the explicit LOGO name or a meaningful source, without order or layout suffixes. */
+export function logoPltFilename(project) {
+  const explicit = typeof project?.logoExportName === 'string' ? plain(project.logoExportName) : '';
+  return (explicit ? pltBasename(explicit, true) : suggestedLogoName(project)) + '.plt';
 }
 
 export function prepareConfirmationDraft(project) {
