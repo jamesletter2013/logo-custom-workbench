@@ -2,7 +2,7 @@
   "version": 1,
   "uploadEnabled": false,
   "sourceDirectory": "web",
-  "sourceSha256": "6473dfb069f0c564391c44d0f225d18853b596b90596115dd233d1848f93ad09",
+  "sourceSha256": "dcc6da7992f28d1b25151b9d8aa0cdecb924914585dc50f4965c82debb992c05",
   "defaultEmbeddedImage": "assets/products/catalog-0015b-white-view1.webp",
   "embedded": [
     {
@@ -24,18 +24,18 @@
     {
       "logicalPath": "app-loader.js",
       "source": "app-loader.js",
-      "sha256": "35a0c05defecab63555288be36415399c37e9c394ac09a5827f76b0c2f723cbe",
+      "sha256": "99752f37bc2b568e65b75ff40eb1da2035f82a059488eb8a0477e32de18b958f",
       "bytes": 1745,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 900
+      "compressedBytes": 898
     },
     {
       "logicalPath": "app.js",
       "source": "app.js",
-      "sha256": "0102a582e54b702236415c35f2fe1cb755513afffbf217dc43bc93822045fe8b",
-      "bytes": 116406,
+      "sha256": "fabdc89e7635876ea60d222d0c3b4b4d7aadd4778b639198f298cb3f2b9dee82",
+      "bytes": 116510,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 33519
+      "compressedBytes": 33563
     },
     {
       "logicalPath": "arc-core.js",
@@ -1680,7 +1680,7 @@
     {
       "logicalPath": "index.html",
       "source": "index.html",
-      "sha256": "dae2da71150aa8eb51c5d4bf59e639769569c835a8ba3d1c63edc14f479cee44",
+      "sha256": "5e9cfe3b796f034eaa8bcf7dc9480bfd4068ed66eb01bf29c057649bb9e48c40",
       "bytes": 26565,
       "contentType": "text/html; charset=utf-8",
       "compressedBytes": 7586
@@ -1728,10 +1728,10 @@
     {
       "logicalPath": "order-tools.js",
       "source": "order-tools.js",
-      "sha256": "d8c7ac23246a35588bc91a622e402e7eef98be06005617337e336c0ac9274196",
-      "bytes": 12489,
+      "sha256": "dca100f1a019bef7c65eff2ed962cbacc0ed2ebda511df412331b26355f080ef",
+      "bytes": 13698,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 3751
+      "compressedBytes": 4107
     },
     {
       "logicalPath": "pick-handles.js",
@@ -1768,10 +1768,10 @@
     {
       "logicalPath": "product-finder.js",
       "source": "product-finder.js",
-      "sha256": "51816f329e70ce0564950350534b80a1ed3c7b28d53a4d46995e4998d7b8d314",
-      "bytes": 44950,
+      "sha256": "4e0deed3cfb6589aecd872cd8c7e821404db5bc630a508bcb843bcd464f4ec37",
+      "bytes": 45095,
       "contentType": "text/javascript; charset=utf-8",
-      "compressedBytes": 13518
+      "compressedBytes": 13571
     },
     {
       "logicalPath": "product-match-core.js",

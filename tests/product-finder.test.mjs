@@ -17,7 +17,7 @@ const product=(id,extra={})=>({id,sku:`SKU-${id}`,name:`产品 ${id}`,image:`ass
 const plain=value=>JSON.parse(JSON.stringify(value));
 const decodedImage=url=>JSON.parse(Buffer.from(url.split(',')[1],'base64').toString());
 
-function fixture({products=[product('bowl'),product('spoon')],sku=null}={}){
+function fixture({products=[product('bowl'),product('spoon')],sku=null,canReceivePaste=()=>true}={}){
   const controls=new Map(),calls=[],errors=[],selected=[],stored=new Set();
   const state={projectId:'order-1',busy:false};
   const hooks={
@@ -94,7 +94,7 @@ function fixture({products=[product('bowl'),product('spoon')],sku=null}={}){
     atob:encoded=>Buffer.from(encoded,'base64').toString('binary'),
     catalogueReferences,rankProductMatches,normalizeProductCrop,decodeSkuIndex,skuPixels,skuContentCrop,rankSkuMatches,skuQuerySummary,skuMatchLabel,skuSearchStatus,detectSkuFrame,detectSkuSubject,refineSkuSubject,subjectDescriptor,proposeProductRegions});
   vm.runInContext(source,context,{filename:'actual-product-finder.js'});
-  const finder=context.createProductFinder({anchor,getProducts:()=>products,getState:()=>state,
+  const finder=context.createProductFinder({anchor,getProducts:()=>products,getState:()=>state,canReceivePaste,
     readImage:async(upload,maxSize)=>{calls.push({kind:'read',file:upload,maxSize});return hooks.read(upload,maxSize);},
     loadImage:async url=>{calls.push({kind:'load',url});return hooks.load(url);},
     fetchReference:async(url,options)=>{calls.push({kind:'fetch',url,options});return hooks.fetch(url,options);},
@@ -394,6 +394,24 @@ test('closed-panel image paste opens the finder only for camera hover, camera fo
     assert.equal(f.calls.find(call=>call.kind==='read').file.name,'quick-paste.png');assert.equal(f.dialog.modalCalls,0);assert.deepEqual(f.selected,[]);
     assert.equal(f.calls.some(call=>['connect','index','match'].includes(call.kind)),false,'paste prepares an image without committing a product or starting native work');
   }
+});
+
+test('an order-owned screenshot is not taken by finder hover or a leftover search focus',()=>{
+  for(const activate of [f=>f.hover(),f=>f.searchInput.focus()]){
+    const f=fixture({canReceivePaste:()=>false});activate(f);
+    const event=f.quickPaste(file('order-screenshot.png'));
+    assert.equal(event.defaultPrevented,false);
+    assert.equal(f.finder.isOpen,false);
+    assert.equal(f.calls.length,0);
+  }
+});
+
+test('switching to another app invalidates the previous camera hover',()=>{
+  const f=fixture();f.hover();f.outside.focus();f.window.dispatch('blur');
+  const event=f.quickPaste(file('order-screenshot.png'));
+  assert.equal(event.defaultPrevented,false);
+  assert.equal(f.finder.isOpen,false);
+  assert.equal(f.calls.length,0);
 });
 
 test('inactive camera, plain text, another modal and busy projects retain their original paste behavior',()=>{

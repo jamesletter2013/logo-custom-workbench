@@ -29,7 +29,7 @@ function fixture(){
   const project=hydrateProject({schema:'logo-workbench/2',id:'paste-project',objects:[createArtwork({id:'logo',logoData:png,logoName:'门店原稿.png'})],activeObjectId:'logo',revision:8,confirmed:{revision:8},logoExportName:''});
   const context=vm.createContext({project,$,File,Element,createArtwork,activeArtwork,structuredClone,
     isGeneratedLogoName,suggestedLogoName,validateArc,validateArcGlyphs,validateSurfacePreview,extractLogoPixels,getFoodMotifAssetTrace,
-    loading:false,logoPending:false,tracePending:false,productViewPending:false,confirmationPending:false,logoUploadGeneration:0,traceGeneration:0,
+    loading:false,logoPending:false,tracePending:false,productViewPending:false,confirmationPending:false,logoUploadGeneration:0,traceGeneration:0,orderTools:null,
     selectedProduct:{calibrated:true},imageCache:new Map(),artworkTraces:new Map(),trace:null,logoImage:null,objectSelected:true,objectTransformMode:'scale',traceTimer:null,
     document:{activeElement:new Element('CANVAS'),querySelector:()=>dialog?{}:null},
     uploadLogo:async file=>{uploads.push(file);},errorToast:error=>calls.push(['error',error.message]),
@@ -62,6 +62,16 @@ test('logo paste preserves native input editing and ignores already handled or m
   for(const setup of [f=>({target:new Element('INPUT')}),f=>{f.context.document.activeElement=new Element('TEXTAREA');return {};},f=>{f.dialog(true);return {};},f=>{f.$('workspaceView').hidden=true;return {};},f=>({defaultPrevented:true})]){
     const f=fixture();f.context.pasteLogo(f.event(image,setup(f)));assert.equal(f.uploads.length,0);
   }
+});
+
+test('an order-directed screenshot never falls back to LOGO upload even when its event targets the canvas',()=>{
+  const f=fixture(),image=new File(['order screenshot'],'image.png',{type:'image/png'});
+  f.context.orderTools={ownsImagePaste:()=>true};
+  for(const clipboardData of [{items:[{kind:'file',type:image.type,getAsFile:()=>image}]},{files:[image]}]){
+    f.context.pasteLogo(f.event(image,{clipboardData}));
+  }
+  assert.equal(f.uploads.length,0);
+  assert.equal(f.context.project.objects.length,1);
 });
 
 test('anonymous legacy and new pasted logos require a real name without guessing the recipient',()=>{

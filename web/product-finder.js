@@ -9,7 +9,7 @@ const supported=file=>file&&['image/png','image/jpeg','image/webp'].includes(fil
 const aborted=()=>new DOMException('已取消查找','AbortError');
 const MAX_QUERIES=10;
 
-export function createProductFinder({anchor=null,getProducts,getState,loadImage,readImage,onSelect,onError,fetchReference,services={connectOrderHelper,indexProductImages,availableProductImages,matchProductImage,recognizeProductScreenshot,locateProductSubject}}){
+export function createProductFinder({anchor=null,getProducts,getState,loadImage,readImage,onSelect,onError,fetchReference,canReceivePaste=()=>true,services={connectOrderHelper,indexProductImages,availableProductImages,matchProductImage,recognizeProductScreenshot,locateProductSubject}}){
   const dialog=document.createElement('dialog');dialog.id='productFinderDialog';dialog.className='product-finder-dialog';
   dialog.innerHTML=`<div class="finder-heading"><h2 id="finderHeading">按图片搜索</h2><button id="finderClose" class="finder-close" type="button" aria-label="关闭识图找产品">×</button></div>
     <div class="finder-layout"><section class="finder-query"><div id="finderDrop" class="finder-drop" tabindex="0" role="button" aria-label="上传、粘贴或拖入商品图片"><svg class="finder-camera" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-camera"/></svg><strong>点击上传商品图片</strong><span>支持多张图片，或粘贴一张多商品截图</span></div><div id="finderControls" class="finder-actions" hidden><button id="finderChoose" class="text-button" type="button">更换图片</button><button id="finderZoom" class="text-button" type="button" disabled>放大框选</button><button id="finderResetCrop" class="text-button" type="button" disabled>恢复整图</button><button id="finderMulti" class="text-button" type="button" aria-pressed="false" disabled>多产品查找</button></div><input id="finderInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
@@ -379,11 +379,12 @@ export function createProductFinder({anchor=null,getProducts,getState,loadImage,
   dialog.addEventListener('cancel',event=>{event.preventDefault();if(!selecting)close();});dialog.addEventListener('close',()=>{if(dialog.open)return;invalidate();gesture=null;anchor?.setAttribute('aria-expanded','false');sync();});
   if(anchor){
     let hovering=false;anchor.addEventListener('pointerenter',()=>{hovering=true;});anchor.addEventListener('pointerleave',()=>{hovering=false;});
+    window.addEventListener('blur',()=>{hovering=false;});
     document.addEventListener('pointerdown',event=>{if(!dialog.open||dialog.contains(event.target))return;if(selecting){event.preventDefault();event.stopPropagation();return;}if(!anchor.contains(event.target))close({restoreFocus:false});},true);
     document.addEventListener('click',event=>{if(dialog.open&&selecting&&!dialog.contains(event.target)){event.preventDefault();event.stopPropagation();}},true);
-    document.addEventListener('keydown',event=>{if(!dialog.open)return;if(selecting||event.key==='Escape'){event.preventDefault();event.stopPropagation();if(!selecting)close();}},true);
+    document.addEventListener('keydown',event=>{if(event.key==='Tab')hovering=false;if(!dialog.open)return;if(selecting||event.key==='Escape'){event.preventDefault();event.stopPropagation();if(!selecting)close();}},true);
     document.addEventListener('paste',event=>{
-      if(dialog.open||selecting||getState().busy||event.defaultPrevented||document.querySelector('dialog[open]'))return;
+      if(dialog.open||selecting||getState().busy||event.defaultPrevented||!canReceivePaste(event)||document.querySelector('dialog[open]'))return;
       const row=anchor.closest('.product-search-row'),focused=document.activeElement;
       if(!hovering&&!anchor.contains(event.target)&&!row?.contains(focused))return;
       const files=pastedFiles(event);if(!files.length)return;event.preventDefault();event.stopPropagation();open();loadFiles(files);

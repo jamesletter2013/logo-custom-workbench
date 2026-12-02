@@ -14,8 +14,8 @@ import {getColorArtworkImage} from './color-artwork.js?v=f38131566019';
 import {cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing} from './preview-core.js?v=bad0e80b6a48';
 import {createTemporaryProductEditor} from './temporary-product-editor.js?v=62d21914cd90';
 import {createSurfaceEditor} from './surface-editor.js?v=95cb8f92bb48';
-import {createOrderTools} from './order-tools.js?v=d8c7ac23246a';
-import {createProductFinder} from './product-finder.js?v=51816f329e70';
+import {createOrderTools} from './order-tools.js?v=dca100f1a019';
+import {createProductFinder} from './product-finder.js?v=4e0deed3cfb6';
 import {buildCustomerRecord,exportCustomerWorkbook} from './customer-records-core.js?v=470baaf6adb6';
 import {createCustomerRecordStore} from './customer-records-store.js?v=e78de209af08';
 import {createCustomerRecordsView} from './customer-records.js?v=7a54315ea8a1';
@@ -412,6 +412,7 @@ async function applyLogoCleanup({source,settings,token,dataUrl,colorDataUrl,appe
 }
 function pasteLogo(event){
   if(event.defaultPrevented||loading||$('workspaceView').hidden||document.querySelector('dialog[open]'))return;
+  if(orderTools?.ownsImagePaste(event))return;
   // Keep native paste in order fields, searches and other editable controls.
   const editable=el=>el instanceof Element&&(el.matches('input,textarea,select')||el.isContentEditable);
   if(editable(event.target)||editable(document.activeElement))return;
@@ -1027,7 +1028,7 @@ async function init(){
   const output=$('downloadPlt').closest('.output-panel'),order=$('customerName').closest('.order-panel');if(output&&order)output.before(order);
   const positionHint=document.createElement('p');positionHint.className='muted';positionHint.textContent='位置自由选择；以画面中心为0，向右、向下为正。方向键微调，Shift加快移动。';$('centerLogo').parentElement.after(positionHint);
   orderTools=createOrderTools({getState:()=>({project,issue:productionIssue()||placementIssue(),busy:loading||logoPending||tracePending||productViewPending||confirmationPending}),readImage:imageDataUrl,applyOrder:applyRecognizedOrder,setScreenshot:setOrderScreenshot,clearOrder:clearOrderData,makePacket:makeHandoffPacket,onStateChange:syncStatus,onError:errorToast,onNotice:toast});
-  productFinder=createProductFinder({anchor:$('findProduct'),getProducts:availableProducts,getState:()=>({projectId:project.id,busy:loading||logoPending||tracePending||productViewPending||confirmationPending}),loadImage:loadProductSearchImage,readImage:imageDataUrl,onSelect:selectFoundProduct,onError:errorToast});
+  productFinder=createProductFinder({anchor:$('findProduct'),getProducts:availableProducts,getState:()=>({projectId:project.id,busy:loading||logoPending||tracePending||productViewPending||confirmationPending}),loadImage:loadProductSearchImage,readImage:imageDataUrl,onSelect:selectFoundProduct,onError:errorToast,canReceivePaste:event=>!orderTools.ownsImagePaste(event)});
   customerRecordsView=createCustomerRecordsView({root:$('customerRecordsContent'),loadRecords:async()=>{
     if(!customerRecordsMigrated){await customerRecordStore.backfill(await db('getAll','projects'));customerRecordsMigrated=true;}
     return customerRecordStore.list();

@@ -14,6 +14,10 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
   const panel = $('customerName').closest('.order-panel');
   const zone = $('orderPasteZone');
   const screenshotDialog = $('orderScreenshotDialog');
+  let pointerActive = true;
+  window.addEventListener('blur', () => { pointerActive = false; });
+  document.addEventListener('pointermove', () => { pointerActive = true; }, {capture: true, passive: true});
+  document.addEventListener('keydown', event => { if (event.key === 'Tab') pointerActive = false; }, true);
   function status(message, error = false) {
     $('orderCaptureStatus').textContent = message;
     $('orderCaptureStatus').classList.toggle('error', error);
@@ -80,12 +84,26 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
     } catch (error) { if (current()) failed(error); }
     finally { if (current()) { recognizing = false; $('orderScreenshotInput').value = ''; onStateChange(); } }
   }
-  panel.addEventListener('paste', event => {
+  function pastedImage(event) {
+    const clipboard = event.clipboardData;
+    return Array.from(clipboard?.items || []).filter(item => item.kind === 'file').map(item => item.getAsFile()).find(supportedImage)
+      || Array.from(clipboard?.files || []).find(supportedImage);
+  }
+  function ownsImagePaste(event) {
+    // Keyboard paste follows the old focus even when the pointer has moved.
+    // The current order area must claim its screenshot before global artwork paste.
+    if (pointerActive && panel.matches(':hover')) return true;
+    if (pointerActive && document.querySelector('.logo-panel:hover, .stage-viewport:hover, .product-search-row:hover')) return false;
+    return panel.contains(event.target) || panel.contains(document.activeElement);
+  }
+  function pasteOrder(event) {
     if (event.defaultPrevented || $('workspaceView').hidden || document.querySelector('dialog[open]')) return;
-    const items = Array.from(event.clipboardData?.items || []);
-    const file = items.filter(i => i.kind === 'file').map(i => i.getAsFile()).find(supportedImage);
-    if (file) { event.preventDefault(); event.stopPropagation(); recognizeFile(file); return; }
-    if (event.target === zone) {
+    const file = pastedImage(event);
+    if (file) {
+      if (!ownsImagePaste(event)) return;
+      event.preventDefault(); event.stopPropagation(); recognizeFile(file); return;
+    }
+    if (event.target === zone || zone.contains(event.target)) {
       const text = event.clipboardData?.getData('text/plain');
       if (!text?.trim()) return;
       event.preventDefault(); event.stopPropagation();
@@ -93,6 +111,10 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
       try { applyOrder(parseOrderText(text)); status('已填写复制的订单信息，请核对。'); onNotice('已填写复制的订单信息，请核对。'); }
       catch (error) { status(error.message, true); }
     }
+  }
+  panel.addEventListener('paste', pasteOrder, true);
+  document.addEventListener('paste', event => {
+    if (ownsImagePaste(event) && pastedImage(event)) pasteOrder(event);
   }, true);
   zone.onclick = () => { zone.focus(); status('现在按 Ctrl+V / ⌘V 粘贴订单截图，也可以选择截图文件'); };
   zone.addEventListener('dragover', event => { event.preventDefault(); zone.classList.add('drag-over'); });
@@ -183,5 +205,5 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
     finally { copying = false; onStateChange(); }
   };
   sync();
-  return {sync, get recognizing() {return recognizing;}, get copying() {return copying;}};
+  return {sync, ownsImagePaste, get recognizing() {return recognizing;}, get copying() {return copying;}};
 }

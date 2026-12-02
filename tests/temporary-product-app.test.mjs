@@ -162,6 +162,7 @@ test('the handoff packet retains exact editable order and recipient text indepen
 
 test('one handoff click copies order text and both files for manual pasting without filling an app',async()=>{
   const f=fixture(),c=f.context;c.selectedProduct=f.temporary();const connections=[],packets=[],textCopies=[];
+  c.window={addEventListener(){}};c.document.addEventListener=()=>{};
   c.navigator={clipboard:{writeText:async text=>{textCopies.push(text);}}};
   c.connectOrderHelper=async options=>{connections.push(structuredClone(options));};c.copyOrderFiles=async packet=>{packets.push(structuredClone(packet));return {fileCount:2,textCopied:true,files:['效果确认.png',packet.pltFilename]};};
   c.fillWecomDraft=async()=>{throw new Error('Clipboard copying must not fill an app');};
