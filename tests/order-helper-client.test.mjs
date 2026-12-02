@@ -7,13 +7,11 @@ const source=(await readFile(new URL('../web/order-helper-client.js',import.meta
 const capabilities=['order-text-and-files','logo-plt-filename'];
 const packet=()=>({orderNo:'6931234567890123456',revision:4,orderText:'订单号：6931234567890123456\n订单备注：保留绿色',pltFilename:'绿色贝壳.plt',proof:'data:image/png;base64,cHJvb2Y=',plt:'IN;PA0,0;'});
 const copied=p=>({fileCount:2,textCopied:!!p.orderText.trim(),files:['效果确认.png',p.pltFilename]});
-const wecomHealth={version:'1.5.0',capabilities:[...capabilities,'wecom-draft-fill'],accessibilityTrusted:true,eventPostingTrusted:true};
-const filled=p=>({requestId:p.requestId,draftFilled:true,textInserted:!!p.orderText.trim(),fileCount:2,files:['效果确认.png',p.pltFilename],target:'com.tencent.WeWorkMac',sent:false});
 
-function fixture({health={},recognition={text:'订单编号：6931234567890123456'},copy,fill,index,match,available,fetchHook,timers}={}){
-  const calls=[];let requestSequence=0;
-  const current={health:{name:'logo-studio-order-helper',protocol:1,version:'1.1.0',session:'fixture-session',capabilities,...health},recognition,copy,fill,index,match,available};
-  const context=vm.createContext({AbortController,crypto:{randomUUID:()=> '00000000-0000-4000-8000-'+String(++requestSequence).padStart(12,'0')},setTimeout:(fn,delay)=>{timers?.push(delay);return setTimeout(fn,delay);},clearTimeout,
+function fixture({health={},recognition={text:'订单编号：6931234567890123456'},copy,index,match,available,fetchHook,timers}={}){
+  const calls=[];
+  const current={health:{name:'logo-studio-order-helper',protocol:1,version:'1.1.0',session:'fixture-session',capabilities,...health},recognition,copy,index,match,available};
+  const context=vm.createContext({AbortController,setTimeout:(fn,delay)=>{timers?.push(delay);return setTimeout(fn,delay);},clearTimeout,
     fetch:async(url,options)=>{
       const path=new URL(url).pathname,body=options.body?JSON.parse(options.body):undefined;
       calls.push({path,...options,body});
@@ -22,8 +20,7 @@ function fixture({health={},recognition={text:'订单编号：693123456789012345
         path==='/v1/products/index'?typeof current.index==='function'?await current.index(body,options):current.index??{indexed:body.references.map(item=>item.id)}:
         path==='/v1/products/available'?typeof current.available==='function'?await current.available(body,options):current.available??{indexed:[],missing:body.referenceIds}:
         path==='/v1/products/match'?typeof current.match==='function'?await current.match(body,options):current.match??{matches:body.referenceIds.map((id,i)=>({id,distance:i/10})),missing:[]}:
-        path==='/v1/fill-wecom'?typeof current.fill==='function'?await current.fill(body):current.fill===undefined?filled(body):current.fill:
-        path==='/v1/copy'?typeof current.copy==='function'?await current.copy(body):current.copy??copied(body):
+        path==='/v1/copy'?typeof current.copy==='function'?await current.copy(body):current.copy===undefined?copied(body):current.copy:
         (()=>{throw new Error('Unexpected helper endpoint: '+path);})();
       return {ok:!value?.error,json:async()=>value};
     },
@@ -70,7 +67,10 @@ test('copy rejects incomplete text, old three-file results, wrong LOGO filenames
     {fileCount:2,files:['效果确认.png',p.pltFilename]},
     {fileCount:2,textCopied:true,files:['效果确认.png','生产轮廓.plt']},
     {fileCount:2,textCopied:true,files:['订单信息.txt',p.pltFilename]},
+    {fileCount:2,textCopied:true,files:['另一个效果.png',p.pltFilename]},
+    {fileCount:2,textCopied:true,files:['效果确认.png','效果确认.png']},
     {fileCount:2,textCopied:true,files:['效果确认.png',p.pltFilename,'订单信息.txt']},
+    {fileCount:2,textCopied:true},null,
   ];
   for(const result of results){const f=fixture({copy:result});await assert.rejects(f.context.copyOrderFiles(p),/复制不完整/);}
 });
@@ -86,77 +86,25 @@ test('helper-reported clipboard errors propagate instead of returning an apparen
   assert.equal(f.calls.filter(call=>call.path==='/v1/copy').length,1);
 });
 
-test('WeCom fill requires its explicit capability and both native permissions before posting a draft',async()=>{
-  const cases=[
-    [{...wecomHealth,capabilities},/1\.5\.0.*一键复制/],
-    [{...wecomHealth,accessibilityTrusted:false},/辅助功能/],
-    [{...wecomHealth,accessibilityTrusted:undefined},/辅助功能/],
-    [{...wecomHealth,eventPostingTrusted:false},/尚未允许.*粘贴附件/],
-    [{...wecomHealth,eventPostingTrusted:undefined},/尚未允许.*粘贴附件/],
-  ];
-  for(const [health,message]of cases){
-    const f=fixture({health});await assert.rejects(f.context.fillWecomDraft(packet()),message);
-    assert.deepEqual(f.calls.map(call=>call.path),['/v1/health']);
-    await assert.rejects(f.context.connectOrderHelper({forWecom:true}),message);
-    assert.equal(f.calls.some(call=>call.path==='/v1/fill-wecom'),false);
-  }
-  const f=fixture({health:wecomHealth});const health=await f.context.connectOrderHelper({forWecom:true});
-  assert.equal(health.accessibilityTrusted,true);assert.equal(health.eventPostingTrusted,true);assert.equal(health.version,'1.5.0');
-});
-
-test('a normal OCR connection cannot bypass WeCom permission checks when the draft API is called later',async()=>{
-  for(const field of ['accessibilityTrusted','eventPostingTrusted']){
-    const f=fixture({health:{...wecomHealth,[field]:false}});await f.context.recognizeOrderScreenshot('data:image/png;base64,c2NyZWVu');
-    await assert.rejects(f.context.fillWecomDraft(packet()),/辅助功能|尚未允许/);
-    assert.equal(f.calls.some(call=>call.path==='/v1/fill-wecom'),false);
+test('clipboard copying works without WeCom, accessibility, event-posting permissions or browser automation IDs',async()=>{
+  for(const health of [
+    {version:'1.5.2',capabilities},
+    {version:'1.5.2',capabilities,accessibilityTrusted:false,eventPostingTrusted:false},
+    {version:'1.5.2',capabilities,accessibilityTrusted:undefined,eventPostingTrusted:undefined},
+  ]){
+    const f=fixture({health});const result=await f.context.copyOrderFiles(packet());
+    assert.deepEqual(result,copied(packet()));assert.deepEqual(f.calls.map(call=>call.path),['/v1/health','/v1/copy']);
+    assert.equal(Object.hasOwn(f.calls[1].body,'requestId'),false);assert.equal(typeof f.context.fillWecomDraft,'undefined');
   }
 });
 
-test('WeCom draft fill sends the exact packet with a fresh request ID, session token, and a bounded timeout without a send payload',async()=>{
-  const timers=[],f=fixture({health:wecomHealth,timers}),p=packet();p.orderText+='\n客户：王明\n备注：保留换行和可编辑文字';
-  const first=await f.context.fillWecomDraft(p),second=await f.context.fillWecomDraft(p);
-  assert.deepEqual(f.calls.map(call=>call.path),['/v1/health','/v1/fill-wecom','/v1/fill-wecom']);
-  const writes=f.calls.filter(call=>call.path==='/v1/fill-wecom');
-  assert.notEqual(writes[0].body.requestId,writes[1].body.requestId);
-  for(const [index,call]of writes.entries()){
-    const {requestId,...body}=call.body;assert.deepEqual(body,p);assert.match(requestId,/^00000000-0000-4000-8000-\d{12}$/);
-    assert.equal(call.method,'POST');assert.equal(call.credentials,'omit');assert.equal(call.cache,'no-store');
-    assert.equal(call.headers['X-Logo-Studio-Session'],'fixture-session');assert.equal(call.headers['Content-Type'],'application/json');
-    assert.equal(index===0?first.requestId:second.requestId,requestId);assert.equal(index===0?first.sent:second.sent,false);
-    assert.equal(Object.hasOwn(call.body,'send'),false);assert.equal(Object.hasOwn(call.body,'sent'),false);
+test('a clipboard failure does not activate an app, fill a draft, or attempt another helper action',async()=>{
+  for(const error of ['剪贴板写入失败','文件保存失败']){
+    const f=fixture({health:{version:'1.5.2',capabilities},copy:{error}});
+    await assert.rejects(f.context.copyOrderFiles(packet()),new RegExp(error));
+    assert.deepEqual(f.calls.map(call=>call.path),['/v1/health','/v1/copy']);
   }
-  assert.deepEqual(timers,[3500,20000,20000]);assert.equal(f.calls.some(call=>call.path==='/v1/copy'),false);
-});
-
-test('WeCom fill rejects partial, mismatched, legacy-copy and sent responses instead of claiming a filled editable draft',async()=>{
-  const changes=[
-    result=>({...result,requestId:'another-request'}),result=>({...result,requestId:undefined}),
-    result=>({...result,draftFilled:false}),result=>({...result,draftFilled:undefined}),
-    result=>({...result,textInserted:false}),result=>({...result,textInserted:undefined}),
-    result=>({...result,fileCount:1}),result=>({...result,fileCount:3}),
-    result=>({...result,files:['效果确认.png','错误.plt']}),result=>({...result,files:['另一效果.png','绿色贝壳.plt']}),
-    result=>({...result,files:['效果确认.png','绿色贝壳.plt','额外.txt']}),result=>({...result,files:['效果确认.png','效果确认.png']}),
-    result=>({...result,files:undefined}),result=>({...result,target:'com.tencent.xinWeChat'}),result=>({...result,target:undefined}),
-    result=>({...result,sent:true}),result=>({...result,sent:undefined}),
-    ()=>({fileCount:2,textCopied:true,files:['效果确认.png','绿色贝壳.plt']}),()=>null,
-  ];
-  for(const change of changes){
-    const f=fixture({health:wecomHealth,fill:body=>change(filled(body))});
-    await assert.rejects(f.context.fillWecomDraft(packet()),/企业微信草稿未完整核实.*没有触发发送/);
-    assert.equal(f.calls.filter(call=>call.path==='/v1/fill-wecom').length,1);assert.equal(f.calls.some(call=>call.path==='/v1/copy'),false);
-  }
-});
-
-test('WeCom draft fill supports explicitly empty order text and propagates native refusal without a fallback',async()=>{
-  const p={...packet(),orderText:''},empty=fixture({health:wecomHealth});const result=await empty.context.fillWecomDraft(p);
-  assert.equal(result.draftFilled,true);assert.equal(result.textInserted,false);assert.equal(result.sent,false);
-  const wrong=fixture({health:wecomHealth,fill:body=>({...filled(body),textInserted:true})});await assert.rejects(wrong.context.fillWecomDraft(p),/未完整核实/);
-  for(const error of ['请先打开企业微信并选择聊天','企业微信输入框已有草稿，请先处理','无法核实当前聊天输入框']){
-    const f=fixture({health:wecomHealth,fill:{error}});await assert.rejects(f.context.fillWecomDraft(packet()),new RegExp(error));
-    assert.equal(f.calls.some(call=>call.path==='/v1/copy'),false);
-  }
-  const missingId=fixture({health:wecomHealth});delete missingId.context.crypto;
-  await assert.rejects(missingId.context.fillWecomDraft(packet()),/无法创建交接编号/);assert.equal(missingId.calls.some(call=>call.path==='/v1/fill-wecom'),false);
+  assert.doesNotMatch(source,/fillWecomDraft|forWecom|wecom-draft-fill|accessibilityTrusted|eventPostingTrusted|\/v1\/fill-wecom/);
 });
 
 const productCapabilities=[...capabilities,'product-image-search'];

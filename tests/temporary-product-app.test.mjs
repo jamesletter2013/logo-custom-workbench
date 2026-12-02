@@ -160,19 +160,19 @@ test('the handoff packet retains exact editable order and recipient text indepen
   assert.doesNotMatch(packet.orderText,/确认经办人|确认时间|附件：|data:image|\.plt/);
 });
 
-test('one handoff click fills full editable order text and both files in WeCom without a browser copy or send',async()=>{
+test('one handoff click copies order text and both files for manual pasting without filling an app',async()=>{
   const f=fixture(),c=f.context;c.selectedProduct=f.temporary();const connections=[],packets=[],textCopies=[];
   c.navigator={clipboard:{writeText:async text=>{textCopies.push(text);}}};
-  c.connectOrderHelper=async options=>{connections.push(structuredClone(options));};c.fillWecomDraft=async packet=>{packets.push(structuredClone(packet));return {draftFilled:true,fileCount:2,textInserted:true,files:['效果确认.png',packet.pltFilename],target:'com.tencent.WeWorkMac',sent:false};};
-  c.copyOrderFiles=async()=>{throw new Error('The WeCom workflow must not fall back to mixed clipboard copying');};
+  c.connectOrderHelper=async options=>{connections.push(structuredClone(options));};c.copyOrderFiles=async packet=>{packets.push(structuredClone(packet));return {fileCount:2,textCopied:true,files:['效果确认.png',packet.pltFilename]};};
+  c.fillWecomDraft=async()=>{throw new Error('Clipboard copying must not fill an app');};
   vm.runInContext(orderToolsSource,c);vm.runInContext(orderToolsInit,c);
   assert.equal(f.$('copyHandoff').disabled,true);await f.$('copyHandoff').onclick();
   assert.equal(connections.length,0);assert.equal(packets.length,0);assert.ok(f.calls.some(call=>Array.isArray(call)&&call[0]==='error'&&call[1].includes('未标定')));
   c.selectedProduct=structuredClone(f.formal);c.orderTools.sync();assert.equal(f.$('copyHandoff').disabled,false);
-  await f.$('copyHandoff').onclick();assert.deepEqual(connections,[{forWecom:true}]);assert.equal(packets.length,1);
+  await f.$('copyHandoff').onclick();assert.deepEqual(connections,[{forCopy:true}]);assert.equal(packets.length,1);
   assert.equal(packets[0].pltFilename,'绿色贝壳.plt');assert.equal(packets[0].orderText,'订单号：ORDER-1\n客户：客户');
-  assert.match(packets[0].proof,/^data:image\/png/);assert.match(packets[0].plt,/^IN;/);assert.deepEqual(textCopies,[],'native handoff fills the draft without a browser clipboard overwrite');
-  assert.equal(f.$('handoffState').textContent,'已填入企业微信：订单文字、效果图和PLT。请核对后自行发送。');assert.doesNotMatch(f.$('handoffState').textContent,/\.txt/i);
+  assert.match(packets[0].proof,/^data:image\/png/);assert.match(packets[0].plt,/^IN;/);assert.deepEqual(textCopies,[],'native handoff owns the combined clipboard without a browser text overwrite');
+  assert.equal(f.$('handoffState').textContent,'已复制订单文字、效果图和PLT，可手动粘贴。');assert.doesNotMatch(f.$('handoffState').textContent,/\.txt/i);
 });
 
 test('confirmation archive, handoff and direct PLT export use only the customer LOGO name',async()=>{
