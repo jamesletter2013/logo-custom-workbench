@@ -9,6 +9,11 @@ import {validateSurfacePreview} from '../web/preview-core.js';
 
 const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
 const section=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
+function appFunction(name){
+  const start=new RegExp(`^(?:async )?function ${name}\\(`,'m').exec(source);assert.ok(start,`missing actual app function ${name}`);
+  const tail=source.slice(start.index),next=/\n(?:(?:async )?function |canvas\.addEventListener\()/g;next.lastIndex=1;
+  const end=next.exec(tail);return tail.slice(0,end?end.index:tail.length);
+}
 const handlers=section('async function saveProject(','function sourceTracedArtwork(')+section('function applyRecognizedOrder(','function confirmationValid(')+section('function validateProject(','async function restoreProject(');
 const screenshot={data:'data:image/png;base64,c2NyZWVuc2hvdA==',name:'订单.png'};
 
@@ -31,6 +36,64 @@ function fixture(){
     return writes.findLast(write=>write.store==='projects').value;
   }};
 }
+
+function inputFixture(){
+  const f=fixture(),elements=new Map(),c=f.context;
+  const $=id=>{if(!elements.has(id))elements.set(id,{value:'',checked:false});return elements.get(id);};
+  Object.assign(c,{$,document:{activeElement:null},displayPosition:()=>({x:0,y:0}),round:value=>value,suggestedLogoName:()=> '客户LOGO',recognizedLogoName:()=>'',surfaceTool:null,setText(){},
+    syncStatus:()=>{c.project.confirmationDraft=prepareConfirmationDraft(c.project);f.calls.push('status');},
+  });
+  vm.runInContext(['bindOrderInputs','syncInputs'].map(appFunction).join('\n'),c,{filename:'actual-order-input-bindings.js'});
+  c.bindOrderInputs();c.syncInputs();
+  return {...f,$,focus(id){const input=$(id);c.document.activeElement=input;input.onfocus();return input;}};
+}
+
+test('each order field commits before blur, invalidates confirmation, and survives asynchronous refresh and autosave',async()=>{
+  for(const [id,key]of [['customerName','customerName'],['orderNo','orderNo'],['orderNote','note'],['orderDetails','orderDetails']]){
+    const f=inputFixture(),c=f.context,input=f.focus(id),value='人工核对的新值';
+    input.value='  '+value+'  ';input.oninput();
+    assert.equal(c.project[key],value,id);assert.equal(c.project.confirmed,null,id);assert.equal(c.project.revision,6,id);
+    c.syncInputs();assert.equal(input.value,'  '+value+'  ','background refresh preserves the active edit without moving its caret');
+    input.onchange();assert.equal(input.value,value);assert.equal(c.project.revision,6,'change must not create a duplicate revision');
+    const saved=await f.save();assert.equal(saved[key],value,id);assert.equal(saved.confirmed,null,id);
+  }
+});
+
+test('IME input updates the latest model without replacing composing text or duplicating its final revision',async()=>{
+  const f=inputFixture(),c=f.context,input=f.focus('orderNote');
+  input.oncompositionstart();input.value='n';input.oninput({isComposing:true});
+  assert.equal(c.project.note,'n');assert.equal(c.project.confirmed,null);assert.equal(c.project.revision,6);
+  c.document.activeElement=null;c.syncInputs();assert.equal(input.value,'n','the composing field remains protected even during an asynchronous focus transition');
+  input.value='你好';input.oninput({isComposing:true});c.syncInputs();assert.equal(input.value,'你好');
+  assert.equal(c.project.note,'你好');assert.equal(c.project.revision,7);
+  input.oncompositionend();input.oninput({isComposing:false});input.onchange();
+  assert.equal(c.project.revision,7,'compositionend, final input, and change share the same final value');
+  const saved=await f.save();assert.equal(saved.note,'你好');assert.equal(saved.confirmed,null);
+});
+
+test('intentional OCR and clearing update the visible focused field as well as its saved model',async()=>{
+  const f=inputFixture(),c=f.context,input=f.focus('orderNote');
+  c.applyRecognizedOrder(parseOrderText('订单编号：6931234567890123456\n订单备注：OCR补充的新备注'));
+  assert.equal(input.value,'OCR补充的新备注');assert.equal(c.project.note,input.value);
+  c.clearOrderData();
+  assert.equal(input.value,'');assert.equal(f.$('customerName').value,'');assert.equal(f.$('orderNo').value,'');assert.equal(f.$('orderDetails').value,'');
+  const saved=await f.save();assert.equal(buildOrderText(saved),'');assert.equal(saved.confirmed,null);
+});
+
+test('a project switch during IME refreshes the new order and rejects the old composition completion',()=>{
+  const f=inputFixture(),c=f.context,input=f.focus('customerName');
+  input.oncompositionstart();input.value='旧项目组字';input.oninput({isComposing:true});
+  c.project=hydrateProject({...structuredClone(c.project),id:'project-2',customerName:'新客户',revision:20,confirmed:{revision:20}});
+  c.syncInputs();assert.equal(input.value,'新客户');
+  input.oncompositionend();
+  assert.equal(c.project.customerName,'新客户');assert.equal(c.project.revision,20);assert.equal(c.project.confirmed.revision,20);
+});
+
+test('order input during a pending confirmation changes its revision so the old confirmation cannot be committed',()=>{
+  const f=inputFixture(),c=f.context,input=f.focus('orderDetails'),expectedRevision=c.project.revision;
+  c.confirmationPending=true;input.value='地址：人工改送的新地址';input.oninput();
+  assert.equal(c.project.orderDetails,input.value);assert.equal(c.project.revision,expectedRevision+1);assert.equal(c.project.confirmed,null);
+});
 
 test('clearing actual order data invalidates confirmation and saves empty fields while preserving the product and every artwork',async()=>{
   const f=fixture(),project=f.context.project,before=structuredClone(project);

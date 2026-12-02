@@ -15,12 +15,12 @@ import {getColorArtworkImage} from './color-artwork.js?v=f38131566019';
 import {cameraScene,zoomCamera,focusCamera,panCamera,SURFACE_DEFAULTS,validateSurfacePreview,surfaceBounds,warpSurfaceRing} from './preview-core.js?v=bad0e80b6a48';
 import {createTemporaryProductEditor} from './temporary-product-editor.js?v=62d21914cd90';
 import {createSurfaceEditor} from './surface-editor.js?v=95cb8f92bb48';
-import {createOrderTools} from './order-tools.js?v=8e123fb27932';
+import {createOrderTools} from './order-tools.js?v=8b28e9f322e8';
 import {createProductFinder} from './product-finder.js?v=58d1d6854fa4';
-import {buildCustomerRecord,exportCustomerWorkbook} from './customer-records-core.js?v=96545423cec7';
-import {createCustomerRecordStore} from './customer-records-store.js?v=2a9fb1b2961b';
+import {buildCustomerRecord,exportCustomerWorkbook} from './customer-records-core.js?v=25305e9071a2';
+import {createCustomerRecordStore} from './customer-records-store.js?v=336a0a6809b3';
 import {createCustomerRecordsView} from './customer-records.js?v=7a54315ea8a1';
-import {orderFieldsFromRecognition,buildOrderText,logoPltFilename,isGeneratedLogoName,suggestedLogoName,recognizedLogoName,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=698795734bff';
+import {orderFieldsFromRecognition,buildOrderText,logoPltFilename,isGeneratedLogoName,suggestedLogoName,recognizedLogoName,prepareConfirmationDraft,recordPreparedConfirmation} from './order-core.js?v=8ba3bd23826b';
 
 import {curveTrace,validateArc,validateArcGlyphs,maxArcAngle} from './arc-core.js?v=61419bb55483';
 import {createArcEditor} from './arc-editor.js?v=56422a23aa67';
@@ -652,10 +652,43 @@ function placementIssue(){
   }
   return '';
 }
+function bindOrderInputs(){
+  for(const [id,key]of [['customerName','customerName'],['orderNo','orderNo'],['orderNote','note'],['orderDetails','orderDetails']]){
+    const input=$(id),state=input.orderInputState={owner:project,composing:false};
+    const commit=()=>{
+      if(state.owner!==project)return;
+      if(loading){state.owner=null;state.composing=false;syncInputs();return;}
+      const value=input.value.trim();
+      if((project[key]||'')===value)return;
+      project[key]=value;edited('订单信息已修改');
+    };
+    input.onfocus=()=>{if(!state.composing)state.owner=project;};
+    input.oncompositionstart=()=>{state.owner=project;state.composing=true;};
+    input.oninput=()=>{
+      if(state.owner!==project&&!state.composing)state.owner=project;
+      commit();
+    };
+    input.oncompositionend=()=>{
+      state.composing=false;commit();
+      if(state.owner!==project)syncInputs();
+    };
+    input.onchange=()=>{
+      if(state.composing)return;
+      commit();
+      if(state.owner===project)input.value=project[key]||'';
+    };
+  }
+}
 function syncInputs(){
   const s=project.placement;
   const position=displayPosition();const values={logoWidth:round(s.widthMm),logoHeight:round(s.heightMm),posX:round(position.x),posY:round(position.y),logoRotation:round(s.rotation),logoColor:s.color,logoOpacity:Math.round(s.opacity*100),traceThreshold:project.traceOptions.threshold,traceSpeckle:project.traceOptions.speckle,customerName:project.customerName,orderNo:project.orderNo,orderNote:project.note,orderDetails:project.orderDetails||'',logoExportName:project.logoExportName||recognizedLogoName(project)};
-  for(const [id,value]of Object.entries(values))if($(id))$(id).value=value;
+  for(const [id,value]of Object.entries(values)){
+    const input=$(id);if(!input)continue;
+    const state=input.orderInputState;
+    if(state?.owner===project&&(state.composing||document.activeElement===input)&&input.value.trim()===String(value??''))continue;
+    input.value=value;
+    if(state&&!state.composing)state.owner=project;
+  }
   if($('logoExportName')){const name=suggestedLogoName(project);$('logoExportName').placeholder=name==='LOGO'?'填写店名，用于PLT命名':name;}
   $('lockRatio').checked=s.lockRatio;$('traceInvert').checked=project.traceOptions.invert;
   $('logoAppearance').value=project.appearanceMode||'mono';
@@ -899,8 +932,9 @@ function blobDataURL(blob){return new Promise((resolve,reject)=>{const reader=ne
 async function makeHandoffPacket(){
   const production=productionIssue();if(production)throw new Error(production);
   if(!confirmationValid())throw new Error('请先记录当前版本的客户确认');const issue=placementIssue();if(issue)throw new Error(issue);
-  const snapshot=clone(project),combined=productionArtwork(),result=toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,rotation:0,smallDetail:'auto'});
-  const orderText=buildOrderText(snapshot),pltFilename=logoPltFilename(snapshot);
+  const snapshot=clone(project),orderText=buildOrderText(snapshot);
+  if(!orderText)throw new Error('订单信息为空，请先粘贴订单截图或填写订单文字后再一键复制');
+  const combined=productionArtwork(),result=toHPGL(combined,{widthMm:combined.bounds.width,heightMm:combined.bounds.height,rotation:0,smallDetail:'auto'}),pltFilename=logoPltFilename(snapshot);
   const proof=await blobDataURL(await proofBlob());
   return {orderNo:snapshot.orderNo,revision:snapshot.revision,orderText,pltFilename,proof,plt:result.text};
 }
@@ -1141,7 +1175,7 @@ function bindControls(){
   $('zoomProduct').onclick=()=>{if(!productImage)return;endViewGesture();zoom=1.8;viewCenter={x:productImage.naturalWidth/2,y:productImage.naturalHeight/2};renderStage();canvas.focus({preventScroll:true});};$('zoomLogo').onclick=()=>focusLogoPreview().catch(errorToast);$('expandPreview').onclick=toggleLargePreview;
   $('bowlSurfacePreview').onclick=toggleSurfaceEditing;$('surfaceEnabled').onchange=()=>setSurfacePreview($('surfaceEnabled').checked);
   for(const [id,key]of [['surfaceCurve','curve'],['surfaceCompression','compression'],['surfacePerspective','perspective']])$(id).oninput=()=>changeSurfacePreview(key,Number($(id).value)/100);
-  for(const [id,key]of [['customerName','customerName'],['orderNo','orderNo'],['orderNote','note'],['orderDetails','orderDetails']])$(id).onchange=()=>{project[key]=$(id).value.trim();edited('订单信息已修改');syncInputs();};
+  bindOrderInputs();
   $('downloadProof').onclick=()=>proofBlob().then(blob=>download(blob,filename('效果确认.png'))).catch(errorToast);
   $('openConfirm').onclick=()=>recordCustomerConfirmation().catch(errorToast);
   $('downloadPlt').onclick=()=>{try{exportPlt();}catch(e){errorToast(e);}};

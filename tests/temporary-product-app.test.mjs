@@ -71,6 +71,22 @@ function fixture(){
   };
 }
 
+test('an empty order rejects the handoff before export work while confirmed standalone downloads remain available',async()=>{
+  const f=fixture(),c=f.context;
+  Object.assign(c.project,{orderNo:'  ',customerName:'',note:'\r\n',orderDetails:''});
+  c.syncStatus();
+  for(const id of ['downloadPlt','downloadSvg','downloadProof'])assert.equal(f.$(id).disabled,false,id);
+  const production=c.productionArtwork,proof=c.proofBlob,exportHPGL=c.toHPGL,steps=[];
+  c.productionArtwork=()=>{steps.push('production');return production();};
+  c.toHPGL=(...args)=>{steps.push('plt');return exportHPGL(...args);};
+  c.proofBlob=(...args)=>{steps.push('proof');return proof(...args);};
+  await assert.rejects(c.makeHandoffPacket(),/订单信息为空.*粘贴订单截图或填写订单文字/);
+  assert.deepEqual(steps,[],'empty orders must not generate artwork, PLT, or PNG for a combined handoff');
+  assert.equal(c.project.confirmed.revision,c.project.revision);
+  c.exportPlt();f.$('downloadSvg').onclick();await c.proofBlob();
+  assert.ok(f.downloads.some(item=>item.name?.endsWith('.plt')));assert.ok(steps.includes('proof'));
+});
+
 test('using a temporary PNG saves a reusable uncalibrated product, selects it, and keeps transparent PNG snapshots',async()=>{
   const f=fixture(),c=f.context,png=uri('transparent-tray');f.images.set(png,f.image(png,'transparent-tray'));
   await c.useTemporaryProduct({imageDataUrl:png,name:'  临时蒸盘  '});

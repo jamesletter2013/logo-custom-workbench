@@ -1,10 +1,11 @@
-import {parseOrderText, buildOrderText} from './order-core.js?v=698795734bff';
+import {parseOrderText, buildOrderText} from './order-core.js?v=8ba3bd23826b';
 import {connectOrderHelper, recognizeOrderScreenshot, copyOrderFiles} from './order-helper-client.js?v=bc7d4f132dfc';
 
 const $ = id => document.getElementById(id);
 const orderSignature = p => JSON.stringify([p.id, p.orderNo, p.customerName, p.note, p.orderDetails || '']);
 const versionSignature = p => JSON.stringify([p.id, p.revision, p.confirmed?.revision, p.confirmed?.at]);
 const handoffSignature = p => JSON.stringify([versionSignature(p), orderSignature(p)]);
+const missingOrderText = '当前订单没有正文。请先粘贴订单截图或填写订单信息。';
 const supportedImage = file => file && ['image/png', 'image/jpeg', 'image/webp'].includes(file.type);
 
 export function createOrderTools({getState, readImage, applyOrder, setScreenshot, clearOrder, makePacket, onStateChange, onError, onNotice = () => {}}) {
@@ -41,7 +42,8 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
       if (!copying && !copyingText) $('handoffState').textContent = '订单或确认版本已变化，请核对后重新交接。';
     }
     const text = buildOrderText(project), blocked = copying || copyingText || recognizing || busy;
-    $('copyHandoff').disabled = blocked || !!issue || project.confirmed?.revision !== project.revision;
+    $('copyHandoff').disabled = blocked || !text || !!issue || project.confirmed?.revision !== project.revision;
+    $('handoffHelp').textContent = text ? '一次复制订单正文、效果图和PLT文件。' : missingOrderText;
     $('copyHandoff').textContent = copying ? '正在复制…' : '一键复制';
     $('copyOrderText').disabled = blocked || !text;
     $('copyOrderText').textContent = copyingText ? '正在复制…' : '复制订单文字';
@@ -147,8 +149,14 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
     try {
       const helper = await connectOrderHelper();
       connected();
-      status(helper?.platform === 'Windows' ? 'Windows 助手已连接，可一键复制交接内容' : '本机助手已连接，可粘贴订单截图');
-      onNotice('本机助手已连接');
+      const pastePermissions = helper?.platform === 'macOS' ? helper.stagedPaste : null;
+      if (pastePermissions && (!pastePermissions.accessibilityTrusted || !pastePermissions.eventPostingTrusted)) {
+        status('本机助手已连接，可识别订单截图。当前版本的粘贴权限未生效。');
+        onNotice('本机助手已连接，粘贴权限未生效');
+      } else {
+        status(helper?.platform === 'Windows' ? 'Windows 助手已连接，可一键复制交接内容' : '本机助手已连接，可粘贴订单截图');
+        onNotice('本机助手已连接');
+      }
     }
     catch (error) { failed(error); }
   };
@@ -178,7 +186,9 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
     const initial = getState();
     if (initial.busy) return onError(new Error('正在处理当前项目，请稍后再复制'));
     if (initial.project.confirmed?.revision !== initial.project.revision || initial.issue) return onError(new Error(initial.issue || '请先记录当前版本的客户确认'));
-    const signature = handoffSignature(initial.project), epoch = sourceEpoch, initialText = buildOrderText(initial.project);
+    const initialText = buildOrderText(initial.project);
+    if (!initialText) return onError(new Error(missingOrderText));
+    const signature = handoffSignature(initial.project), epoch = sourceEpoch;
     function assertCurrent(message) {
       const current = getState();
       if (signature !== handoffSignature(current.project) || epoch !== sourceEpoch || current.project.confirmed?.revision !== current.project.revision || current.issue || current.busy) throw new Error(message);
@@ -194,17 +204,17 @@ export function createOrderTools({getState, readImage, applyOrder, setScreenshot
       const currentText = assertCurrent('制作内容已变化，未复制旧版本，请重新确认');
       if (packet.orderText !== currentText) throw new Error('订单文字与当前订单不一致，请核对后重新复制');
       const result = await copyOrderFiles(packet);
-      if (result.fileCount !== 2 || result.textCopied !== !!currentText.trim()) throw new Error('订单文字或附件复制不完整，请重新复制');
+      if (result.fileCount !== 2 || result.textCopied !== true) throw new Error('订单文字或附件复制不完整，请重新复制');
       assertCurrent('订单或确认版本已变化，请核对后重新复制');
-      let message = currentText ? '已复制订单文字、效果图和PLT，可手动粘贴。' : '已复制效果图和PLT，可手动粘贴。';
-      if (currentText && ['macOS', 'Windows'].includes(helper?.platform)) {
+      let message = '已复制订单文字、效果图和PLT，可手动粘贴。';
+      if (['macOS', 'Windows'].includes(helper?.platform)) {
         const mac = helper.platform === 'macOS';
         if (result.stagedPasteStatus === 'ready') {
           message = `已复制。选中空白输入框后按一次 ${mac ? '⌘V' : 'Ctrl+V'}，依次粘贴订单文字、效果图和PLT。`;
         } else if (mac && !result.stagedPasteStatus) {
           message = '已复制。旧版 macOS 助手在聊天框可能只粘贴附件，请升级 1.5.4。';
         } else if (mac && result.stagedPasteStatus === 'permission-required') {
-          message = '已复制。请在定制交接助手中开启粘贴权限，再点一次「一键复制」。';
+          message = '剪贴板已准备。请为当前运行的助手开启粘贴权限，再点「一键复制」。';
         } else {
           message = `已复制。分段粘贴暂不可用，请查看${mac ? ' macOS ' : ' Windows '}助手。`;
         }

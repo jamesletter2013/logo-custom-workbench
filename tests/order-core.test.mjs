@@ -314,3 +314,11 @@ test('PLT基础名最多160个UTF-8字节，不截断中文或emoji码点并保�
     assert.ok(filename.endsWith('.plt'));assert.ok(Buffer.byteLength(base,'utf8')<=160);assert.ok(Buffer.byteLength(filename,'utf8')<=164);assert.ok(base.isWellFormed());assert.ok(name.startsWith(base));assert.ok(base.length>0);
   }
 });
+
+
+test('a screenshot with only shipping or product information can supply editable order text',()=>{
+  const current={orderNo:'',customerName:'',note:'',orderDetails:''};
+  const parsed=parseOrderText('商品编号：样单A5\nSKU：红白\n共 2 件');
+  assert.deepEqual(orderFieldsFromRecognition(current,parsed),{orderDetails:'商品编号：样单A5\nSKU：红白\n数量：2件'});
+  assert.throws(()=>orderFieldsFromRecognition(current,parseOrderText('订单管理 进行中')),/未识别到可填写的订单信息/);
+});

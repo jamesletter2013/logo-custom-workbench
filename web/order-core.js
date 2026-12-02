@@ -180,7 +180,7 @@ export function recordPreparedConfirmation(project, at = new Date().toISOString(
 
 export function orderFieldsFromRecognition(current, parsed) {
   if (parsed.ambiguous) throw new Error('截图里有多个订单号，请截取单个订单后重试');
-  if (!parsed.orderNo && !parsed.customerName && !parsed.note) throw new Error('未识别到订单号、客户或备注，请重新截取清晰的订单信息');
+  if (!parsed.orderNo && !parsed.customerName && !parsed.note && !parsed.details) throw new Error('未识别到可填写的订单信息，请重新截取清晰的订单截图');
   const changedOrder = !!parsed.orderNo && parsed.orderNo !== current.orderNo;
   const patch = {};
   if (parsed.orderNo) patch.orderNo = parsed.orderNo;

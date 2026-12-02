@@ -187,8 +187,8 @@
               <button id="openConfirm" class="btn btn-primary full-width" type="button" disabled><svg class="icon"><use href="#i-check"/></svg>记录客户确认</button></div>
               <div class="production-downloads"><button id="downloadPlt" class="btn btn-dark" type="button" disabled>下载 PLT</button><button id="downloadSvg" class="btn btn-secondary" type="button" title="CorelDRAW导入后可另存为CDR；闭合轮廓、毫米尺寸、无需字体" disabled>SVG（CDR用）</button></div>
               <label class="field logo-export-name-field" for="logoExportName"><span class="field-label">LOGO名称</span><input id="logoExportName" type="text" maxlength="200" placeholder="填写店名，用于PLT命名" autocomplete="off"></label>
-              <button id="copyHandoff" class="btn btn-primary full-width copy-handoff" type="button" disabled>一键复制</button>
-              <p class="handoff-help">订单文字信息、效果图和PLT文件，一次复制到剪贴板。</p>
+              <button id="copyHandoff" class="btn btn-primary full-width copy-handoff" type="button" aria-describedby="handoffHelp handoffState" disabled>一键复制</button>
+              <p id="handoffHelp" class="handoff-help">一次复制订单正文、效果图和PLT文件。</p>
               <p id="handoffState" class="handoff-state" role="status" aria-live="polite"></p>
 
             </section>
@@ -225,6 +225,6 @@
   </dialog>
   <dialog id="orderScreenshotDialog" class="order-screenshot-dialog" aria-labelledby="orderScreenshotTitle"><div class="dialog-head"><h2 id="orderScreenshotTitle">订单截图</h2><button id="closeOrderScreenshot" class="btn btn-quiet" type="button">关闭</button></div><img id="orderScreenshotLarge" alt="订单截图放大预览"></dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app-loader.js?v=baf8e4dd1cdb"></script>
+  <script type="module" src="./app-loader.js?v=2302d19a003f"></script>
 </body>
 </html>

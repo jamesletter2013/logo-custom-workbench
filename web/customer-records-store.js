@@ -1,4 +1,4 @@
-import {buildCustomerRecord} from './customer-records-core.js?v=96545423cec7';
+import {buildCustomerRecord} from './customer-records-core.js?v=25305e9071a2';
 
 const prefix = 'customer-confirmation:';
 const kind = 'customer-confirmation';
