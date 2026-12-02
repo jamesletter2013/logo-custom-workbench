@@ -1,6 +1,7 @@
 const ORIGIN = 'http://127.0.0.1:47831';
 let session = null;
 let copySupported = false;
+let windowsStagedCopy = false;
 let productSearchSupported = false;
 let productCacheSupported = false;
 let productSubjectSupported = false;
@@ -43,11 +44,15 @@ async function request(path, {body, timeout = 30000, signal, preserveAbort = fal
 export async function connectOrderHelper({forCopy = false, forProductSearch = false, forProductCache = false, signal} = {}) {
   const health = await request('/v1/health', {timeout: 3500, signal, preserveAbort: forProductSearch || forProductCache});
   if (health?.name !== 'logo-studio-order-helper' || health.protocol !== 1 || typeof health.session !== 'string' || !health.session) throw new Error('本机助手版本不匹配，请下载最新版本');
-  copySupported = Array.isArray(health.capabilities) && COPY_CAPABILITIES.every(capability => health.capabilities.includes(capability));
+  const capabilities = Array.isArray(health.capabilities) ? health.capabilities : [];
+  windowsStagedCopy = health.platform === 'Windows' &&
+    ['order-text-and-files', 'logo-plt-filename', 'user-staged-paste'].every(capability => capabilities.includes(capability));
+  copySupported = windowsStagedCopy || COPY_CAPABILITIES.every(capability => capabilities.includes(capability));
   productSearchSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-search');
   productCacheSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-cache');
   productSubjectSupported = Array.isArray(health.capabilities) && health.capabilities.includes('product-image-subject');
   if (forCopy && !copySupported) {session = null;throw new Error('请更新定制交接助手至 1.5.3 或更新版本：退出旧助手，下载并打开新版后再复制订单文字和附件。');}
+  if ((forProductCache || forProductSearch) && health.platform === 'Windows') throw new Error('Windows 助手当前提供订单复制，请按产品名称或货号搜索。');
   if (forProductCache && !productCacheSupported) throw new Error('大图库与产品图片缓存需要定制交接助手 1.3.0 或更新版本：请退出旧助手，下载并打开新版后重试。');
   if (forProductSearch && !productSearchSupported) throw new Error('产品图片识别需要定制交接助手 1.2.0 或更新版本：请退出旧助手，下载并打开新版后重试。');
   session = health.session;
@@ -55,7 +60,8 @@ export async function connectOrderHelper({forCopy = false, forProductSearch = fa
 }
 
 export async function recognizeOrderScreenshot(dataUrl, {signal} = {}) {
-  await connectOrderHelper();
+  const helper = await connectOrderHelper();
+  if (helper.platform === 'Windows') throw new Error('Windows 测试版暂不识别订单截图，请粘贴订单原文或直接填写订单信息。');
   return request('/v1/recognize', {body: {image: dataUrl}, timeout: 60000, signal});
 }
 
@@ -72,8 +78,13 @@ export async function recognizeProductScreenshot(dataUrl, {signal} = {}) {
 
 export async function copyOrderFiles(packet) {
   if (!session || !copySupported) await connectOrderHelper({forCopy: true});
-  const result = await request('/v1/copy', {body: packet});
-  if (result?.fileCount !== 2 || result.textCopied !== !!packet.orderText.trim() || result.richTextCopied !== !!packet.orderText.trim() || !Array.isArray(result.files) || result.files.length !== 2 || !result.files.includes(packet.pltFilename) || !result.files.includes('效果确认.png')) throw new Error('订单文字或附件复制不完整，请更新本机助手后重试');
+  const staged = windowsStagedCopy;
+  const result = await request('/v1/copy', {body: staged ? {...packet, stagePaste: true} : packet});
+  const hasText = !!packet.orderText.trim();
+  const representationValid = staged
+    ? (hasText ? ['ready', 'unavailable', 'permission-required'].includes(result?.stagedPasteStatus) : result?.stagedPasteStatus === 'not-needed')
+    : result?.richTextCopied === hasText;
+  if (result?.fileCount !== 2 || result.textCopied !== hasText || !representationValid || !Array.isArray(result.files) || result.files.length !== 2 || !result.files.includes(packet.pltFilename) || !result.files.includes('效果确认.png')) throw new Error('订单文字或附件复制不完整，请更新本机助手后重试');
   return result;
 }
 

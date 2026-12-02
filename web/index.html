@@ -172,7 +172,7 @@
                   <button id="orderScreenshotPreview" class="order-screenshot-preview" type="button" aria-label="放大查看最近一次订单截图" aria-haspopup="dialog" hidden><img id="orderScreenshotImage" alt="最近一次订单截图"><span>点击放大</span></button>
                 </div>
                 <div class="order-capture-actions"><button id="chooseOrderScreenshot" class="text-button" type="button">选择截图</button><button id="copyOrderText" class="text-button" type="button" disabled>复制订单文字</button><button id="clearOrderData" class="text-button" type="button" title="清空截图、客户、订单编号、备注和收货信息" disabled>一键清空</button><input id="orderScreenshotInput" type="file" accept="image/png,image/jpeg,image/webp" aria-label="选择订单截图" hidden></div>
-                <details class="order-helper-settings"><summary>截图识别与交接助手</summary><p>产品资料从服务器加载。助手仅用于截图识别、产品检索和复制文字与附件，无需设备控制或辅助功能权限。</p><button id="connectOrderHelper" class="text-button" type="button">连接识别 / 交接助手</button><a href="./downloads/order-helper-macos.zip" download>下载 macOS 助手 1.5.3</a></details>
+                <details class="order-helper-settings"><summary>截图识别与交接助手</summary><p>产品资料从服务器加载。Windows 助手提供订单一键复制测试版。Mac 助手还提供截图识别和识图检索。</p><button id="connectOrderHelper" class="text-button" type="button">连接识别 / 交接助手</button><a href="./downloads/order-helper-macos.zip" download>下载 macOS 助手 1.5.3</a><a href="./downloads/order-helper-windows.zip" download>下载 Windows 交接助手测试版</a></details>
                 <p id="orderCaptureStatus" class="sr-only" role="status" aria-live="polite"></p>
 
               </div>
@@ -218,6 +218,6 @@
 
   <dialog id="orderScreenshotDialog" class="order-screenshot-dialog" aria-labelledby="orderScreenshotTitle"><div class="dialog-head"><h2 id="orderScreenshotTitle">订单截图</h2><button id="closeOrderScreenshot" class="btn btn-quiet" type="button">关闭</button></div><img id="orderScreenshotLarge" alt="订单截图放大预览"></dialog>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="./app.js?v=e5d8aa646c85"></script>
+  <script type="module" src="./app.js?v=0102a582e54b"></script>
 </body>
 </html>
