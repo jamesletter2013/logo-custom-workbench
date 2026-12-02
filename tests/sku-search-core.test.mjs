@@ -110,7 +110,7 @@ test('foreground color evidence distinguishes a blue rim from a red rim on mostl
 
 test('catalogue suffixes remain unverified size clues and camera names stay unknown',async()=>{
   const {catalogueSizeClue}=await import('../web/sku-search-core.js');
-  for(const [name,size] of [['MS8102-4.5-白色',4.5],['D4007-8.5白.jpg',8.5],['K127-7-青玉',7],['P166-8.5 (2)',8.5]])assert.equal(catalogueSizeClue(name),size,name);
+  for(const [name,size] of [['W100-2.5白',2.5],['MS8102-4.5-白色',4.5],['D4007-8.5白.jpg',8.5],['K127-7-青玉',7],['P166-8.5 (2)',8.5]])assert.equal(catalogueSizeClue(name),size,name);
   for(const name of ['_MG_9700','DSC_0012','IMG20261201','8.5','宽边大碗','1234'])assert.equal(catalogueSizeClue(name),null,name);
   const refs=[ref('small','MS8102-4.5-白色'),ref('unknown','_MG_9700'),ref('hint','D4007-8.5白')],index=indexFor(refs,refs.map(r=>entry(r,'')));
   const ranked=rankSkuMatches(refs,refs.map((r,i)=>({id:r.id,distance:i+1})),{index,queries:[query],queryText:'8.5英寸 白色 直径21.6cm 高7.8cm',limit:3});
@@ -144,4 +144,33 @@ test('subject shape preserves rim/body aspect independently of image lighting',a
   const shape={rgb:grid([230,230,230]),width:100,height:65},flat={...shape,height:24};
   assert.equal(subjectShapeDistance(shape,shape),0);assert.ok(subjectShapeDistance(shape,flat)>.4);
   assert.equal(subjectShapeDistance({...shape,width:0},shape),null);
+});
+
+test('model variant suffixes never turn a matching soup pot into a2inch size conflict',async()=>{
+  const {catalogueSizeClue}=await import('../web/sku-search-core.js');
+  for(const name of ['8869-2青荷','B021-3红双喜','K127-2白','8869-2青荷.jpg'])assert.equal(catalogueSizeClue(name),null,name);
+  const refs=[ref('pot','8869-2青荷'),ref('cup','B021水杯')],index=indexFor(refs,refs.map(r=>entry(r,'')));
+  const ranked=rankSkuMatches(refs,[{id:'pot',distance:1},{id:'cup',distance:2}],{index,queries:[query],queryText:'直径18cm'});
+  assert.equal(ranked[0].productId,'pot');assert.deepEqual(ranked[0].specConflicts,[]);assert.equal(ranked[0].matchStatus,'similar');
+  const explicit=indexFor(refs,[entry(refs[0],'2英寸'),entry(refs[1],'')]);
+  assert.ok(rankSkuMatches(refs,[{id:'pot',distance:1}],{index:explicit,queries:[query],queryText:'18英寸'})[0].specConflicts.includes('英寸不同'));
+});
+
+test('18inch bowl queries demote spoons, cups and explicitly small versions without inventing dimensions',()=>{
+  const names=['S002勺子','B021水杯','小号生日碗','小生日面碗','宽边大碗','汤碗带勺'];
+  const refs=names.map((name,i)=>ref(String(i),name)),index=indexFor(refs,refs.map(r=>entry(r,'')));
+  const rows=rankSkuMatches(refs,refs.map((r,i)=>({id:r.id,distance:i+1})),{index,queries:[query],queryText:'18英寸白色面碗 高18cm',limit:refs.length});
+  assert.ok(rows.slice(0,2).every(r=>['宽边大碗','汤碗带勺'].includes(r.productName)));
+  for(const row of rows){
+    if(names.slice(0,4).includes(row.productName))assert.ok(row.specConflicts.length,row.productName);
+    assert.notEqual(row.matchStatus,'spec-match');
+  }
+  const ambiguous=rankSkuMatches(refs,refs.map((r,i)=>({id:r.id,distance:i+1})),{index,queries:[query],queryText:'8英寸 18英寸'});
+  assert.ok(ambiguous.every(r=>!r.specConflicts.length));
+});
+
+test('a tall small-diameter cup is not inferred to be a large bowl',()=>{
+  const refs=[ref('cup','3008极光水杯'),ref('bowl','普通碗')],index=indexFor(refs,refs.map(r=>entry(r,'')));
+  const result=rankSkuMatches(refs,[{id:'cup',distance:1},{id:'bowl',distance:2}],{index,queries:[query],queryText:'直径8.3cm 高8.7cm'});
+  assert.equal(result[0].productId,'cup');assert.deepEqual(result[0].specConflicts,[]);
 });
