@@ -15,7 +15,7 @@ function appFunction(name){
   const tail=source.slice(start.index),next=/\n(?:(?:async )?function |canvas\.addEventListener\()/g;next.lastIndex=1;
   const end=next.exec(tail);return tail.slice(0,end?end.index:tail.length);
 }
-const functions=['availableProducts','useTemporaryProduct','catalogSearchText','renderProductGrid','productView','setProductLabels','selectProduct','productionIssue',
+const functions=['availableProducts','useTemporaryProduct','catalogSearchText','renderProductGrid','productView','setProductLabels','selectProduct','logoNameRecognitionPending','productionIssue',
   'syncStatus','wrapProofText','proofBlob','confirmationValid','recordCustomerConfirmation','makeHandoffPacket','exportPlt','exportProject','validateTemplate','saveTemplate'];
 const svgHandler=source.split('\n').find(line=>line.trim().startsWith("$('downloadSvg').onclick="));assert.ok(svgHandler);
 const orderToolsInit=source.split('\n').find(line=>line.trim().startsWith('orderTools=createOrderTools('));assert.ok(orderToolsInit);

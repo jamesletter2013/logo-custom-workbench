@@ -16,7 +16,7 @@ function appFunction(name){
   const tail=source.slice(start.index),next=/\n(?:(?:async )?function |canvas\.addEventListener\()/g;next.lastIndex=1;
   const end=next.exec(tail);return tail.slice(0,end?end.index:tail.length);
 }
-const script=['detectArtworkLogoName','pasteLogo','productionIssue','updateLogoExportName','validateProject','edited','removeArtwork','clearAllArtwork'].map(appFunction).join('\n');
+const script=['detectArtworkLogoName','pasteLogo','logoNameRecognitionPending','productionIssue','updateLogoExportName','validateProject','edited','removeArtwork','clearAllArtwork'].map(appFunction).join('\n');
 const png='data:image/png;base64,AA==';
 class Element {
   constructor(tag='DIV'){this.tag=tag;this.isContentEditable=false;this.value='';this.hidden=false;}

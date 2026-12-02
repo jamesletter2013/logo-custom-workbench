@@ -22,7 +22,7 @@ function appFunction(name) {
 }
 const names = ['saveProject', 'scheduleSave', 'edited', 'sourceTracedArtwork', 'tracedArtwork', 'artworkEntries',
   'syncArtworkPreview', 'loadArtworkColor', 'ensureArtworkColor', 'setArtworkAppearance', 'applyLogoCleanup',
-  'syncInputs', 'drawLogo', 'drawArtwork', 'productionArtwork', 'productionIssue', 'wrapProofText', 'confirmationValid', 'proofBlob', 'validateProject', 'restoreProject'];
+  'syncInputs', 'drawLogo', 'drawArtwork', 'productionArtwork', 'logoNameRecognitionPending','productionIssue', 'wrapProofText', 'confirmationValid', 'proofBlob', 'validateProject', 'restoreProject'];
 const handlers = names.map(appFunction).join('\n');
 const rect = (x, y, w, h) => [[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]];
 const rawTrace = { rings: [rect(0,0,4,2),rect(1,.5,1,1)], bounds: { minX:0,minY:0,maxX:4,maxY:2,width:4,height:2 } };

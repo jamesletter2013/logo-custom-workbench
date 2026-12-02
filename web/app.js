@@ -163,6 +163,9 @@ function validateAILogoMetadata(metadata){
   if(!record(options)||(options.threshold!==undefined&&(!Number.isFinite(options.threshold)||options.threshold<0||options.threshold>255))||(options.invert!==undefined&&typeof options.invert!=='boolean')||(options.speckle!==undefined&&(!Number.isInteger(options.speckle)||options.speckle<0||options.speckle>100000))||(options.maxSize!==undefined&&(!Number.isInteger(options.maxSize)||options.maxSize<1||options.maxSize>16384))||(options.subpixel!==undefined&&typeof options.subpixel!=='boolean')||(options.simplify!==undefined&&(!Number.isFinite(options.simplify)||options.simplify<0||options.simplify>1000)))throw new Error('项目AI原图备份的描摹设置无效');
   if(original.logoEdit!=null){try{extractLogoPixels({width:0,height:0,data:new Uint8ClampedArray(0)},original.logoEdit);}catch{throw new Error('项目AI原图备份的抠图设置无效');}}
 }
+function logoNameRecognitionPending(){
+  return !project.logoExportName?.trim()&&project.objects.some(object=>logoNameJobs.get(object)?.pending);
+}
 function aiLogoArtworkIssue(){
   if(loading||logoPending||tracePending||productViewPending||confirmationPending||drag||viewPan||arcTool?.dragging||surfaceTool?.dragging)return '请先等待当前操作完成';
   const object=activeArtwork(project);
@@ -170,6 +173,7 @@ function aiLogoArtworkIssue(){
   if(object.logoSource==='text'||object.foodMotif)return 'AI整理用于上传的图片；文字和矢量图案可直接编辑';
   if(object.appearanceMode!=='mono')return 'AI整理会生成单色稿，请先切换为单色标';
   if(object.logoNeedsCleanup||!sourceTracedArtwork(object))return '请先完成图案抠图并应用';
+  if(logoNameRecognitionPending())return '正在识别LOGO名称，请稍候';
   if(![object.placement.widthMm,object.placement.heightMm].every(value=>Number.isFinite(value)&&value>0&&value<=1000))return '请先填写有效的图案毫米尺寸';
   return '';
 }
@@ -593,7 +597,7 @@ function dimensions(){
 }
 function productionIssue(){
   if(selectedProduct?.temporary&&!selectedProduct.calibrated)return '临时产品尚未标定尺寸；可下载PNG预览，请先标定后再确认并导出生产轮廓。';
-  if(!project.logoExportName?.trim()&&project.objects.some(object=>logoNameJobs.get(object)?.pending))return '正在从图片识别LOGO名称';
+  if(logoNameRecognitionPending())return '正在从图片识别LOGO名称';
   if(!project.logoExportName?.trim()&&project.objects.some(o=>o.logoData&&(o.logoSource||'image')==='image'&&isGeneratedLogoName(o.logoName))&&suggestedLogoName(project)==='LOGO')return '请填写LOGO名称后再确认和导出PLT';
   return '';
 }

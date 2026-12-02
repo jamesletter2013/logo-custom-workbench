@@ -17,7 +17,7 @@ function appFunction(name){
   const tail=source.slice(start.index),next=/\n(?:(?:async )?function |canvas\.addEventListener\()/g;next.lastIndex=1;
   const end=next.exec(tail);return tail.slice(0,end?end.index:tail.length);
 }
-const functions=['edited','sourceTracedArtwork','tracedArtwork','artworkEntries','aiLogoContentBackup','validateAILogoMetadata','aiLogoArtworkIssue','syncAILogoControls','refreshAILogoStatus','cancelAILogoCleanup','aiLogoCandidateCurrent','syncAILogoCandidateDialog','dismissAILogoCandidate','bindAILogoCandidateControls','adoptAILogoCandidate','cleanArtworkWithAI','restoreAIOriginal','validateProject'];
+const functions=['edited','sourceTracedArtwork','tracedArtwork','artworkEntries','aiLogoContentBackup','validateAILogoMetadata','logoNameRecognitionPending','aiLogoArtworkIssue','syncAILogoControls','refreshAILogoStatus','cancelAILogoCleanup','aiLogoCandidateCurrent','syncAILogoCandidateDialog','dismissAILogoCandidate','bindAILogoCandidateControls','adoptAILogoCandidate','cleanArtworkWithAI','restoreAIOriginal','validateProject'];
 const script=functions.map(appFunction).join('\n');
 const uri=name=>'data:image/png;base64,'+Buffer.from(name).toString('base64');
 const bitmap=(width=16,height=8,withHole=true)=>{
@@ -38,7 +38,7 @@ function fixture(){
     const ctx={drawImage(image){this.image=image;},getImageData(){return {width:this.image.width,height:this.image.height,data:this.image.data.slice()};},createImageData(width,height){return {width,height,data:new Uint8ClampedArray(width*height*4)};},putImageData(image){this.mask=image;}};
     return {width:0,height:0,getContext:()=>ctx,toDataURL(){const url=uri('frozen-ai-'+(++generated));const image=structuredClone(ctx.mask);images.set(url,{...image,naturalWidth:image.width,naturalHeight:image.height});return url;}};
   };
-  const context=vm.createContext({project,activeArtwork,hydrateProject,structuredClone,clone:structuredClone,Date,Number,Object,Map,Set,Uint8ClampedArray,AbortController,
+  const context=vm.createContext({project,logoNameJobs:new WeakMap(),activeArtwork,hydrateProject,structuredClone,clone:structuredClone,Date,Number,Object,Map,Set,Uint8ClampedArray,AbortController,
     AI_LOGO_TRACE_OPTIONS,prepareAILogoResult,composeArtwork,curveTrace,toHPGL,extractLogoPixels,validateArc,validateArcGlyphs,validateSurfacePreview,
     compareAILogoFidelity:input=>{calls.push(['fidelity',input]);return hooks.fidelity?hooks.fidelity(input):{accepted:true,message:'轮廓差异在检查范围内。',metrics:{}};},round:(n,d=2)=>Math.round(n*10**d)/10**d,
     loading:false,logoPending:false,tracePending:false,productViewPending:false,confirmationPending:false,drag:null,viewPan:null,objectSelected:true,logoUploadGeneration:1,productGeneration:1,traceTimer:null,
@@ -247,4 +247,17 @@ test('project validation rejects malformed AI backups rather than letting restor
   ]){
     const copy=structuredClone(saved);corrupt(copy.objects[0].aiCleanup);assert.throws(()=>c.validateProject(copy),/AI原图备份/);
   }
+});
+
+test('paid artwork cleanup waits for recognition that could change the project revision',async()=>{
+  const f=fixture(),c=f.context,object=activeArtwork(c.project);
+  c.logoNameJobs.set(object,{pending:true});
+  c.syncAILogoControls();
+  assert.equal(f.$('aiLogoClean').disabled,true);
+  assert.match(f.$('aiLogoState').textContent,/正在识别LOGO名称/);
+  await c.cleanArtworkWithAI();
+  assert.ok(f.calls.some(call=>Array.isArray(call)&&call[0]==='toast'&&/正在识别LOGO名称/.test(call[1])));
+  assert.equal(f.requests.length,0);
+  c.logoNameJobs.delete(object);c.syncAILogoControls();
+  assert.equal(f.$('aiLogoClean').disabled,false);
 });
